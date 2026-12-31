@@ -1,5 +1,6 @@
 local Cfg=M("CombatConfig"); local SM=M("CombatStateMachine"); local SA=M("StateAttributes")
 local Math=M("HitDetectionMath"); local AI=M("SweeperAI"); local R=M("ServerCombatResolver"); local Diag=M("M0Diagnostics")
+local Aim=M("AimSource")
 local dt=1/60
 local pass,fail=0,0
 local function check(name,cond) if cond then pass+=1; print("  PASS  "..name) else fail+=1; print("  FAIL  "..name) end end
@@ -76,5 +77,37 @@ do if Math.rotateTowardHorizontal then
 	else -- original code: exercise the lerp-based rotateToward it shipped with
 		local cur=Vector3.new(0,0,-1); for _=1,30 do cur=Math.safeHorizontalUnit(cur:Lerp(Vector3.new(0,0,1),12/180),cur) end
 		check("character can turn a full 180 degrees", cur.Z>0.99) end end
+
+print("Aim source checks")
+-- The two modes must pick different inputs on the server
+do local action,remote=Vector3.new(1,0,0),Vector3.new(0,0,1)
+	local sample={Dir=remote,Seq=1,ReceivedAt=10}
+	Aim.setRemoteProvider(function() return sample end)
+	local a=Aim.resolve(false,action,1,true,10.1,0.5)
+	local b=Aim.resolve(true,action,1,true,10.1,0.5)
+	check("InputAction3D mode uses the action on the server", a.X==1 and a.Z==0)
+	check("Remote mode uses the remote sample on the server", b.X==0 and b.Z==1)
+	local c,tag=Aim.resolve(true,action,1,false,10.1,0.5)
+	check("Remote mode still predicts locally on the client", c.X==1 and tag=="predicted")
+	local d,why=Aim.resolve(true,action,1,true,10.6,0.5)
+	check("stale remote sample is dropped, no action fallback", d==nil and why=="stale")
+	local e=Aim.resolve(true,action,1,true,9.9,0.5)
+	check("sample stamped in the future is dropped", e==nil)
+	sample=nil
+	local f,why2=Aim.resolve(true,action,1,true,10.1,0.5)
+	check("missing remote sample gives no aim", f==nil and why2=="missing")
+end
+do local function sample(dir,seq,v) return {V=v or 2,Dir=dir,Seq=seq} end
+	local ok,seq=Aim.validate(sample(Vector3.new(0,0,-1),5),4)
+	check("valid remote sample accepted", ok~=nil and seq==5)
+	check("replayed sequence rejected", Aim.validate(sample(Vector3.new(0,0,-1),5),5)==nil)
+	check("fractional sequence rejected", Aim.validate(sample(Vector3.new(0,0,-1),5.5),1)==nil)
+	check("NaN direction rejected", Aim.validate(sample(Vector3.new(0/0,0,-1),6),1)==nil)
+	check("zero direction rejected", Aim.validate(sample(Vector3.zero,6),1)==nil)
+	check("straight-up direction rejected", Aim.validate(sample(Vector3.new(0,1,0),6),1)==nil)
+	check("oversized direction rejected", Aim.validate(sample(Vector3.new(50,0,0),6),1)==nil)
+	check("wrong payload version rejected", Aim.validate(sample(Vector3.new(0,0,-1),6,1),1)==nil)
+end
+
 check("no remote was fired inside the simulation step", #Mock.errors==0)
 print(string.format("%d passed, %d failed",pass,fail))

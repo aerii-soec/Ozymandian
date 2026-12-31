@@ -2,7 +2,7 @@
 import glob,os,re,subprocess,sys,tempfile
 here=os.path.dirname(os.path.abspath(__file__))
 root=os.path.abspath(os.path.join(here,'..','..'))
-names=["CombatConfig","CombatTypes","HitDetectionMath","CombatStateMachine","StateAttributes","M0Diagnostics","SweeperAI","ServerCombatResolver"]
+names=["CombatConfig","CombatTypes","HitDetectionMath","CombatStateMachine","StateAttributes","M0Diagnostics","SweeperAI","ServerCombatResolver","AimSource"]
 files={os.path.basename(f).split('.')[0]:f for f in glob.glob(root+'/roblox/src/**/*.luau',recursive=True)}
 out=[open(here+'/mock.luau').read(),"local MODS={}; local CACHE={}\nlocal function M(n) if not CACHE[n] then CACHE[n]=MODS[n]() end return CACHE[n] end\n"]
 for n in names:

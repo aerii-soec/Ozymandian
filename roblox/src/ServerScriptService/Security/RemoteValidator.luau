@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 
 local CombatConfig = require(ReplicatedStorage.Shared.Config.CombatConfig)
 local HitDetectionMath = require(ReplicatedStorage.Shared.Combat.HitDetectionMath)
+local AimSource = require(ReplicatedStorage.Shared.Input.AimSource)
 local M0Diagnostics = require(script.Parent.Parent.Diagnostics.M0Diagnostics)
 
 local RemoteValidator = {}
@@ -77,6 +78,11 @@ local function isSafeTable(tbl: any, maxKeys: number): boolean
 	return true
 end
 
+-- Raw latest validated sample; AimSource applies the freshness window
+function RemoteValidator.getRemoteSample(userId: number): { Dir: Vector3, Seq: number, ReceivedAt: number }?
+	return latestFallbackAimByPlayer[userId]
+end
+
 function RemoteValidator.getLatestFallbackAim(userId: number): Vector3?
 	local entry = latestFallbackAimByPlayer[userId]
 	if not entry then
@@ -108,6 +114,14 @@ function RemoteValidator.Initialize(onTestAction: (player: Player, actionName: s
 
 	-- 1. Optional Fallback Aim Input Transport (never accepts targetId or hit claims)
 	aimRemote.OnServerEvent:Connect(function(player: Player, payload: any)
+		-- Unversioned samples from the older sender are ignored. They get their own rate bucket
+		-- so they cannot use up the budget of the current sender or collide with its sequence.
+		if type(payload) == "table" and payload.V == nil then
+			if not checkRate(player, "AimLegacy", CombatConfig.Movement.AimRateLimitPerSec) then
+				M0Diagnostics.inc("SecurityRejects", 1)
+			end
+			return
+		end
 		if not checkRate(player, "Aim", CombatConfig.Movement.AimRateLimitPerSec) then
 			M0Diagnostics.inc("SecurityRejects", 1)
 			return
@@ -116,25 +130,15 @@ function RemoteValidator.Initialize(onTestAction: (player: Player, actionName: s
 			M0Diagnostics.inc("SecurityRejects", 1)
 			return
 		end
-		local dir = payload.Dir
-		local seq = payload.Seq
-		if not HitDetectionMath.isFiniteVector3(dir) or dir.Magnitude <= 1e-4 then
+		local dir, seqOrReason = AimSource.validate(payload, lastAimSeqByPlayer[player.UserId] or -1)
+		if not dir then
 			M0Diagnostics.inc("SecurityRejects", 1)
 			return
 		end
-		if type(seq) ~= "number" or not HitDetectionMath.isFiniteNumber(seq) or seq ~= math.floor(seq) then
-			M0Diagnostics.inc("SecurityRejects", 1)
-			return
-		end
-		local prevSeq = lastAimSeqByPlayer[player.UserId] or -1
-		if seq <= prevSeq then
-			M0Diagnostics.inc("SecurityRejects", 1)
-			return
-		end
-		lastAimSeqByPlayer[player.UserId] = seq
+		lastAimSeqByPlayer[player.UserId] = seqOrReason
 		latestFallbackAimByPlayer[player.UserId] = {
-			Dir = dir.Unit,
-			Seq = seq,
+			Dir = dir,
+			Seq = seqOrReason,
 			ReceivedAt = os.clock(),
 		}
 	end)

@@ -88,6 +88,18 @@ function InputFactory.buildForPlayer(player: Player): InputContext
 	aimScriptable.Type = Enum.InputBindingType.Scriptable
 	aimScriptable.Parent = cameraAim
 
+	-- AimViaRemote (Bool): selects the aim source in the simulation (see AimSource.luau)
+	local aimMode = Instance.new("InputAction")
+	aimMode.Name = "AimViaRemote"
+	aimMode.Type = Enum.InputActionType.Bool
+	aimMode.Enabled = true
+	aimMode.Parent = ctx
+
+	local modeScriptable = Instance.new("InputBinding")
+	modeScriptable.Name = "ModeScriptable"
+	modeScriptable.Type = Enum.InputBindingType.Scriptable
+	modeScriptable.Parent = aimMode
+
 	-- Discrete combat actions matching Combat.md Controls table
 	makeBoolAction(ctx, "Light", Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR1)
 	makeBoolAction(ctx, "Heavy", Enum.KeyCode.R, Enum.KeyCode.ButtonR2)

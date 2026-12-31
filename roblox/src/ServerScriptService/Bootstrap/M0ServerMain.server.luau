@@ -13,6 +13,7 @@ local ServerStorage = game:GetService("ServerStorage")
 Players.CharacterAutoLoads = false
 
 local CombatConfig = require(ReplicatedStorage.Shared.Config.CombatConfig)
+local AimSource = require(ReplicatedStorage.Shared.Input.AimSource)
 local InputFactory = require(ReplicatedStorage.Shared.Input.InputFactory)
 local StateAttributes = require(ReplicatedStorage.Shared.Simulation.StateAttributes)
 local PlayerSimulation = require(ReplicatedStorage.Shared.Simulation.PlayerSimulation)
@@ -119,6 +120,7 @@ RemoteValidator.Initialize(function(player: Player, actionName: string, _payload
 		end
 	end
 end)
+AimSource.setRemoteProvider(RemoteValidator.getRemoteSample)
 
 -- 4. Initialize Shared Fixed-Step Simulation & Server Hit Resolver
 PlayerSimulation.setServerPostStepHook(function(dt: number)
