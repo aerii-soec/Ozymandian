@@ -2,8 +2,8 @@
 
 A four-player cooperative action RPG for Roblox, set in a fallen desert empire. Original world, names, art, levels and music.
 
-**Stage:** design and documentation. Nothing is implemented.
-**Next milestone:** M0 technical spikes, then M1 four-player combat prototype. See [[Roadmap]].
+**Stage:** M0 technical validation prototype implemented (`roblox/`, `build/Ozymandian_M0.rbxl`); static review complete; awaiting manual Roblox Studio, latency, security, and reference-phone testing. M1 has not started.
+**Next milestone:** Complete M0 manual validation gate, then M1 four-player combat prototype. See [[Roadmap]] and [[2026-12-31 M0 Technical Validation Implementation]].
 
 ## Status labels
 - **Confirmed:** decided by the project owner.

@@ -1,0 +1,62 @@
+{
+  "name": "Ozymandian_M0",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "AuthorityMode": "Server",
+        "NextGenerationReplication": "Enabled",
+        "PlayerScriptsUseInputActionSystem": "Enabled",
+        "SignalBehavior": "Deferred",
+        "UseFixedSimulation": "Enabled",
+        "StreamingEnabled": true,
+        "Gravity": 196.2
+      }
+    },
+    "Players": {
+      "$className": "Players",
+      "$properties": {
+        "CharacterAutoLoads": false,
+        "MaxPlayers": 4
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$properties": {
+        "CreateDefaultPlayerModule": false,
+        "AutoJumpEnabled": false,
+        "CharacterJumpPower": 0,
+        "CharacterJumpHeight": 0,
+        "CharacterUseJumpPower": true,
+        "EnableMouseLockOption": false
+      },
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "$path": "src/StarterPlayer/StarterPlayerScripts"
+      }
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/ReplicatedStorage/Shared"
+      },
+      "Remotes": {
+        "$className": "Folder",
+        "AimInputRemote": { "$className": "RemoteEvent" },
+        "CombatFeedbackRemote": { "$className": "RemoteEvent" },
+        "SecurityTestRemote": { "$className": "RemoteEvent" },
+        "M0DiagRemote": { "$className": "RemoteEvent" },
+        "ClientTestActionRemote": { "$className": "RemoteEvent" }
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "$path": "src/ServerScriptService"
+    },
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "$path": "src/ServerStorage"
+    }
+  }
+}
