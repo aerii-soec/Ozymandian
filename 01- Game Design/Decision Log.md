@@ -37,11 +37,15 @@ C7 confirms the concepts, not their numbers or detailed rules.
 ## Unverified technical assumptions
 | ID | Assumption | Tested by |
 |---|---|---|
-| U1 | Server authority handles 4 players with melee timing on phones | T-02 |
-| U2 | Hit math and state logic run correctly inside the simulation | T-03 |
-| U3 | Aim direction can be sent as a Direction3D input action | T-04 |
-| U4 | Animations stay in sync through rollback within track limits | T-05 |
-| U5 | The performance budgets are achievable | T-30 |
+| U1 | Server authority handles four-player movement and combat at 100, 200 and 300 ms, including a phone | T-01 to T-07 |
+| U2 | State transitions, melee math and the required server-side obstruction query work in the selected simulation path | T-02, T-03 |
+| U3 | Camera-derived aim can reach the server for the correct simulation frame and be replayed; Direction3D alone does not establish this | T-04 |
+| U4 | Attack, dodge and stagger animation behavior remains understandable through rollback, interruption and remote replication | T-05 |
+| U5 | Moving-target hit detection works with arcs, target bounds, walls, simultaneous attacks and one-hit-per-target enforcement | T-03 |
+| U6 | Lock-on remains usable as targets stream in/out, and touch camera/input gestures coexist | T-04 |
+| U7 | Four-player enemy telegraphs, threat, cooperative Fracture and revival remain consistent under latency | T-06, T-07 |
+| U8 | Mobile and server performance meet the eventual target under the measured encounter load | T-07; T-34 later |
+| U9 | Conventional server-validated combat can meet any M0 criteria that server authority fails | Fallback spike if any server-authority M0 criterion fails |
 
 Task IDs are in [[Task Breakdown]].
 

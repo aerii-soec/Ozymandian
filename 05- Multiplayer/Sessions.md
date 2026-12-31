@@ -1,6 +1,6 @@
 # Sessions
 
-Status: 4 players Confirmed (C1); structure Proposed.
+Status: 4 players Confirmed (C1); structure Proposed. M0 validates four-player combat in one place; session travel is later work and cannot gate the M0 authority test.
 
 ## Purpose
 Put up to four players in a private, stable expedition.
@@ -28,6 +28,8 @@ Meet at the Camp, form a party, set out together. If you drop, you can rejoin.
 - Release the data lock before teleporting.
 - Must be tested in a published place; Studio playtests do not cover teleporting.
 - M1 uses one place limited to 4 players, with no teleport.
+- The server owns party membership, expedition ownership, enemy state and every combat outcome. Clients may predict their own movement/combat state, but cannot make a party, encounter, revive, reward or save result authoritative.
+- Four players must share synchronized input/encounter state without depending on a specific session or teleport implementation. T-01 through T-07 validate this in one Studio place.
 
 ## Dependencies
 [[Data Persistence]] · [[Networking and Security]] · [[Aggro and Scaling]] · [[Co-op Play and Rewards]]
@@ -45,6 +47,8 @@ A fifth player admitted; a stranger entering a private expedition; progress lost
 - Four accounts on mixed devices travel together 10 times without loss.
 - Kill one client in a fight and rejoin within 5 minutes.
 - A direct join attempt by an unlisted user is rejected.
+- M0 separately exercises four simultaneous combatants, replicated enemy telegraphs and all four clients' movement/combat input in one place. Those results do not establish teleport, MemoryStore or published-place behavior.
+- When session work begins, repeat combat-state ownership checks during disconnect, leader departure and rejoin; a rejoining client cannot replay an old attack or reward.
 
 ## Open questions
 - Public matchmaking for strangers?

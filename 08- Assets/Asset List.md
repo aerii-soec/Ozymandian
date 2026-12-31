@@ -7,11 +7,14 @@ Milestones are from [[Roadmap]]. Art style is in [[World and Art]].
 | Asset | Type | Needed for | Status | Source / license |
 |---|---|---|---|---|
 | Player rig (R15) | Model | M0 | Not started | |
+| Greybox Sweeper + placeholder AI telegraph cues | Model + placeholder animation/effects | M0 | Not started | |
+| Large lock-on target fixture | Greybox model / aim points | M0 | Not started | |
+| Sword light/heavy, dodge and stagger test animations | Placeholder animations | M0 | Not started | |
 | Idle, walk, run, dodge | Animation | M1 | Not started | |
 | Sword: 3 light, 1 heavy, Rebuke | Animation | M1 | Not started | |
 | Block, stagger, downed, revive | Animation | M1 | Not started | |
 | Sword and shield | Model | M1 | Not started | |
-| Sweeper | Model + animations | M1 | Not started | |
+| Final Sweeper | Model + animations | M1 | Not started | |
 | Swing, hit, block, crack, dodge | Sound | M1 | Not started | |
 | HP, stamina, lock-on dot, ally indicators, touch buttons | UI | M1 | Not started | |
 | Great maul | Model | M2 | Not started | |

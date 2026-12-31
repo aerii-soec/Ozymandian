@@ -1,6 +1,6 @@
 # Performance and Mobile
 
-Status: all budgets are Proposed targets and Unverified until measured (U5).
+Status: all budgets are Proposed targets and Unverified until measured (U8).
 
 ## Purpose
 Mobile-readable combat is a pillar.
@@ -26,7 +26,7 @@ Left thumb moves. Right cluster: Attack (largest), Heavy, Dodge, Block; Lock and
 Cues use shape, motion and sound; ground marks have outlines; limited particles from allies; HP and stamina near the top left; no information by color alone.
 
 ## Technical requirements
-- Streaming with persistent models for enemies in active fights and landmarks.
+- Use streaming-aware client code. M0 must test enemy/target availability during encounters; do not make every enemy Persistent by default. If a specific model needs a different streaming mode, document the bounded use and measure its memory/network cost.
 - Modular environment kit with shared meshes.
 - Animation tracks kept low per character.
 - Pool effects; no per-frame searches of the whole world.
@@ -43,8 +43,8 @@ Cues use shape, motion and sound; ground marks have outlines; limited particles 
 Dropped inputs; overlapping buttons; cues invisible in bright dunes.
 
 ## Testing criteria
-- Measure on a named reference phone each milestone.
-- 10-minute four-player fight holds the targets.
+- M0 measures a four-player encounter on a named reference phone at 100, 200 and 300 ms and records frame rate, memory where available, and server simulation cost.
+- Each later milestone repeats the device measurement; the M1 10-minute four-player fight must hold the documented targets.
 
 ## Open questions
 - Which phone is the reference device?

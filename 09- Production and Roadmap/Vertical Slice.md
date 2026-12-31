@@ -18,6 +18,7 @@ One small finished piece that proves the game is fun with four players.
 Camp → party → Heel Camp → learn Sweepers → explore fields → rest and see the tide drop → Undercroft → Surveyor.
 
 ## Acceptance
+- M0 technical validation gate in [[Roadmap]] passes before M1–M6 production is treated as the slice plan.
 - A party completes the journey without developer help.
 - All M1–M6 pass conditions in [[Roadmap]] are met.
 - No known data-loss or duplication bug.

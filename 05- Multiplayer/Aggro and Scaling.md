@@ -1,6 +1,6 @@
 # Aggro and Scaling
 
-Status: Proposed; numbers provisional.
+Status: Proposed; numbers provisional. All threat, target choice and scaling are server-owned. Four-player encounter behavior is a required M0 validation, not an established result.
 
 ## Purpose
 Keep fights fair and challenging from 1 to 4 players.
@@ -31,8 +31,11 @@ Enemies react to who is hurting or near them, don't all pile on one person, and 
 - Death does not rescale. A disconnect rescales after 15 s, keeping HP and Fracture percentages.
 
 ## Technical requirements
-- Server-only threat table per enemy, evaluated about 4 times per second.
-- Attack tokens released on stagger, death or timeout.
+- Server-only threat table per enemy, evaluated about 4 times per second. Client proximity/UI never assigns aggro.
+- Server chooses each enemy target, attack token and telegraph phase. Replicate enough stable state for all four clients to display the same enemy target/telegraph; clients do not start or resolve enemy attacks from local animation timing.
+- Attack tokens released on stagger, death or timeout. Resolve simultaneous player attacks and enemy interruption in a stable server order.
+- Cooperative Fracture accumulation and break resolution are server-side. Replicate one confirmed break event so four players do not each apply a separate break/reward.
+- Disconnect scaling is an authoritative encounter transition. Keep HP and Fracture percentages as specified; clients render the replicated encounter state rather than recalculating count.
 
 ## Dependencies
 [[Enemies]] · [[The Surveyor]] · [[Fracture]] · [[Sessions]]
@@ -49,6 +52,9 @@ An enemy frozen between targets; one player never targeted; scaling that makes s
 - Target changes follow the 20% and 3 s rules in a scripted test.
 - Boss time-to-kill for 4 players is within 30% of solo.
 - Never more than 2 simultaneous attackers on one player.
+- M0 T-06 uses one server-controlled Sweeper and four simultaneous combatants to verify threat selection, target changes, attack tokens and replicated telegraph timing.
+- M0 verifies cooperative Fracture break is applied once and visible consistently to all four players, including when their attacks land in the same simulation step.
+- T-07 repeats the encounter at 100, 200 and 300 ms simulated latency and records client-to-client telegraph/target disagreement and server simulation cost.
 
 ## Open questions
 - Should more players add enemies or attack patterns later?
