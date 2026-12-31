@@ -1,6 +1,8 @@
 # Dependencies
 
-M0 is the immediate gate. No M1 production feature may rely on the proposed server-authority path until T-01 through T-07 pass; any failed authority criterion must be resolved by the documented fallback gate in [[Roadmap]].
+M0 is the immediate gate. `T-08` is a conditional fallback task, not part of the default production path. **M1 cannot begin without one validated architecture**, satisfied by **either**:
+- Successful completion of `T-01` through `T-07` using the server-authority path; **or**
+- Activation (after an unresolved architecture-related failure in `T-01`–`T-07`) and successful completion of `T-08` using the conventional server-validated fallback, selected through the M0 fallback gate in [[Roadmap]].
 
 ```mermaid
 graph TD
@@ -13,7 +15,10 @@ graph TD
   T04 --> T06
   T05 --> T06
   T06 --> T07[T-07 Stress and mobile]
-  T07 --> M1[M1 Four-player combat]
+  T07 --> M0Gate{M0 validation gate}
+  M0Gate -->|Pass: server authority T-01..T-07| M1[M1 Four-player combat]
+  M0Gate -.->|Unresolved architecture failure after correction| T08[T-08 Conventional fallback - conditional]
+  T08 -->|Pass: fallback selected under equivalent test conditions| M1
   M1 --> P[Persistence and progression M2]
   P --> PR[Renown, levels, death M2]
   PR --> B[Surveyor M3]
@@ -25,7 +30,7 @@ graph TD
 
 | System | Needs |
 |---|---|
-| [[Combat]] | M0 shared-state/rollback result, [[Roblox Architecture]] |
+| [[Combat]] | Validated M0 architecture (`T-01`–`T-07` server authority or `T-08` conventional fallback), [[Roblox Architecture]] |
 | [[Lock-on]] | M0 input/camera conversion, client camera and server aim validation |
 | [[Damage and Weapons]] | M0 moving-target, wall, duplicate-hit and simultaneous-attack result |
 | [[Fracture]] | [[Damage and Weapons]], server-confirmed hit path |

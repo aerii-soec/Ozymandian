@@ -4,7 +4,7 @@ Status: Proposed. No dates. **M0 is the immediate development priority.** Server
 
 | # | Milestone | Contents | Passes when |
 |---|---|---|---|
-| M0 | **Technical validation prototype (immediate)** | T-01 authority foundation; T-02 combat simulation; T-03 server melee hit detection; T-04 lock-on/camera; T-05 animation synchronization; T-06 four-player Sweeper encounter; T-07 latency/mobile stress | Every M0 acceptance criterion below passes and evidence is recorded. If not, follow the measurable fallback gate. |
+| M0 | **Technical validation prototype (immediate)** | T-01 authority foundation; T-02 combat simulation; T-03 server melee hit detection; T-04 lock-on/camera; T-05 animation synchronization; T-06 four-player Sweeper encounter; T-07 latency/mobile stress; conditional T-08 conventional fallback if triggered by the gate | Every M0 acceptance criterion below passes on a single validated architecture and evidence is recorded. If server authority fails an architecture-related criterion after one documented correction pass, follow the fallback gate. |
 | M1 | Four-player combat prototype | One arena: lock-on, attacks, stamina, block, Rebuke, dodge, Fracture, Sweeper, downed and revive, scaling | Four players on mixed devices play 10 minutes and want to fight again; no critical M0 issue regresses. |
 | M2 | Death loop and progression | Obelisk, rest vote, Waterskin, Renown, Effigy, levels, maul, respec, saving | Progress survives rejoining; no duplication. |
 | M3 | The Surveyor | Two phases, scaling, rewards | A tester can say why they died. |
@@ -29,7 +29,35 @@ M0 is incomplete until the evidence demonstrates all of these:
 - Tests cover 100, 200 and 300 ms simulated latency with four simultaneous players. Record corrections, state divergence, telegraph agreement and any criterion that fails.
 
 ## M0 fallback gate
-If server authority fails any criterion after one documented correction pass, build/measure the conventional server-validated spike in [[Roblox Architecture]] and [[Networking and Security]]. Choose the fallback when it passes the combat/security criteria that the authority attempt failed and does not create a new critical failure at the same latency/player/device conditions. Document the reproduced failure, attempted correction, fallback comparison and resulting decision in [[Decision Log]]. Do not select an architecture based on feel or preference alone.
+Separate M0 failures into two categories before activating `T-08` in [[Task Breakdown]].
+
+### A. Architecture-related failures
+These may trigger `T-08` (see [[Roblox Architecture]] and [[Networking and Security]]):
+- Server/client simulation disagreement.
+- Input synchronization failure.
+- Rollback or resimulation failure.
+- Unreliable authoritative melee resolution.
+- Camera aim transport failure that cannot be corrected within the authority model.
+- Critical server-authority performance limitations.
+
+### B. Non-architecture failures
+These require their own corrective work and must **not** automatically trigger `T-08`:
+- Crowded mobile controls.
+- Poor telegraph readability.
+- Unsatisfactory combat feel.
+- Incorrect weapon balance.
+- Poor animation presentation.
+- General performance problems unrelated to server authority.
+
+### Decision process
+1. Identify and reproduce the failure.
+2. Determine whether it is architecture-related (Category A) or non-architecture (Category B).
+3. Attempt and document one reasonable correction within the current model.
+4. If the architecture-related failure remains after that documented correction, activate `T-08`.
+5. Compare both architectures under equivalent test conditions (same Studio/place fixture, four players, 100/200/300 ms latency, reference phone and measurements).
+6. Select the architecture that passes the required combat, security and performance criteria, and record the reproduced failure, correction attempt, comparison and decision in [[Decision Log]].
+
+Do not assume the conventional architecture is automatically better, and do not select an architecture based on feel or preference alone.
 
 ## Cut order if scope slips
 Journal, then optional ridge reward, then maul, then Jar Runner. Cutting a Confirmed concept needs your approval.

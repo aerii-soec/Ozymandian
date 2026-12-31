@@ -44,8 +44,8 @@ C7 confirms the concepts, not their numbers or detailed rules.
 | U5 | Moving-target hit detection works with arcs, target bounds, walls, simultaneous attacks and one-hit-per-target enforcement | T-03 |
 | U6 | Lock-on remains usable as targets stream in/out, and touch camera/input gestures coexist | T-04 |
 | U7 | Four-player enemy telegraphs, threat, cooperative Fracture and revival remain consistent under latency | T-06, T-07 |
-| U8 | Mobile and server performance meet the eventual target under the measured encounter load | T-07; T-34 later |
-| U9 | Conventional server-validated combat can meet any M0 criteria that server authority fails | Fallback spike if any server-authority M0 criterion fails |
+| U8 | Mobile and server performance meet the eventual target under the measured encounter load | T-07; T-35 later |
+| U9 | Conventional server-validated combat can meet any M0 criteria that server authority fails | T-08 (conditional, via M0 fallback gate in [[Roadmap]]) |
 
 Task IDs are in [[Task Breakdown]].
 
