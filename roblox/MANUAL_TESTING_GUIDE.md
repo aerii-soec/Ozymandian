@@ -12,7 +12,7 @@
    - `UseFixedSimulation` (`Enabled`)
    - `StreamingEnabled` (`Enabled`)
 3. Press **Play** (single-player) first for baseline sanity, then press `F9` (or click `M0 Diag (F9)` top-right) to open the diagnostic panel.
-   - Click **Run Server Unit Tests** -> verify `6/6 passed`.
+   - Click **Run Server Unit Tests** -> verify `7/7 passed`.
    - Confirm `PredStatus: Predicted` and `RaycastInSim: tested=true ok=true` after landing a melee swing.
 4. For multiplayer & latency tests, open **Test -> Server & Clients**, select **4 Players**, and configure **Network Simulation** Incoming/Outgoing Replication Lag to `100 ms`, `200 ms`, and `300 ms` (half each way or per Studio's lag setting — record exact Studio setting!).
 
@@ -27,3 +27,13 @@
   - Repeat T-06 at `100`, `200`, `300 ms` simulated latency; record client FPS, Server `AvgStep` / `PeakStep` ms, `Mispredictions`, and any telegraph mismatch.
   - Test on named **reference phone**: verify touch thumbstick + `ATK/HVY/DODGE/BLOCK/LOCK/FLASK/REVIVE` multitouch + right-side camera swipe work without swallowing inputs and FPS >= 30.
   - Click **Run Security Fuzz (1k/s)** in `M0 Diag`: verify `SecurityRejects` & `FuzzRequestsHandled` increment cleanly, server `AvgStep` stays healthy, and HP/Fracture/Sweeper state never changes from forged client claims.
+
+## Regression checks to run in Studio
+These are covered by `python3 roblox/tests/run.py` against a mock engine, but still need confirming in Studio.
+- Die (solo), respawn after 3 s with no Output errors, then hit the same dummy again: damage must register.
+- Toggle Sword/Maul, then hit an enemy you already hit: damage must register.
+- Attack and lock on through a teammate: neither is blocked, and the camera does not jump inward.
+- Press `W`, release, press `S`: the character turns fully around.
+- Down the Sweeper's target in a 2+ player test: it switches to another player.
+- Kill the Sweeper, then sprint: stamina must not drain.
+- Get hit while reviving: the revive stops until `E` is pressed again.

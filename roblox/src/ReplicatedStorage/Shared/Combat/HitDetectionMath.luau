@@ -35,6 +35,22 @@ function HitDetectionMath.safeHorizontalUnit(v: Vector3, fallback: Vector3): Vec
 	return fallback
 end
 
+-- Turns a horizontal direction toward another by at most maxDeg.
+-- Rotates by signed angle: lerping two opposite unit vectors and normalising returns the start vector,
+-- so a lerp-based turn can never complete an exact 180.
+function HitDetectionMath.rotateTowardHorizontal(currentDir: Vector3, targetDir: Vector3, maxDeg: number): Vector3
+	local cur = HitDetectionMath.safeHorizontalUnit(currentDir, Vector3.new(0, 0, -1))
+	local tgt = HitDetectionMath.safeHorizontalUnit(targetDir, cur)
+	local angle = math.atan2(cur.Z * tgt.X - cur.X * tgt.Z, cur:Dot(tgt))
+	local maxRad = math.rad(maxDeg)
+	if math.abs(angle) <= maxRad then
+		return tgt
+	end
+	local a = math.clamp(angle, -maxRad, maxRad)
+	local c, s = math.cos(a), math.sin(a)
+	return Vector3.new(cur.X * c + cur.Z * s, 0, -cur.X * s + cur.Z * c)
+end
+
 -- Attributes and Builds.md: eff(p) = min(p,20) + 0.5*clamp(p-20,0,20) + 0.25*max(p-40,0)
 function HitDetectionMath.computeEffectiveAttribute(points: number): number
 	local p = math.max(0, math.floor(points))

@@ -68,21 +68,21 @@ local function getAimPosition(enemy: Model): Vector3?
 	return root.Position + Vector3.new(0, 1.0, 0)
 end
 
-local function hasLineOfSight(cameraPos: Vector3, targetPos: Vector3, localChar: Model?, targetModel: Model): boolean
+-- Only arena geometry blocks sight and the camera; player and enemy bodies must not
+local function arenaRaycastParams(): RaycastParams
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { workspace:FindFirstChild("M0_Arena") :: Instance }
+	params.IgnoreWater = true
+	return params
+end
+
+local function hasLineOfSight(cameraPos: Vector3, targetPos: Vector3): boolean
 	local delta = targetPos - cameraPos
 	if delta.Magnitude < 0.5 then
 		return true
 	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local ignore: { Instance } = { targetModel }
-	if localChar then
-		table.insert(ignore, localChar)
-	end
-	params.FilterDescendantsInstances = ignore
-	params.IgnoreWater = true
-	local res = workspace:Raycast(cameraPos, delta, params)
-	return res == nil
+	return workspace:Raycast(cameraPos, delta, arenaRaycastParams()) == nil
 end
 
 local function gatherEligibleCandidates(
@@ -125,7 +125,7 @@ local function gatherEligibleCandidates(
 		if angleDeg > maxHalfAngleDeg then
 			continue
 		end
-		if not hasLineOfSight(camPos, aimPos, localChar, child) then
+		if not hasLineOfSight(camPos, aimPos) then
 			continue
 		end
 
@@ -431,7 +431,7 @@ function LockOnController.Initialize()
 					noLosElapsed = 0
 					updateMarkerVisual()
 				else
-					if hasLineOfSight(camera.CFrame.Position, aimPos, char, lockedEnemy) then
+					if hasLineOfSight(camera.CFrame.Position, aimPos) then
 						noLosElapsed = 0
 					else
 						noLosElapsed += dt
@@ -485,12 +485,8 @@ function LockOnController.Initialize()
 		local desiredCamPos = focusBase + rotCF:VectorToWorldSpace(offset)
 
 		-- Camera wall pull-in collision check
-		local rayParams = RaycastParams.new()
-		rayParams.FilterType = Enum.RaycastFilterType.Exclude
-		rayParams.FilterDescendantsInstances = { char }
-		rayParams.IgnoreWater = true
 		local camDelta = desiredCamPos - focusBase
-		local hit = workspace:Raycast(focusBase, camDelta, rayParams)
+		local hit = workspace:Raycast(focusBase, camDelta, arenaRaycastParams())
 		if hit then
 			desiredCamPos = hit.Position - camDelta.Unit * 0.65
 		end

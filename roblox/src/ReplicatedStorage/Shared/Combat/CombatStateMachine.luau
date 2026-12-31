@@ -59,6 +59,13 @@ local function canAffordAction(state: PlayerSimState): boolean
 	return state.Stamina > 0
 end
 
+-- Stamina and Defence.md: regenerates after the delay; never during attacks or dodges
+local function regenStamina(state: PlayerSimState, ratePerSec: number, dt: number)
+	if state.StamDelay <= 0 then
+		state.Stamina = math.min(state.MaxStamina, state.Stamina + ratePerSec * dt)
+	end
+end
+
 local function clearBuffer(state: PlayerSimState)
 	state.BufAction = ""
 	state.BufTimer = 0
@@ -363,6 +370,7 @@ function CombatStateMachine.stepPlayer(
 
 	if state.State == "Stagger" then
 		state.Sprinting = false
+		regenStamina(state, CombatConfig.Stats.StaminaRegenPerSec, dt)
 		if state.StateTimer >= state.StateDur then
 			state.State = "Free"
 			state.StateTimer = 0
@@ -469,9 +477,7 @@ function CombatStateMachine.stepPlayer(
 			end
 		end
 		-- Stamina regens at 20/s while holding block after 0.8s delay
-		if state.StamDelay <= 0 then
-			state.Stamina = math.min(state.MaxStamina, state.Stamina + CombatConfig.Stats.StaminaRegenWhileBlockingPerSec * dt)
-		end
+		regenStamina(state, CombatConfig.Stats.StaminaRegenWhileBlockingPerSec, dt)
 		if not inputs.BlockDown then
 			state.State = "Free"
 			state.StateTimer = 0
@@ -483,6 +489,7 @@ function CombatStateMachine.stepPlayer(
 
 	elseif state.State == "Drink" then
 		-- Healing and charge apply at 0.70 s of 1.0 s
+		regenStamina(state, CombatConfig.Stats.StaminaRegenPerSec, dt)
 		if not state.DrinkHealed and state.StateTimer >= CombatConfig.Combat.DrinkApplySec then
 			state.DrinkHealed = true
 			if state.Waterskin > 0 then
@@ -501,6 +508,7 @@ function CombatStateMachine.stepPlayer(
 		end
 
 	elseif state.State == "Interact" then
+		regenStamina(state, CombatConfig.Stats.StaminaRegenPerSec, dt)
 		if not inputs.InteractDown then
 			state.State = "Free"
 			state.StateTimer = 0
@@ -572,12 +580,13 @@ function CombatStateMachine.stepPlayer(
 				if state.Stamina <= 0 then
 					state.Sprinting = false
 				end
+			else
+				-- Out-of-combat sprinting spends nothing, so it must not stall regeneration
+				regenStamina(state, CombatConfig.Stats.StaminaRegenPerSec, dt)
 			end
 		else
 			state.Sprinting = false
-			if state.StamDelay <= 0 then
-				state.Stamina = math.min(state.MaxStamina, state.Stamina + CombatConfig.Stats.StaminaRegenPerSec * dt)
-			end
+			regenStamina(state, CombatConfig.Stats.StaminaRegenPerSec, dt)
 		end
 	end
 end

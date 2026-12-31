@@ -68,6 +68,29 @@ local function isPlayerEligibleTarget(player: Player): (boolean, BasePart?)
 	return true, root
 end
 
+-- Eligible and not beyond the leash: the Sweeper can actually fight this player
+local function canEngage(player: Player): (boolean, BasePart?)
+	local ok, root = isPlayerEligibleTarget(player)
+	if not ok or not root then
+		return false, nil
+	end
+	local delta = root.Position - sweeperHome
+	if Vector3.new(delta.X, 0, delta.Z).Magnitude > CombatConfig.Sweeper.ReturnHomeRangeStuds then
+		return false, nil
+	end
+	return true, root
+end
+
+local function clearTargetedBy()
+	for _, p in Players:GetPlayers() do
+		local char = p.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			root:SetAttribute("OzTargetedBy", 0)
+		end
+	end
+end
+
 local function countEligiblePlayersInRadius(origin: Vector3, radius: number): number
 	local count = 0
 	for _, p in Players:GetPlayers() do
@@ -149,13 +172,7 @@ function SweeperAI.resetEncounter()
 		end
 	end
 
-	for _, p in Players:GetPlayers() do
-		local char = p.Character
-		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") then
-			root:SetAttribute("OzTargetedBy", 0)
-		end
-	end
+	clearTargetedBy()
 end
 
 function SweeperAI.onPlayerDisconnected()
@@ -265,6 +282,8 @@ function SweeperAI.applyPlayerDamage(
 			enemyModel:SetAttribute("SweeperState", "Dead")
 			enemyModel:SetAttribute("SweeperPhase", "Dead")
 			enemyModel:SetAttribute("SweeperTargetId", 0)
+			currentTargetUserId = 0
+			clearTargetedBy() -- step() stops running once dead, so release combat status now
 		else
 			if sweeperState ~= "Kneel" and fractureImmunityTimer <= 0 then
 				local curFrac = (enemyModel:GetAttribute("Fracture") :: number) or 0
@@ -351,7 +370,7 @@ local function evaluateThreat(sweeperPos: Vector3)
 		-- Check if player already has 2 attackers (token rule); M0 has 1 Sweeper so token always <= 1, still enforced!
 		local attackers = (root:GetAttribute("OzTargetedBy") :: number) or 0
 		local alreadyTargeting = (currentTargetUserId == uid)
-		if attackers < CombatConfig.Threat.MaxAttackersPerPlayer or alreadyTargeting then
+		if canEngage(player) and (attackers < CombatConfig.Threat.MaxAttackersPerPlayer or alreadyTargeting) then
 			if entry.Threat > bestThreat + 1e-4 or (math.abs(entry.Threat - bestThreat) <= 1e-4 and dist < bestDist) then
 				bestThreat = entry.Threat
 				bestUserId = uid
@@ -377,7 +396,7 @@ local function evaluateThreat(sweeperPos: Vector3)
 	local curPlayer = Players:GetPlayerByUserId(currentTargetUserId)
 	local curOk = false
 	if curPlayer then
-		curOk = isPlayerEligibleTarget(curPlayer)
+		curOk = canEngage(curPlayer)
 	end
 	if not curOk then
 		currentTargetUserId = bestUserId
@@ -445,7 +464,15 @@ function SweeperAI.step(dt: number)
 		if disconnectRescaleTimer <= 0 then
 			disconnectRescaleTimer = -1
 			if encounterActive and sweeperState ~= "Dead" then
-				local newCount = countEligiblePlayersInRadius(root.Position, CombatConfig.Scaling.EncounterRadiusStuds)
+				-- Downed and dead players still count: only the disconnect rescales
+				local newCount = 0
+				for _, p in Players:GetPlayers() do
+					local char = p.Character
+					local pRoot = char and char:FindFirstChild("HumanoidRootPart")
+					if pRoot and pRoot:IsA("BasePart") and (pRoot.Position - root.Position).Magnitude <= CombatConfig.Scaling.EncounterRadiusStuds then
+						newCount += 1
+					end
+				end
 				applyEncounterScaling(model, newCount, true)
 			end
 		end
@@ -536,19 +563,37 @@ function SweeperAI.step(dt: number)
 	-- Idle -> Alert -> Approach
 	if sweeperState == "Idle" then
 		if nearestPlayer and nearestPlayerDist <= CombatConfig.Sweeper.AlertRangeStuds then
-			encounterActive = true
-			encounterId += 1
 			currentTargetUserId = nearestPlayer.UserId
 			lastSwitchTime = simClock
 			SweeperAI.addThreat(nearestPlayer.UserId, 10)
-			applyEncounterScaling(model, countEligiblePlayersInRadius(root.Position, CombatConfig.Scaling.EncounterRadiusStuds), false)
+			-- Don't rescale (and fully heal) an encounter that a first hit already started
+			if not encounterActive then
+				encounterActive = true
+				encounterId += 1
+				applyEncounterScaling(model, countEligiblePlayersInRadius(root.Position, CombatConfig.Scaling.EncounterRadiusStuds), false)
+			end
 			sweeperState = "Approach"
 			sweeperTimer = 0
 		end
 	elseif sweeperState == "Return" then
+		-- Re-engage a player who comes close, rather than ignoring them and healing mid-fight
+		local nearOk = if nearestPlayer then canEngage(nearestPlayer) else false
+		if nearestPlayer
+			and nearOk
+			and nearestPlayerDist <= CombatConfig.Sweeper.AlertRangeStuds
+			and (root.Position - sweeperHome).Magnitude <= CombatConfig.Sweeper.ReturnHomeRangeStuds
+		then
+			currentTargetUserId = nearestPlayer.UserId
+			lastSwitchTime = simClock
+			sweeperState = "Approach"
+			sweeperTimer = 0
+			returnResetTimer = 0
+		end
 		local toHome = sweeperHome - root.Position
 		local flatHome = Vector3.new(toHome.X, 0, toHome.Z)
-		if flatHome.Magnitude > 1.5 then
+		if sweeperState ~= "Return" then
+			-- re-engaged this step
+		elseif flatHome.Magnitude > 1.5 then
 			local dir = flatHome.Unit
 			sweeperFacing = dir
 			local nextPos = root.Position + dir * (CombatConfig.Sweeper.MoveSpeed * dt)
@@ -566,7 +611,16 @@ function SweeperAI.step(dt: number)
 		local targetOk = false
 		local targetRoot: BasePart? = nil
 		if targetPlayer then
-			targetOk, targetRoot = isPlayerEligibleTarget(targetPlayer)
+			targetOk, targetRoot = canEngage(targetPlayer)
+		end
+
+		-- Target lost: pick another fighter immediately instead of abandoning the encounter
+		if not targetOk and sweeperState ~= "Windup" and sweeperState ~= "Active" then
+			evaluateThreat(root.Position)
+			local nextPlayer = if currentTargetUserId ~= 0 then Players:GetPlayerByUserId(currentTargetUserId) else nil
+			if nextPlayer then
+				targetOk, targetRoot = canEngage(nextPlayer)
+			end
 		end
 
 		if distFromHome > CombatConfig.Sweeper.ReturnHomeRangeStuds or not targetOk or not targetRoot then
@@ -574,6 +628,7 @@ function SweeperAI.step(dt: number)
 				-- Finish active swing if target died mid-windup per Enemies.md line 38
 			else
 				sweeperState = "Return"
+				currentTargetUserId = 0
 				sweeperTimer = 0
 				returnResetTimer = 0
 			end

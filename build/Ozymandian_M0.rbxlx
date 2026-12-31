@@ -387,6 +387,13 @@ local function canAffordAction(state: PlayerSimState): boolean
 	return state.Stamina > 0
 end
 
+-- Stamina and Defence.md: regenerates after the delay; never during attacks or dodges
+local function regenStamina(state: PlayerSimState, ratePerSec: number, dt: number)
+	if state.StamDelay <= 0 then
+		state.Stamina = math.min(state.MaxStamina, state.Stamina + ratePerSec * dt)
+	end
+end
+
 local function clearBuffer(state: PlayerSimState)
 	state.BufAction = ""
 	state.BufTimer = 0
@@ -691,6 +698,7 @@ function CombatStateMachine.stepPlayer(
 
 	if state.State == "Stagger" then
 		state.Sprinting = false
+		regenStamina(state, CombatConfig.Stats.StaminaRegenPerSec, dt)
 		if state.StateTimer >= state.StateDur then
 			state.State = "Free"
 			state.StateTimer = 0
@@ -797,9 +805,7 @@ function CombatStateMachine.stepPlayer(
 			end
 		end
 		-- Stamina regens at 20/s while holding block after 0.8s delay
-		if state.StamDelay <= 0 then
-			state.Stamina = math.min(state.MaxStamina, state.Stamina + CombatConfig.Stats.StaminaRegenWhileBlockingPerSec * dt)
-		end
+		regenStamina(state, CombatConfig.Stats.StaminaRegenWhileBlockingPerSec, dt)
 		if not inputs.BlockDown then
 			state.State = "Free"
 			state.StateTimer = 0
@@ -811,6 +817,7 @@ function CombatStateMachine.stepPlayer(
 
 	elseif state.State == "Drink" then
 		-- Healing and charge apply at 0.70 s of 1.0 s
+		regenStamina(state, CombatConfig.Stats.StaminaRegenPerSec, dt)
 		if not state.DrinkHealed and state.StateTimer >= CombatConfig.Combat.DrinkApplySec then
 			state.DrinkHealed = true
 			if state.Waterskin > 0 then
@@ -829,6 +836,7 @@ function CombatStateMachine.stepPlayer(
 		end
 
 	elseif state.State == "Interact" then
+		regenStamina(state, CombatConfig.Stats.StaminaRegenPerSec, dt)
 		if not inputs.InteractDown then
 			state.State = "Free"
 			state.StateTimer = 0
@@ -900,12 +908,13 @@ function CombatStateMachine.stepPlayer(
 				if state.Stamina <= 0 then
 					state.Sprinting = false
 				end
+			else
+				-- Out-of-combat sprinting spends nothing, so it must not stall regeneration
+				regenStamina(state, CombatConfig.Stats.StaminaRegenPerSec, dt)
 			end
 		else
 			state.Sprinting = false
-			if state.StamDelay <= 0 then
-				state.Stamina = math.min(state.MaxStamina, state.Stamina + CombatConfig.Stats.StaminaRegenPerSec * dt)
-			end
+			regenStamina(state, CombatConfig.Stats.StaminaRegenPerSec, dt)
 		end
 	end
 end
@@ -1064,6 +1073,22 @@ function HitDetectionMath.safeHorizontalUnit(v: Vector3, fallback: Vector3): Vec
 		return flat / mag
 	end
 	return fallback
+end
+
+-- Turns a horizontal direction toward another by at most maxDeg.
+-- Rotates by signed angle: lerping two opposite unit vectors and normalising returns the start vector,
+-- so a lerp-based turn can never complete an exact 180.
+function HitDetectionMath.rotateTowardHorizontal(currentDir: Vector3, targetDir: Vector3, maxDeg: number): Vector3
+	local cur = HitDetectionMath.safeHorizontalUnit(currentDir, Vector3.new(0, 0, -1))
+	local tgt = HitDetectionMath.safeHorizontalUnit(targetDir, cur)
+	local angle = math.atan2(cur.Z * tgt.X - cur.X * tgt.Z, cur:Dot(tgt))
+	local maxRad = math.rad(maxDeg)
+	if math.abs(angle) <= maxRad then
+		return tgt
+	end
+	local a = math.clamp(angle, -maxRad, maxRad)
+	local c, s = math.cos(a), math.sin(a)
+	return Vector3.new(cur.X * c + cur.Z * s, 0, -cur.X * s + cur.Z * c)
 end
 
 -- Attributes and Builds.md: eff(p) = min(p,20) + 0.5*clamp(p-20,0,20) + 0.25*max(p-40,0)
@@ -1680,16 +1705,7 @@ end
 
 -- Rate-limited angular turn envelope for accepted aim direction (Networking and Security.md)
 local function clampAimTurn(prevAim: Vector3, candidateAim: Vector3, dt: number): Vector3
-	local prevFlat = HitDetectionMath.safeHorizontalUnit(prevAim, Vector3.new(0, 0, -1))
-	local candFlat = HitDetectionMath.safeHorizontalUnit(candidateAim, prevFlat)
-	local dot = math.clamp(prevFlat:Dot(candFlat), -1, 1)
-	local angleDeg = math.deg(math.acos(dot))
-	local maxAngleDeg = CombatConfig.Movement.AimTurnRateDegPerSec * dt
-	if angleDeg <= maxAngleDeg or angleDeg < 1e-3 then
-		return candFlat
-	end
-	local alpha = maxAngleDeg / angleDeg
-	return HitDetectionMath.safeHorizontalUnit(prevFlat:Lerp(candFlat, alpha), prevFlat)
+	return HitDetectionMath.rotateTowardHorizontal(prevAim, candidateAim, CombatConfig.Movement.AimTurnRateDegPerSec * dt)
 end
 
 local function moveInputToWorld(move2D: Vector2, aimDir: Vector3): Vector3
@@ -1704,17 +1720,6 @@ local function moveInputToWorld(move2D: Vector2, aimDir: Vector3): Vector3
 		return world.Unit
 	end
 	return world
-end
-
-local function rotateToward(currentDir: Vector3, targetDir: Vector3, maxDeg: number): Vector3
-	local cur = HitDetectionMath.safeHorizontalUnit(currentDir, Vector3.new(0, 0, -1))
-	local tgt = HitDetectionMath.safeHorizontalUnit(targetDir, cur)
-	local dot = math.clamp(cur:Dot(tgt), -1, 1)
-	local angleDeg = math.deg(math.acos(dot))
-	if angleDeg <= maxDeg or angleDeg < 1e-3 then
-		return tgt
-	end
-	return HitDetectionMath.safeHorizontalUnit(cur:Lerp(tgt, maxDeg / angleDeg), cur)
 end
 
 local function isPointInSoftSand(pos: Vector3): boolean
@@ -1857,10 +1862,10 @@ function PlayerSimulation.Initialize()
 				-- Update body facing separately from camera aim (Lock-on.md)
 				local maxTurn = CombatConfig.Movement.BodyTurnRateDegPerSec * dt
 				if state.State == "Block" or state.State == "BlockStun" then
-					state.Facing = rotateToward(state.Facing, acceptedAim, maxTurn)
+					state.Facing = HitDetectionMath.rotateTowardHorizontal(state.Facing, acceptedAim, maxTurn)
 				elseif state.State == "Free" or state.State == "Drink" or state.State == "Downed" then
 					if moveWorldDir.Magnitude > 0.1 then
-						state.Facing = rotateToward(state.Facing, moveWorldDir, maxTurn)
+						state.Facing = HitDetectionMath.rotateTowardHorizontal(state.Facing, moveWorldDir, maxTurn)
 					end
 				end
 
@@ -2096,10 +2101,15 @@ end
 local function spawnPlayerCharacter(player: Player, weaponOverride: string?)
 	local old = player.Character
 	local weaponId = weaponOverride or "Sword"
+	local atkSeq = 0
 	if old then
 		local oldRoot = old:FindFirstChild("HumanoidRootPart")
 		if oldRoot and oldRoot:IsA("BasePart") and not weaponOverride then
 			weaponId = (oldRoot:GetAttribute("OzWeapon") :: string) or "Sword"
+		end
+		-- Hit de-duplication is keyed on userId:AtkSeq, so the counter must never restart mid-session
+		if oldRoot then
+			atkSeq = (oldRoot:GetAttribute("OzAtkSeq") :: number) or 0
 		end
 		old:Destroy()
 	end
@@ -2107,6 +2117,7 @@ local function spawnPlayerCharacter(player: Player, weaponOverride: string?)
 	local rig = RigTemplates.buildPlayerRig(player.Name, weaponId, getSpawnCFrame())
 	local root = rig:WaitForChild("HumanoidRootPart") :: BasePart
 	StateAttributes.seedRoot(root, weaponId)
+	root:SetAttribute("OzAtkSeq", atkSeq)
 
 	rig.Parent = workspace
 	player.Character = rig
@@ -2129,6 +2140,7 @@ Players.PlayerRemoving:Connect(function(player: Player)
 		player.Character = nil
 	end
 	RemoteValidator.clearPlayer(player)
+	ServerCombatResolver.removePlayer(player.UserId)
 	SweeperAI.onPlayerDisconnected()
 end)
 
@@ -2160,7 +2172,7 @@ RemoteValidator.Initialize(function(player: Player, actionName: string, _payload
 		-- Allows testing Waterskin healing / Stagger / Downed in single-player Studio test
 		local char = player.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") then
+		if root and root:IsA("BasePart") and root:GetAttribute("OzState") ~= "Dead" then
 			local curHP = (root:GetAttribute("OzHP") :: number) or 100
 			root:SetAttribute("OzHP", math.max(10, curHP - 30))
 		end
@@ -2678,6 +2690,7 @@ return RemoteValidator
 ]]
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CombatConfig = require(ReplicatedStorage.Shared.Config.CombatConfig)
@@ -2695,6 +2708,55 @@ local attackIdOrder: { string } = {} -- bounded ring buffer to prevent unbounded
 local lastActiveStateByUserId: { [number]: boolean } = {}
 local respawnTimerByUserId: { [number]: number } = {}
 local respawnCallback: ((player: Player) -> ())? = nil
+local wipeHandled = false
+
+-- Instance:Destroy() errors inside BindToSimulation, and remotes are irreversible side effects.
+-- Both are queued here and flushed from PostSimulation.
+local pendingRespawns: { Player } = {}
+local pendingMessages: { { To: Player?, Msg: any } } = {}
+local deferredFeedback: any = {
+	FireClient = function(_, player: Player, msg: any)
+		table.insert(pendingMessages, { To = player, Msg = msg })
+	end,
+	FireAllClients = function(_, msg: any)
+		table.insert(pendingMessages, { To = nil, Msg = msg })
+	end,
+}
+
+RunService.PostSimulation:Connect(function()
+	local messages, respawns = pendingMessages, pendingRespawns
+	pendingMessages, pendingRespawns = {}, {}
+
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	local remote = remotes and remotes:FindFirstChild("CombatFeedbackRemote") :: RemoteEvent?
+	if remote then
+		for _, m in messages do
+			if not m.To then
+				remote:FireAllClients(m.Msg)
+			elseif m.To.Parent == Players then
+				remote:FireClient(m.To, m.Msg)
+			end
+		end
+	end
+	if respawnCallback then
+		for _, player in respawns do
+			respawnCallback(player)
+		end
+	end
+end)
+
+-- A player who rejoins restarts at AtkSeq 0, so their old hit records must go
+function ServerCombatResolver.removePlayer(userId: number)
+	local prefix = tostring(userId) .. ":"
+	for i = #attackIdOrder, 1, -1 do
+		if string.sub(attackIdOrder[i], 1, #prefix) == prefix then
+			hitTargetsByAttackId[attackIdOrder[i]] = nil
+			table.remove(attackIdOrder, i)
+		end
+	end
+	lastActiveStateByUserId[userId] = nil
+	respawnTimerByUserId[userId] = nil
+end
 
 function ServerCombatResolver.setRespawnCallback(cb: (player: Player) -> ())
 	respawnCallback = cb
@@ -2720,14 +2782,16 @@ local function recordHitTarget(attackId: string, targetId: string): boolean
 	return true
 end
 
-local function isObstructedByWall(origin: Vector3, targetPoint: Vector3, ignoreA: Instance, ignoreB: Instance): boolean
+-- Only arena geometry blocks attacks. An exclude list is not enough: player and enemy roots have
+-- CanCollide = true, which makes Roblox ignore CanQuery = false, so bodies registered as walls.
+local function isObstructedByWall(origin: Vector3, targetPoint: Vector3): boolean
 	local delta = targetPoint - origin
 	if delta.Magnitude <= 0.05 then
 		return false
 	end
 	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { ignoreA, ignoreB }
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { workspace:FindFirstChild("M0_Arena") :: Instance }
 	params.IgnoreWater = true
 
 	local ok, result = pcall(function()
@@ -2847,7 +2911,7 @@ local function evaluatePlayerAttacks(feedbackRemote: RemoteEvent)
 
 			-- Wall obstruction check
 			local rayOrigin = aPosEnd + Vector3.new(0, 1.0, 0)
-			if isObstructedByWall(rayOrigin, hitOutcome.ClosestPointOnTarget, char, enemy) then
+			if isObstructedByWall(rayOrigin, hitOutcome.ClosestPointOnTarget) then
 				M0Diagnostics.inc("BlockedByWallHits", 1)
 				feedbackRemote:FireClient(player, {
 					Type = "HitRejected",
@@ -2879,6 +2943,8 @@ local function evaluatePlayerAttacks(feedbackRemote: RemoteEvent)
 				state.Weapon
 			)
 
+			-- applyPlayerDamage may have cleared this (Sweeper death); don't write back the stale value
+			state.TargetedBy = (root:GetAttribute("OzTargetedBy") :: number) or 0
 			state.HitCount += 1
 			state.LastCombat = CombatConfig.Simulation.OutOfCombatDelaySec
 			StateAttributes.write(root, state)
@@ -2947,7 +3013,7 @@ local function evaluateSweeperAttacks(feedbackRemote: RemoteEvent)
 			continue
 		end
 
-		if isObstructedByWall(sPos + Vector3.new(0, 1.2, 0), res.ClosestPointOnTarget, sweeperModel, char) then
+		if isObstructedByWall(sPos + Vector3.new(0, 1.2, 0), res.ClosestPointOnTarget) then
 			continue
 		end
 
@@ -2966,6 +3032,11 @@ local function evaluateSweeperAttacks(feedbackRemote: RemoteEvent)
 		if outcome.DamageDealt > 0 and outcome.Outcome ~= "Blocked" and outcome.Outcome ~= "Dodged" then
 			state.ReviveProg = 0
 			state.ReviveTarget = 0
+			if state.State == "Interact" then
+				state.State = "Free"
+				state.StateTimer = 0
+				state.StateDur = 0
+			end
 		end
 
 		StateAttributes.write(root, state)
@@ -3003,7 +3074,7 @@ local function evaluateRevivesAndWipe(dt: number, feedbackRemote: RemoteEvent)
 			respawnTimerByUserId[player.UserId] = (respawnTimerByUserId[player.UserId] or 0) + dt
 			if respawnTimerByUserId[player.UserId] >= 3.0 and respawnCallback then
 				respawnTimerByUserId[player.UserId] = 0
-				respawnCallback(player)
+				table.insert(pendingRespawns, player)
 			end
 		elseif state.State == "Downed" then
 			downedOrDeadCount += 1
@@ -3064,7 +3135,10 @@ local function evaluateRevivesAndWipe(dt: number, feedbackRemote: RemoteEvent)
 	end
 
 	-- Party wipe: all active players down or dead -> everyone dies & encounter resets
-	if aliveCount == 0 and downedOrDeadCount > 0 then
+	if aliveCount > 0 then
+		wipeHandled = false
+	elseif downedOrDeadCount > 0 and not wipeHandled then
+		wipeHandled = true
 		for _, player in players do
 			local char = player.Character
 			local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -3086,6 +3160,7 @@ local function evaluateRevivesAndWipe(dt: number, feedbackRemote: RemoteEvent)
 end
 
 local function snapshotPositions()
+	table.clear(prevPosByInstance) -- drop entries for destroyed characters
 	for _, p in Players:GetPlayers() do
 		local char = p.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -3105,16 +3180,11 @@ end
 
 function ServerCombatResolver.stepSimulation(dt: number)
 	local t0 = os.clock()
-	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-	local feedbackRemote = remotes and remotes:FindFirstChild("CombatFeedbackRemote") :: RemoteEvent?
 
 	SweeperAI.step(dt)
-
-	if feedbackRemote then
-		evaluatePlayerAttacks(feedbackRemote)
-		evaluateSweeperAttacks(feedbackRemote)
-		evaluateRevivesAndWipe(dt, feedbackRemote)
-	end
+	evaluatePlayerAttacks(deferredFeedback)
+	evaluateSweeperAttacks(deferredFeedback)
+	evaluateRevivesAndWipe(dt, deferredFeedback)
 
 	snapshotPositions()
 	M0Diagnostics.recordStepDuration(os.clock() - t0)
@@ -3195,6 +3265,29 @@ local function isPlayerEligibleTarget(player: Player): (boolean, BasePart?)
 		return false, nil
 	end
 	return true, root
+end
+
+-- Eligible and not beyond the leash: the Sweeper can actually fight this player
+local function canEngage(player: Player): (boolean, BasePart?)
+	local ok, root = isPlayerEligibleTarget(player)
+	if not ok or not root then
+		return false, nil
+	end
+	local delta = root.Position - sweeperHome
+	if Vector3.new(delta.X, 0, delta.Z).Magnitude > CombatConfig.Sweeper.ReturnHomeRangeStuds then
+		return false, nil
+	end
+	return true, root
+end
+
+local function clearTargetedBy()
+	for _, p in Players:GetPlayers() do
+		local char = p.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			root:SetAttribute("OzTargetedBy", 0)
+		end
+	end
 end
 
 local function countEligiblePlayersInRadius(origin: Vector3, radius: number): number
@@ -3278,13 +3371,7 @@ function SweeperAI.resetEncounter()
 		end
 	end
 
-	for _, p in Players:GetPlayers() do
-		local char = p.Character
-		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") then
-			root:SetAttribute("OzTargetedBy", 0)
-		end
-	end
+	clearTargetedBy()
 end
 
 function SweeperAI.onPlayerDisconnected()
@@ -3394,6 +3481,8 @@ function SweeperAI.applyPlayerDamage(
 			enemyModel:SetAttribute("SweeperState", "Dead")
 			enemyModel:SetAttribute("SweeperPhase", "Dead")
 			enemyModel:SetAttribute("SweeperTargetId", 0)
+			currentTargetUserId = 0
+			clearTargetedBy() -- step() stops running once dead, so release combat status now
 		else
 			if sweeperState ~= "Kneel" and fractureImmunityTimer <= 0 then
 				local curFrac = (enemyModel:GetAttribute("Fracture") :: number) or 0
@@ -3480,7 +3569,7 @@ local function evaluateThreat(sweeperPos: Vector3)
 		-- Check if player already has 2 attackers (token rule); M0 has 1 Sweeper so token always <= 1, still enforced!
 		local attackers = (root:GetAttribute("OzTargetedBy") :: number) or 0
 		local alreadyTargeting = (currentTargetUserId == uid)
-		if attackers < CombatConfig.Threat.MaxAttackersPerPlayer or alreadyTargeting then
+		if canEngage(player) and (attackers < CombatConfig.Threat.MaxAttackersPerPlayer or alreadyTargeting) then
 			if entry.Threat > bestThreat + 1e-4 or (math.abs(entry.Threat - bestThreat) <= 1e-4 and dist < bestDist) then
 				bestThreat = entry.Threat
 				bestUserId = uid
@@ -3506,7 +3595,7 @@ local function evaluateThreat(sweeperPos: Vector3)
 	local curPlayer = Players:GetPlayerByUserId(currentTargetUserId)
 	local curOk = false
 	if curPlayer then
-		curOk = isPlayerEligibleTarget(curPlayer)
+		curOk = canEngage(curPlayer)
 	end
 	if not curOk then
 		currentTargetUserId = bestUserId
@@ -3574,7 +3663,15 @@ function SweeperAI.step(dt: number)
 		if disconnectRescaleTimer <= 0 then
 			disconnectRescaleTimer = -1
 			if encounterActive and sweeperState ~= "Dead" then
-				local newCount = countEligiblePlayersInRadius(root.Position, CombatConfig.Scaling.EncounterRadiusStuds)
+				-- Downed and dead players still count: only the disconnect rescales
+				local newCount = 0
+				for _, p in Players:GetPlayers() do
+					local char = p.Character
+					local pRoot = char and char:FindFirstChild("HumanoidRootPart")
+					if pRoot and pRoot:IsA("BasePart") and (pRoot.Position - root.Position).Magnitude <= CombatConfig.Scaling.EncounterRadiusStuds then
+						newCount += 1
+					end
+				end
 				applyEncounterScaling(model, newCount, true)
 			end
 		end
@@ -3665,19 +3762,37 @@ function SweeperAI.step(dt: number)
 	-- Idle -> Alert -> Approach
 	if sweeperState == "Idle" then
 		if nearestPlayer and nearestPlayerDist <= CombatConfig.Sweeper.AlertRangeStuds then
-			encounterActive = true
-			encounterId += 1
 			currentTargetUserId = nearestPlayer.UserId
 			lastSwitchTime = simClock
 			SweeperAI.addThreat(nearestPlayer.UserId, 10)
-			applyEncounterScaling(model, countEligiblePlayersInRadius(root.Position, CombatConfig.Scaling.EncounterRadiusStuds), false)
+			-- Don't rescale (and fully heal) an encounter that a first hit already started
+			if not encounterActive then
+				encounterActive = true
+				encounterId += 1
+				applyEncounterScaling(model, countEligiblePlayersInRadius(root.Position, CombatConfig.Scaling.EncounterRadiusStuds), false)
+			end
 			sweeperState = "Approach"
 			sweeperTimer = 0
 		end
 	elseif sweeperState == "Return" then
+		-- Re-engage a player who comes close, rather than ignoring them and healing mid-fight
+		local nearOk = if nearestPlayer then canEngage(nearestPlayer) else false
+		if nearestPlayer
+			and nearOk
+			and nearestPlayerDist <= CombatConfig.Sweeper.AlertRangeStuds
+			and (root.Position - sweeperHome).Magnitude <= CombatConfig.Sweeper.ReturnHomeRangeStuds
+		then
+			currentTargetUserId = nearestPlayer.UserId
+			lastSwitchTime = simClock
+			sweeperState = "Approach"
+			sweeperTimer = 0
+			returnResetTimer = 0
+		end
 		local toHome = sweeperHome - root.Position
 		local flatHome = Vector3.new(toHome.X, 0, toHome.Z)
-		if flatHome.Magnitude > 1.5 then
+		if sweeperState ~= "Return" then
+			-- re-engaged this step
+		elseif flatHome.Magnitude > 1.5 then
 			local dir = flatHome.Unit
 			sweeperFacing = dir
 			local nextPos = root.Position + dir * (CombatConfig.Sweeper.MoveSpeed * dt)
@@ -3695,7 +3810,16 @@ function SweeperAI.step(dt: number)
 		local targetOk = false
 		local targetRoot: BasePart? = nil
 		if targetPlayer then
-			targetOk, targetRoot = isPlayerEligibleTarget(targetPlayer)
+			targetOk, targetRoot = canEngage(targetPlayer)
+		end
+
+		-- Target lost: pick another fighter immediately instead of abandoning the encounter
+		if not targetOk and sweeperState ~= "Windup" and sweeperState ~= "Active" then
+			evaluateThreat(root.Position)
+			local nextPlayer = if currentTargetUserId ~= 0 then Players:GetPlayerByUserId(currentTargetUserId) else nil
+			if nextPlayer then
+				targetOk, targetRoot = canEngage(nextPlayer)
+			end
 		end
 
 		if distFromHome > CombatConfig.Sweeper.ReturnHomeRangeStuds or not targetOk or not targetRoot then
@@ -3703,6 +3827,7 @@ function SweeperAI.step(dt: number)
 				-- Finish active swing if target died mid-windup per Enemies.md line 38
 			else
 				sweeperState = "Return"
+				currentTargetUserId = 0
 				sweeperTimer = 0
 				returnResetTimer = 0
 			end
@@ -4252,21 +4377,21 @@ local function getAimPosition(enemy: Model): Vector3?
 	return root.Position + Vector3.new(0, 1.0, 0)
 end
 
-local function hasLineOfSight(cameraPos: Vector3, targetPos: Vector3, localChar: Model?, targetModel: Model): boolean
+-- Only arena geometry blocks sight and the camera; player and enemy bodies must not
+local function arenaRaycastParams(): RaycastParams
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { workspace:FindFirstChild("M0_Arena") :: Instance }
+	params.IgnoreWater = true
+	return params
+end
+
+local function hasLineOfSight(cameraPos: Vector3, targetPos: Vector3): boolean
 	local delta = targetPos - cameraPos
 	if delta.Magnitude < 0.5 then
 		return true
 	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local ignore: { Instance } = { targetModel }
-	if localChar then
-		table.insert(ignore, localChar)
-	end
-	params.FilterDescendantsInstances = ignore
-	params.IgnoreWater = true
-	local res = workspace:Raycast(cameraPos, delta, params)
-	return res == nil
+	return workspace:Raycast(cameraPos, delta, arenaRaycastParams()) == nil
 end
 
 local function gatherEligibleCandidates(
@@ -4309,7 +4434,7 @@ local function gatherEligibleCandidates(
 		if angleDeg > maxHalfAngleDeg then
 			continue
 		end
-		if not hasLineOfSight(camPos, aimPos, localChar, child) then
+		if not hasLineOfSight(camPos, aimPos) then
 			continue
 		end
 
@@ -4615,7 +4740,7 @@ function LockOnController.Initialize()
 					noLosElapsed = 0
 					updateMarkerVisual()
 				else
-					if hasLineOfSight(camera.CFrame.Position, aimPos, char, lockedEnemy) then
+					if hasLineOfSight(camera.CFrame.Position, aimPos) then
 						noLosElapsed = 0
 					else
 						noLosElapsed += dt
@@ -4669,12 +4794,8 @@ function LockOnController.Initialize()
 		local desiredCamPos = focusBase + rotCF:VectorToWorldSpace(offset)
 
 		-- Camera wall pull-in collision check
-		local rayParams = RaycastParams.new()
-		rayParams.FilterType = Enum.RaycastFilterType.Exclude
-		rayParams.FilterDescendantsInstances = { char }
-		rayParams.IgnoreWater = true
 		local camDelta = desiredCamPos - focusBase
-		local hit = workspace:Raycast(focusBase, camDelta, rayParams)
+		local hit = workspace:Raycast(focusBase, camDelta, arenaRaycastParams())
 		if hit then
 			desiredCamPos = hit.Position - camDelta.Unit * 0.65
 		end
@@ -4940,6 +5061,12 @@ function PredictedEffects.Initialize()
 					entry.Part:Destroy()
 				end
 				pendingByKey[key] = nil
+			end
+		end
+
+		for key, confirmedAt in confirmedKeys do
+			if now - confirmedAt > 5 then
+				confirmedKeys[key] = nil
 			end
 		end
 

@@ -8,6 +8,7 @@
 ]]
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CombatConfig = require(ReplicatedStorage.Shared.Config.CombatConfig)
@@ -25,6 +26,55 @@ local attackIdOrder: { string } = {} -- bounded ring buffer to prevent unbounded
 local lastActiveStateByUserId: { [number]: boolean } = {}
 local respawnTimerByUserId: { [number]: number } = {}
 local respawnCallback: ((player: Player) -> ())? = nil
+local wipeHandled = false
+
+-- Instance:Destroy() errors inside BindToSimulation, and remotes are irreversible side effects.
+-- Both are queued here and flushed from PostSimulation.
+local pendingRespawns: { Player } = {}
+local pendingMessages: { { To: Player?, Msg: any } } = {}
+local deferredFeedback: any = {
+	FireClient = function(_, player: Player, msg: any)
+		table.insert(pendingMessages, { To = player, Msg = msg })
+	end,
+	FireAllClients = function(_, msg: any)
+		table.insert(pendingMessages, { To = nil, Msg = msg })
+	end,
+}
+
+RunService.PostSimulation:Connect(function()
+	local messages, respawns = pendingMessages, pendingRespawns
+	pendingMessages, pendingRespawns = {}, {}
+
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	local remote = remotes and remotes:FindFirstChild("CombatFeedbackRemote") :: RemoteEvent?
+	if remote then
+		for _, m in messages do
+			if not m.To then
+				remote:FireAllClients(m.Msg)
+			elseif m.To.Parent == Players then
+				remote:FireClient(m.To, m.Msg)
+			end
+		end
+	end
+	if respawnCallback then
+		for _, player in respawns do
+			respawnCallback(player)
+		end
+	end
+end)
+
+-- A player who rejoins restarts at AtkSeq 0, so their old hit records must go
+function ServerCombatResolver.removePlayer(userId: number)
+	local prefix = tostring(userId) .. ":"
+	for i = #attackIdOrder, 1, -1 do
+		if string.sub(attackIdOrder[i], 1, #prefix) == prefix then
+			hitTargetsByAttackId[attackIdOrder[i]] = nil
+			table.remove(attackIdOrder, i)
+		end
+	end
+	lastActiveStateByUserId[userId] = nil
+	respawnTimerByUserId[userId] = nil
+end
 
 function ServerCombatResolver.setRespawnCallback(cb: (player: Player) -> ())
 	respawnCallback = cb
@@ -50,14 +100,16 @@ local function recordHitTarget(attackId: string, targetId: string): boolean
 	return true
 end
 
-local function isObstructedByWall(origin: Vector3, targetPoint: Vector3, ignoreA: Instance, ignoreB: Instance): boolean
+-- Only arena geometry blocks attacks. An exclude list is not enough: player and enemy roots have
+-- CanCollide = true, which makes Roblox ignore CanQuery = false, so bodies registered as walls.
+local function isObstructedByWall(origin: Vector3, targetPoint: Vector3): boolean
 	local delta = targetPoint - origin
 	if delta.Magnitude <= 0.05 then
 		return false
 	end
 	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { ignoreA, ignoreB }
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { workspace:FindFirstChild("M0_Arena") :: Instance }
 	params.IgnoreWater = true
 
 	local ok, result = pcall(function()
@@ -177,7 +229,7 @@ local function evaluatePlayerAttacks(feedbackRemote: RemoteEvent)
 
 			-- Wall obstruction check
 			local rayOrigin = aPosEnd + Vector3.new(0, 1.0, 0)
-			if isObstructedByWall(rayOrigin, hitOutcome.ClosestPointOnTarget, char, enemy) then
+			if isObstructedByWall(rayOrigin, hitOutcome.ClosestPointOnTarget) then
 				M0Diagnostics.inc("BlockedByWallHits", 1)
 				feedbackRemote:FireClient(player, {
 					Type = "HitRejected",
@@ -209,6 +261,8 @@ local function evaluatePlayerAttacks(feedbackRemote: RemoteEvent)
 				state.Weapon
 			)
 
+			-- applyPlayerDamage may have cleared this (Sweeper death); don't write back the stale value
+			state.TargetedBy = (root:GetAttribute("OzTargetedBy") :: number) or 0
 			state.HitCount += 1
 			state.LastCombat = CombatConfig.Simulation.OutOfCombatDelaySec
 			StateAttributes.write(root, state)
@@ -277,7 +331,7 @@ local function evaluateSweeperAttacks(feedbackRemote: RemoteEvent)
 			continue
 		end
 
-		if isObstructedByWall(sPos + Vector3.new(0, 1.2, 0), res.ClosestPointOnTarget, sweeperModel, char) then
+		if isObstructedByWall(sPos + Vector3.new(0, 1.2, 0), res.ClosestPointOnTarget) then
 			continue
 		end
 
@@ -296,6 +350,11 @@ local function evaluateSweeperAttacks(feedbackRemote: RemoteEvent)
 		if outcome.DamageDealt > 0 and outcome.Outcome ~= "Blocked" and outcome.Outcome ~= "Dodged" then
 			state.ReviveProg = 0
 			state.ReviveTarget = 0
+			if state.State == "Interact" then
+				state.State = "Free"
+				state.StateTimer = 0
+				state.StateDur = 0
+			end
 		end
 
 		StateAttributes.write(root, state)
@@ -333,7 +392,7 @@ local function evaluateRevivesAndWipe(dt: number, feedbackRemote: RemoteEvent)
 			respawnTimerByUserId[player.UserId] = (respawnTimerByUserId[player.UserId] or 0) + dt
 			if respawnTimerByUserId[player.UserId] >= 3.0 and respawnCallback then
 				respawnTimerByUserId[player.UserId] = 0
-				respawnCallback(player)
+				table.insert(pendingRespawns, player)
 			end
 		elseif state.State == "Downed" then
 			downedOrDeadCount += 1
@@ -394,7 +453,10 @@ local function evaluateRevivesAndWipe(dt: number, feedbackRemote: RemoteEvent)
 	end
 
 	-- Party wipe: all active players down or dead -> everyone dies & encounter resets
-	if aliveCount == 0 and downedOrDeadCount > 0 then
+	if aliveCount > 0 then
+		wipeHandled = false
+	elseif downedOrDeadCount > 0 and not wipeHandled then
+		wipeHandled = true
 		for _, player in players do
 			local char = player.Character
 			local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -416,6 +478,7 @@ local function evaluateRevivesAndWipe(dt: number, feedbackRemote: RemoteEvent)
 end
 
 local function snapshotPositions()
+	table.clear(prevPosByInstance) -- drop entries for destroyed characters
 	for _, p in Players:GetPlayers() do
 		local char = p.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -435,16 +498,11 @@ end
 
 function ServerCombatResolver.stepSimulation(dt: number)
 	local t0 = os.clock()
-	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-	local feedbackRemote = remotes and remotes:FindFirstChild("CombatFeedbackRemote") :: RemoteEvent?
 
 	SweeperAI.step(dt)
-
-	if feedbackRemote then
-		evaluatePlayerAttacks(feedbackRemote)
-		evaluateSweeperAttacks(feedbackRemote)
-		evaluateRevivesAndWipe(dt, feedbackRemote)
-	end
+	evaluatePlayerAttacks(deferredFeedback)
+	evaluateSweeperAttacks(deferredFeedback)
+	evaluateRevivesAndWipe(dt, deferredFeedback)
 
 	snapshotPositions()
 	M0Diagnostics.recordStepDuration(os.clock() - t0)

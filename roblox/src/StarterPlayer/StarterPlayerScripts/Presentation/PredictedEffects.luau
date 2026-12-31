@@ -178,6 +178,12 @@ function PredictedEffects.Initialize()
 			end
 		end
 
+		for key, confirmedAt in confirmedKeys do
+			if now - confirmedAt > 5 then
+				confirmedKeys[key] = nil
+			end
+		end
+
 		-- 2. Reversible local predicted contact spark on local AtkActive
 		local char = player.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")

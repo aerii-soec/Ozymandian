@@ -42,10 +42,15 @@ end
 local function spawnPlayerCharacter(player: Player, weaponOverride: string?)
 	local old = player.Character
 	local weaponId = weaponOverride or "Sword"
+	local atkSeq = 0
 	if old then
 		local oldRoot = old:FindFirstChild("HumanoidRootPart")
 		if oldRoot and oldRoot:IsA("BasePart") and not weaponOverride then
 			weaponId = (oldRoot:GetAttribute("OzWeapon") :: string) or "Sword"
+		end
+		-- Hit de-duplication is keyed on userId:AtkSeq, so the counter must never restart mid-session
+		if oldRoot then
+			atkSeq = (oldRoot:GetAttribute("OzAtkSeq") :: number) or 0
 		end
 		old:Destroy()
 	end
@@ -53,6 +58,7 @@ local function spawnPlayerCharacter(player: Player, weaponOverride: string?)
 	local rig = RigTemplates.buildPlayerRig(player.Name, weaponId, getSpawnCFrame())
 	local root = rig:WaitForChild("HumanoidRootPart") :: BasePart
 	StateAttributes.seedRoot(root, weaponId)
+	root:SetAttribute("OzAtkSeq", atkSeq)
 
 	rig.Parent = workspace
 	player.Character = rig
@@ -75,6 +81,7 @@ Players.PlayerRemoving:Connect(function(player: Player)
 		player.Character = nil
 	end
 	RemoteValidator.clearPlayer(player)
+	ServerCombatResolver.removePlayer(player.UserId)
 	SweeperAI.onPlayerDisconnected()
 end)
 
@@ -106,7 +113,7 @@ RemoteValidator.Initialize(function(player: Player, actionName: string, _payload
 		-- Allows testing Waterskin healing / Stagger / Downed in single-player Studio test
 		local char = player.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") then
+		if root and root:IsA("BasePart") and root:GetAttribute("OzState") ~= "Dead" then
 			local curHP = (root:GetAttribute("OzHP") :: number) or 100
 			root:SetAttribute("OzHP", math.max(10, curHP - 30))
 		end

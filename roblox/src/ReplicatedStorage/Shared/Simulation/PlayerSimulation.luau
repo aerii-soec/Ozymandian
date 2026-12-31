@@ -82,16 +82,7 @@ end
 
 -- Rate-limited angular turn envelope for accepted aim direction (Networking and Security.md)
 local function clampAimTurn(prevAim: Vector3, candidateAim: Vector3, dt: number): Vector3
-	local prevFlat = HitDetectionMath.safeHorizontalUnit(prevAim, Vector3.new(0, 0, -1))
-	local candFlat = HitDetectionMath.safeHorizontalUnit(candidateAim, prevFlat)
-	local dot = math.clamp(prevFlat:Dot(candFlat), -1, 1)
-	local angleDeg = math.deg(math.acos(dot))
-	local maxAngleDeg = CombatConfig.Movement.AimTurnRateDegPerSec * dt
-	if angleDeg <= maxAngleDeg or angleDeg < 1e-3 then
-		return candFlat
-	end
-	local alpha = maxAngleDeg / angleDeg
-	return HitDetectionMath.safeHorizontalUnit(prevFlat:Lerp(candFlat, alpha), prevFlat)
+	return HitDetectionMath.rotateTowardHorizontal(prevAim, candidateAim, CombatConfig.Movement.AimTurnRateDegPerSec * dt)
 end
 
 local function moveInputToWorld(move2D: Vector2, aimDir: Vector3): Vector3
@@ -106,17 +97,6 @@ local function moveInputToWorld(move2D: Vector2, aimDir: Vector3): Vector3
 		return world.Unit
 	end
 	return world
-end
-
-local function rotateToward(currentDir: Vector3, targetDir: Vector3, maxDeg: number): Vector3
-	local cur = HitDetectionMath.safeHorizontalUnit(currentDir, Vector3.new(0, 0, -1))
-	local tgt = HitDetectionMath.safeHorizontalUnit(targetDir, cur)
-	local dot = math.clamp(cur:Dot(tgt), -1, 1)
-	local angleDeg = math.deg(math.acos(dot))
-	if angleDeg <= maxDeg or angleDeg < 1e-3 then
-		return tgt
-	end
-	return HitDetectionMath.safeHorizontalUnit(cur:Lerp(tgt, maxDeg / angleDeg), cur)
 end
 
 local function isPointInSoftSand(pos: Vector3): boolean
@@ -259,10 +239,10 @@ function PlayerSimulation.Initialize()
 				-- Update body facing separately from camera aim (Lock-on.md)
 				local maxTurn = CombatConfig.Movement.BodyTurnRateDegPerSec * dt
 				if state.State == "Block" or state.State == "BlockStun" then
-					state.Facing = rotateToward(state.Facing, acceptedAim, maxTurn)
+					state.Facing = HitDetectionMath.rotateTowardHorizontal(state.Facing, acceptedAim, maxTurn)
 				elseif state.State == "Free" or state.State == "Drink" or state.State == "Downed" then
 					if moveWorldDir.Magnitude > 0.1 then
-						state.Facing = rotateToward(state.Facing, moveWorldDir, maxTurn)
+						state.Facing = HitDetectionMath.rotateTowardHorizontal(state.Facing, moveWorldDir, maxTurn)
 					end
 				end
 
