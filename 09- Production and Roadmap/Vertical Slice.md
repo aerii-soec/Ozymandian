@@ -1,0 +1,28 @@
+# Vertical Slice
+
+One small finished piece that proves the game is fun with four players.
+
+## Scope
+| In | Out, for now |
+|---|---|
+| Up to 4 players | PvP, trading, more than 4 |
+| 1 region (Ankle Fields), Camp | Other regions |
+| 1 small dungeon | Mounts |
+| Sweeper, Tally Guard, Jar Runner, The Surveyor | More enemies |
+| Sword, great maul, shield | Crafting, armor, charms |
+| Light, heavy, block, Rebuke, dodge, lock-on | Parry, spells, jump |
+| Free build, levels to 20, upgrades, respec | Classes (never), INT and rites |
+| Obelisks, Waterskin, Renown, Effigy, Sand Tide, saving | Sandstorms |
+
+## Player journey
+Camp → party → Heel Camp → learn Sweepers → explore fields → rest and see the tide drop → Undercroft → Surveyor.
+
+## Acceptance
+- A party completes the journey without developer help.
+- All M1–M6 pass conditions in [[Roadmap]] are met.
+- No known data-loss or duplication bug.
+- Testers call deaths fair more often than not.
+- Mobile players can finish it.
+
+## Specifications
+[[Combat]] · [[Lock-on]] · [[Sessions]] · [[Attributes and Builds]] · [[Shade Obelisks and Dungeons]] · [[Enemies]] · [[The Surveyor]] · [[Performance and Mobile]]
