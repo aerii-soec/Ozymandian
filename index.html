@@ -1,52 +1,12 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ozymandian M0: aim fix review</title>
-<style>
-  body{margin:0;background:#17130f;color:#eee6d4;font:15px/1.5 system-ui,sans-serif}
-  main{max-width:820px;margin:auto;padding:24px}
-  h1,h2{color:#ffe196}
-  .warn{border:1px solid #c9783f;background:#32200f;padding:12px;border-radius:8px}
-  li{margin:6px 0}
-  label{display:block;padding:4px 0}
-  code{background:#2a231c;padding:1px 4px;border-radius:4px;word-break:break-all}
-</style>
-</head>
-<body>
-<main>
-  <h1>Ozymandian M0: aim fix review</h1>
-  <p class="warn"><strong>Not ready to merge.</strong> Nothing has been run: no offline suite, no build, no Studio test. No new .rbxl exists yet. Remote aim is labelled unavailable in game.</p>
-
-  <h2>Files</h2>
-  <ul>
-    <li>New: <code>roblox/src/ReplicatedStorage/Shared/Input/AimSource.luau</code></li>
-    <li>New: <code>roblox/src/StarterPlayer/StarterPlayerScripts/Client/AimRemoteSender.client.luau</code></li>
-    <li>Replace: <code>roblox/src/ReplicatedStorage/Shared/Input/InputFactory.luau</code></li>
-    <li>Replace: <code>roblox/src/ServerScriptService/Security/RemoteValidator.luau</code></li>
-    <li>Replace: <code>roblox/src/ServerScriptService/Bootstrap/M0ServerMain.server.luau</code></li>
-    <li>Replace: <code>roblox/tests/run.py</code> and <code>roblox/tests/tests.luau</code></li>
-    <li>New: <code>roblox/build.py</code></li>
-    <li>Patched by <code>apply_aim_fix.py</code>: <code>PlayerSimulation.luau</code>, <code>LockOnController.luau</code></li>
-  </ul>
-
-  <h2>Run</h2>
-  <ol>
-    <li>Copy the files into your clone.</li>
-    <li><code>python3 apply_aim_fix.py</code>, then read the call-site lines it prints.</li>
-    <li><code>python3 roblox/build.py</code></li>
-  </ol>
-
-  <h2>Studio checks (all pending)</h2>
-  <p>Ticks are not saved.</p>
-  <label><input type="checkbox"> Clean server and client start, no Output errors</label>
-  <label><input type="checkbox"> Character spawns and moves; local root is Predicted</label>
-  <label><input type="checkbox"> Solo: move, turn, hit dummy, lock on</label>
-  <label><input type="checkbox"> Two clients: same checks</label>
-  <label><input type="checkbox"> Die, respawn, hit the dummy again</label>
-  <label><input type="checkbox"> Set Workspace attribute OzAllowUnverifiedRemoteAim = true, toggle aim transport, turn the camera: server facing follows</label>
-  <label><input type="checkbox"> Remote mode at 100 and 200 ms lag: record mispredictions</label>
-</main>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ozymandian M0 boot fix</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
 </html>

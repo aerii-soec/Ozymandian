@@ -98,11 +98,13 @@ local function makeTouchButton(parent: Instance, name: string, pos: UDim2, sizeP
 	stroke.Parent = btn
 
 	local activeTouch: InputObject? = nil
+	local pressed = false -- only release what this button pressed, not every mouse-up
 	btn.InputBegan:Connect(function(input: InputObject)
 		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
 			if input.UserInputType == Enum.UserInputType.Touch then
 				activeTouch = input
 			end
+			pressed = true
 			if onPressOverride then
 				onPressOverride()
 			elseif actionName then
@@ -111,7 +113,8 @@ local function makeTouchButton(parent: Instance, name: string, pos: UDim2, sizeP
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input: InputObject)
-		if (activeTouch and input == activeTouch) or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if pressed and ((activeTouch and input == activeTouch) or input.UserInputType == Enum.UserInputType.MouseButton1) then
+			pressed = false
 			if input == activeTouch then
 				activeTouch = nil
 			end

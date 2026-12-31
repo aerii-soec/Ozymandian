@@ -14,6 +14,7 @@ local CombatTypes = require(script.Parent.Parent.Combat.CombatTypes)
 local CombatStateMachine = require(script.Parent.Parent.Combat.CombatStateMachine)
 local HitDetectionMath = require(script.Parent.Parent.Combat.HitDetectionMath)
 local InputFactory = require(script.Parent.Parent.Input.InputFactory)
+local AimSource = require(script.Parent.Parent.Input.AimSource)
 local StateAttributes = require(script.Parent.StateAttributes)
 
 type PlayerSimState = CombatTypes.PlayerSimState
@@ -57,6 +58,10 @@ local function readDirection2D(ctx: InputContext?, name: string): Vector2
 			and HitDetectionMath.isFiniteNumber(val.Y)
 		then
 			local mag = val.Magnitude
+			-- Stick drift deadzone (InputBinding has no Deadzone property)
+			if mag < 0.15 then
+				return Vector2.zero
+			end
 			if mag > 1.0 then
 				return val / mag
 			end
@@ -70,14 +75,25 @@ local function readDirection3D(ctx: InputContext?, name: string): Vector3?
 	if not ctx then
 		return nil
 	end
+	local actionAim: Vector3? = nil
 	local action = ctx:FindFirstChild(name)
 	if action and action:IsA("InputAction") then
 		local val = action:GetState()
 		if HitDetectionMath.isFiniteVector3(val) and val.Magnitude > 1e-4 then
-			return val.Unit
+			actionAim = val.Unit
 		end
 	end
-	return nil
+	-- The only Direction3D input is aim; AimSource picks action or validated remote sample
+	local owner = ctx.Parent
+	local aim = AimSource.resolve(
+		readBoolAction(ctx, AimSource.MODE_ACTION),
+		actionAim,
+		if owner and owner:IsA("Player") then owner.UserId else 0,
+		RunService:IsServer(),
+		os.clock(),
+		CombatConfig.Movement.AimSampleMaxAgeSec
+	)
+	return aim
 end
 
 -- Rate-limited angular turn envelope for accepted aim direction (Networking and Security.md)

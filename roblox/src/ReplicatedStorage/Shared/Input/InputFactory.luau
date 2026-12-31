@@ -66,7 +66,6 @@ function InputFactory.buildForPlayer(player: Player): InputContext
 	local movePad = Instance.new("InputBinding")
 	movePad.Name = "Gamepad"
 	movePad.KeyCode = Enum.KeyCode.Thumbstick1
-	movePad.Deadzone = NumberRange.new(0.15, 0.95)
 	movePad.ClampMagnitudeToOne = true
 	movePad.Parent = move
 

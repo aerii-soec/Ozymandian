@@ -28,7 +28,6 @@ local camPitch: number = math.rad(-14)
 local proxyPos: Vector3? = nil
 local lastFiredAim: Vector3 = Vector3.zero
 local sinceAimFire: number = 0
-local aimRemoteSeq: number = 0
 
 local markerBillboard: BillboardGui? = nil
 local prevLockActionDown: boolean = false
@@ -36,6 +35,11 @@ local rightMouseDragging: boolean = false
 local rightStickLastFlick: number = 0
 
 function LockOnController.setUseRemoteFallbackAim(enabled: boolean)
+	-- Unavailable until verified in Studio; testers opt in with a Workspace attribute
+	if enabled and workspace:GetAttribute("OzAllowUnverifiedRemoteAim") ~= true then
+		warn("[Aim] Remote aim is UNAVAILABLE: not verified in Studio. Staying on InputAction3D.")
+		enabled = false
+	end
 	useRemoteFallbackAim = enabled
 end
 
@@ -295,8 +299,6 @@ end
 
 function LockOnController.Initialize()
 	local player = Players.LocalPlayer
-	local remotes = ReplicatedStorage:WaitForChild("Remotes")
-	local aimRemote = remotes:WaitForChild("AimInputRemote") :: RemoteEvent
 
 	-- Mouse / Gamepad free-camera rotation & flick-to-switch
 	UserInputService.InputChanged:Connect(function(input: InputObject, gameProcessed: boolean)
@@ -511,12 +513,6 @@ function LockOnController.Initialize()
 			local binding = camAimAction and camAimAction:FindFirstChild("AimScriptable")
 			if binding and binding:IsA("InputBinding") then
 				binding:Fire(aimDir)
-			end
-
-			-- Optional explicitly rate-limited fallback transport for U3 comparison
-			if useRemoteFallbackAim then
-				aimRemoteSeq += 1
-				aimRemote:FireServer({ Dir = aimDir, Seq = aimRemoteSeq })
 			end
 		end
 

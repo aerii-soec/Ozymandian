@@ -1,0 +1,139 @@
+diff --git a/roblox/src/ReplicatedStorage/Shared/Simulation/PlayerSimulation.luau b/roblox/src/ReplicatedStorage/Shared/Simulation/PlayerSimulation.luau
+index 2b02c8d..13c12f1 100644
+--- a/roblox/src/ReplicatedStorage/Shared/Simulation/PlayerSimulation.luau
++++ b/roblox/src/ReplicatedStorage/Shared/Simulation/PlayerSimulation.luau
+@@ -177,11 +177,18 @@ function PlayerSimulation.Initialize()
+ 	local localPlayer = Players.LocalPlayer
+ 
+ 	if not isServer then
+-		RunService.Misprediction:Connect(function(simTime: number, instances: { Instance }, _stats: { [string]: any })
+-			if clientMispredictionHook then
+-				clientMispredictionHook(simTime, instances)
+-			end
++		-- Debug counter only. The event requires the PluginOrOpenCloud capability, so it must
++		-- never be able to stop the simulation from binding.
++		local ok, err = pcall(function()
++			RunService.Misprediction:Connect(function(simTime: number, instances: { Instance }, _stats: { [string]: any })
++				if clientMispredictionHook then
++					clientMispredictionHook(simTime, instances)
++				end
++			end)
+ 		end)
++		if not ok then
++			warn("[Ozymandian M0] Misprediction counter unavailable: " .. tostring(err))
++		end
+ 	end
+ 
+ 	RunService:BindToSimulation(function(dt: number)
+diff --git a/roblox/src/StarterPlayer/StarterPlayerScripts/Client/M0ClientMain.client.luau b/roblox/src/StarterPlayer/StarterPlayerScripts/Client/M0ClientMain.client.luau
+index ce92f8e..fc26d85 100644
+--- a/roblox/src/StarterPlayer/StarterPlayerScripts/Client/M0ClientMain.client.luau
++++ b/roblox/src/StarterPlayer/StarterPlayerScripts/Client/M0ClientMain.client.luau
+@@ -2,27 +2,92 @@
+ --[[
+ 	M0ClientMain.client.luau
+ 	Client entry point for Ozymandian M0 Technical Validation Prototype (T-01..T-07).
+-	Initializes shared simulation prediction, rollback-safe animation sync,
+-	local lock-on & camera aim conversion, reversible predicted effects, and HUD/Touch/Diag UI.
++	Each system boots on its own: one that fails must not take the camera and HUD down with it.
++	Failures are warned to Output and listed on screen.
+ ]]
+ 
++local Players = game:GetService("Players")
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ 
+-local PlayerSimulation = require(ReplicatedStorage.Shared.Simulation.PlayerSimulation)
+-local AnimationSync = require(ReplicatedStorage.Shared.Animation.AnimationSync)
++local CHARACTER_TIMEOUT_SEC = 10
+ 
+-local LockOnController = require(script.Parent.Parent.Camera.LockOnController)
+-local PredictedEffects = require(script.Parent.Parent.Presentation.PredictedEffects)
+-local TouchAndHudUI = require(script.Parent.Parent.UI.TouchAndHudUI)
++local player = Players.LocalPlayer
++local shared_ = ReplicatedStorage:WaitForChild("Shared")
++local scripts = script.Parent.Parent
+ 
+-PlayerSimulation.setClientMispredictionHook(function(_simTime: number, _instances: { Instance })
+-	TouchAndHudUI.recordMisprediction()
++local errorLabel: TextLabel? = nil
++
++local function report(message: string)
++	warn("[Ozymandian M0 Client] " .. message)
++	local label = errorLabel
++	if not label then
++		local gui = Instance.new("ScreenGui")
++		gui.Name = "OzBootErrors"
++		gui.ResetOnSpawn = false
++		gui.DisplayOrder = 100
++		gui.Parent = player:WaitForChild("PlayerGui")
++
++		local created = Instance.new("TextLabel")
++		created.AnchorPoint = Vector2.new(0.5, 0.5)
++		created.Position = UDim2.fromScale(0.5, 0.5)
++		created.Size = UDim2.fromScale(0.7, 0.4)
++		created.BackgroundColor3 = Color3.fromRGB(60, 20, 15)
++		created.TextColor3 = Color3.fromRGB(255, 235, 220)
++		created.Font = Enum.Font.Code
++		created.TextSize = 14
++		created.TextWrapped = true
++		created.Text = "BOOT ERROR (screenshot this)"
++		created.Parent = gui
++		errorLabel = created
++		label = created
++	end
++	(label :: TextLabel).Text ..= "\n" .. message
++end
++
++local function boot(name: string, start: () -> ())
++	task.spawn(function()
++		local ok, err = xpcall(start, function(e)
++			return tostring(e) .. "\n" .. debug.traceback()
++		end)
++		if not ok then
++			report(name .. " failed: " .. tostring(err))
++		end
++	end)
++end
++
++local function load(folder: Instance, name: string): any
++	return (require :: any)(folder:WaitForChild(name))
++end
++
++-- Camera and HUD first, so the player can see even if prediction fails
++boot("Camera", function()
++	load(scripts:WaitForChild("Camera"), "LockOnController").Initialize()
++end)
++
++boot("HUD", function()
++	load(scripts:WaitForChild("UI"), "TouchAndHudUI").Initialize()
+ end)
+ 
+-PlayerSimulation.Initialize()
+-AnimationSync.Initialize()
+-LockOnController.Initialize()
+-PredictedEffects.Initialize()
+-TouchAndHudUI.Initialize()
++boot("Simulation", function()
++	local PlayerSimulation = load(shared_:WaitForChild("Simulation"), "PlayerSimulation")
++	PlayerSimulation.setClientMispredictionHook(function(_simTime: number, _instances: { Instance })
++		load(scripts:WaitForChild("UI"), "TouchAndHudUI").recordMisprediction()
++	end)
++	PlayerSimulation.Initialize()
++end)
++
++boot("Animation", function()
++	load(shared_:WaitForChild("Animation"), "AnimationSync").Initialize()
++end)
++
++boot("Effects", function()
++	load(scripts:WaitForChild("Presentation"), "PredictedEffects").Initialize()
++end)
++
++task.delay(CHARACTER_TIMEOUT_SEC, function()
++	if not player.Character then
++		report("No character after " .. CHARACTER_TIMEOUT_SEC .. " s. Check the red server errors in Output (View > Output).")
++	end
++end)
+ 
+-print("[Ozymandian M0 Client] Initialized.")
++print("[Ozymandian M0 Client] Boot started.")
