@@ -13,7 +13,7 @@ Revised the technical architecture plan and made M0 the immediate gate before fu
 
 ## M0 and task IDs
 - Replaced the old M0 spikes with T-01 through T-07 in [[Task Breakdown]] and added aligned acceptance, fallback and test evidence gates in [[Roadmap]], [[Dependencies]], [[Testing Strategy]] and [[Risk Register]].
-- Renumbered production tasks after inserting M0. The prior HUD and remote-router tasks are now T-17 and T-20; [[2026-12-31 Audit Follow-up]] notes its older IDs.
+- Renumbered production tasks after inserting M0. The prior HUD and remote-router tasks were shifted to T-17 and T-20 here and are now T-18 and T-21 in [[Task Breakdown]]; [[2026-12-31 Audit Follow-up]] notes its older IDs.
 - Added M0 greybox/test assets and aligned the mobile streaming plan with the streaming validation requirement.
 - Added official Roblox sources and a list of assumptions still unverified in [[Technical Sources]].
 

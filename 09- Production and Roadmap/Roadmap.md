@@ -4,7 +4,7 @@ Status: Proposed. No dates. **M0 is the immediate development priority.** Server
 
 | # | Milestone | Contents | Passes when |
 |---|---|---|---|
-| M0 | **Technical validation prototype (immediate)** | T-01 authority foundation; T-02 combat simulation; T-03 server melee hit detection; T-04 lock-on/camera; T-05 animation synchronization; T-06 four-player Sweeper encounter; T-07 latency/mobile stress; conditional T-08 conventional fallback if triggered by the gate | Every M0 acceptance criterion below passes on a single validated architecture and evidence is recorded. If server authority fails an architecture-related criterion after one documented correction pass, follow the fallback gate. |
+| M0 | **Technical validation prototype (immediate)** | T-01 authority foundation; T-02 combat simulation; T-03 server melee hit detection; T-04 lock-on/camera; T-05 animation synchronization; T-06 four-player Sweeper encounter; T-07 latency/mobile stress; conditional T-08 conventional fallback if triggered by the gate | Every applicable M0 acceptance criterion below passes on a single validated architecture (`T-01`–`T-07` server authority or conditional `T-08` conventional fallback) and evidence is recorded. If server authority fails an architecture-related criterion after one documented correction pass, follow the fallback gate. |
 | M1 | Four-player combat prototype | One arena: lock-on, attacks, stamina, block, Rebuke, dodge, Fracture, Sweeper, downed and revive, scaling | Four players on mixed devices play 10 minutes and want to fight again; no critical M0 issue regresses. |
 | M2 | Death loop and progression | Obelisk, rest vote, Waterskin, Renown, Effigy, levels, maul, respec, saving | Progress survives rejoining; no duplication. |
 | M3 | The Surveyor | Two phases, scaling, rewards | A tester can say why they died. |
@@ -13,15 +13,15 @@ Status: Proposed. No dates. **M0 is the immediate development priority.** Server
 | M6 | Polish and closed playtest | Art, sound, UI | Holds 30+ FPS on the reference phone. |
 
 ## M0 acceptance criteria
-M0 is incomplete until the evidence demonstrates all of these:
+M0 is incomplete until the evidence demonstrates all applicable criteria below on the selected architecture (including security and performance). Rollback-specific clauses apply only to the server-authority path (`T-01`–`T-07`). If activated, `T-08` passes only when the conventional fallback satisfies every applicable M0 criterion below together with the `T-08` pass/fail criteria in [[Task Breakdown]]:
 
 - Four players can fight simultaneously in the same encounter.
 - Client manipulation cannot grant damage or change enemy state; the prototype exposes no client route that can grant rewards or persistent progression.
-- Each attack hits each target at most once, including with rollback, re-entry and simultaneous attacks.
+- Each attack hits each target at most once, including with re-entry, simultaneous attacks, rollback/resimulation (server-authority path only), and replayed or repeated requests (fallback path).
 - Server melee detection works against moving targets, including four moving players and multiple NPCs.
 - Attacks do not pass through the tested thin, thick and angled walls.
 - Lock-on acquisition/switching and server-usable aim/facing work while moving and dodging; touch controls work.
-- Attack, dodge and stagger animations remain understandable after correction; interruption and rollback/resimulation (on the server-authority path) do not leave stuck state or duplicate hit effects.
+- Attack, dodge and stagger animations remain understandable after correction; interruption and rollback/resimulation (server-authority path only) do not leave stuck state or duplicate hit effects.
 - Enemy AI and attack telegraphs behave consistently for all four players; threat selection and cooperative Fracture breaks resolve once on the server.
 - No critical combat state becomes permanently stuck during encounter and stress tests.
 - Essential combat actions are usable on mobile.
@@ -55,7 +55,7 @@ These require their own corrective work and must **not** automatically trigger `
 3. Attempt and document one reasonable correction within the current model.
 4. If the architecture-related failure remains after that documented correction, activate `T-08`.
 5. Compare both architectures under equivalent test conditions (same Studio/place fixture, four players, 100/200/300 ms latency, reference phone and measurements).
-6. Select the architecture that passes the required combat, security and performance criteria, and record the reproduced failure, correction attempt, comparison and decision in [[Decision Log]].
+6. Select the architecture that passes all applicable M0 combat, security and performance criteria (and, if `T-08` was activated, all `T-08` pass/fail criteria in [[Task Breakdown]]), and record the reproduced failure, correction attempt, comparison and decision in [[Decision Log]].
 
 Do not assume the conventional architecture is automatically better, and do not select an architecture based on feel or preference alone.
 

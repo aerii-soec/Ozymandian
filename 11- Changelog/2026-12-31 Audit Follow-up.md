@@ -2,7 +2,7 @@
 
 A second pass over [[2026-12-31 Vault Revision]]. All new rules are Proposed; see [[Decision Log]].
 
-Task IDs in this historical entry use the pre-M0 breakdown: its T-34 HUD task is now T-17 and its T-35 remote-validation task is now T-20.
+Task IDs in this historical entry use the pre-M0 breakdown: its T-34 HUD task is now T-18 and its T-35 remote-validation task is now T-21.
 
 ## Fixed
 | Problem | Fix |
