@@ -16,14 +16,14 @@ Status: Proposed. No dates. **M0 is the immediate development priority.** Server
 M0 is incomplete until the evidence demonstrates all applicable criteria below on the selected architecture (including security and performance). Rollback-specific clauses apply only to the server-authority path (`T-01`–`T-07`). If activated, `T-08` passes only when the conventional fallback satisfies every applicable M0 criterion below together with the `T-08` pass/fail criteria in [[Task Breakdown]]:
 
 - Four players can fight simultaneously in the same encounter.
-- Client manipulation cannot grant damage or change enemy state; the prototype exposes no client route that can grant rewards or persistent progression.
+- Client manipulation cannot grant unauthorized displacement/movement, damage, or enemy state changes; the prototype exposes no client route that can grant rewards or persistent progression.
 - Each attack hits each target at most once, including with re-entry, simultaneous attacks, rollback/resimulation (server-authority path only), and replayed or repeated requests (fallback path).
 - Server melee detection works against moving targets, including four moving players and multiple NPCs.
-- Attacks do not pass through the tested thin, thick and angled walls.
+- Attacks do not pass through the tested thin, thick and angled walls (and on the conditional `T-08` fallback, server-side movement/collision validation blocks wall clipping and range/obstruction bypasses while keeping legitimate movement, sprint, dodge, and knockback functional).
 - Lock-on acquisition/switching and server-usable aim/facing work while moving and dodging; touch controls work.
 - Attack, dodge and stagger animations remain understandable after correction; interruption and rollback/resimulation (server-authority path only) do not leave stuck state or duplicate hit effects.
 - Enemy AI and attack telegraphs behave consistently for all four players; threat selection and cooperative Fracture breaks resolve once on the server.
-- No critical combat state becomes permanently stuck during encounter and stress tests.
+- No critical combat or movement state becomes permanently stuck during encounter, correction, and stress tests (and on the conditional `T-08` fallback, invalid movement does not cause persistent desynchronization or stuck states).
 - Essential combat actions are usable on mobile.
 - Performance is measured and documented on PC and the reference phone, including server simulation cost and client frame rate under four-player load.
 - Tests cover 100, 200 and 300 ms simulated latency with four simultaneous players. Record corrections, state divergence, telegraph agreement and any criterion that fails.

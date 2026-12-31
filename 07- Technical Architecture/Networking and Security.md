@@ -49,6 +49,13 @@ Server-to-client messages report results, vote state, confirmed combat outcomes 
 - Melee candidate generation and final hit confirmation happen on the server. Clients may predict swing and reversible contact effects, keyed by attack sequence and target. On rejection or correction, fade/remove the prediction; on confirmation, promote or replace it once. Rollback/resimulation must not replay irreversible sound, reward, damage or duplicate VFX.
 - Roll back and resimulate only data the engine supports in the shared simulation. A remote camera sample is not assumed to participate in the engine's input replay; verify or keep it outside the claimed rollback guarantee.
 
+### Conventional fallback movement validation (conditional T-08)
+Applies **only** if the M0 fallback gate in [[Roadmap]] activates `T-08` (see [[Task Breakdown]] for full requirements and pass/fail criteria). Under the fallback, the client supplies `Move` (`Direction2D`), discrete state intents (`Sprint`, `Dodge`, `Block`, `Light`, `Heavy`, `Drink`, `Interact`), validated camera aim, and provisional sequence-tagged position/velocity samples; the server remains authoritative over combat state (`[[Combat]]`), stamina eligibility (`Sprint` `8/s` in combat, `Dodge` `20` stamina), `Soft sand −25%` (`[[Sand Tide and Hazards]]`), server-applied knockback, hazard/Sand Tide relocations, and validated position.
+
+- Server validates displacement over clamped intervals `Δt`, horizontal speed, acceleration, vertical displacement (`P13` no-jump in the slice), impossible transitions (`NaN`/infinity, teleports, movement while `Downed`/`Dead`), and swept obstacle/wall/gate collisions (`[[The Surveyor]]`, Sand Tide geometry) against `CombatConfig` and M0-measured/approved thresholds (preserving the `0.6 s` / `about 12 studs` dodge envelope in `[[Stamina and Defence]]`).
+- Invalid segments are rejected, clamped along legal collision surfaces, or restored to the last valid safe/grounded position with a monotonic authoritative correction that clears stale velocity and prevents stuck geometry or combat states.
+- Melee reach (`6` / `8` studs), attack arcs (`100°` / `120°`), `120°` block facing, and wall obstruction evaluate strictly from server-validated positions; bounded jitter/prediction tolerances at `100`, `200`, and `300 ms` require M0 measurement and approval so legitimate players are not falsely flagged.
+
 ## Server-only operations
 Final damage, Fracture, enemy AI/state, threat/aggro, attack tokens, rewards/Renown, death/revival, saves, party membership and expedition ownership run on the server. No remote API accepts a damage amount, reward amount, enemy state transition, revive result or persistent-state mutation from a client.
 
@@ -56,7 +63,7 @@ Final damage, Fracture, enemy AI/state, threat/aggro, attack tokens, rewards/Ren
 | Threat | Defense |
 |---|---|
 | Fake damage or Renown | No such request exists; server computes and grants values |
-| Speed or teleport manipulation | Server-authority simulation experiment; if using fallback, validate displacement and movement rules server-side |
+| Speed or teleport manipulation | Server-authority simulation experiment; if conditional `T-08` fallback is activated, server validates displacement, speed, acceleration, vertical bounds, state eligibility and swept collisions ([[Task Breakdown]]) |
 | Forged aim or facing | Validate direction, state, rate, accepted facing and attack arc on server |
 | Remote spam / malformed payload | Type, structure, finite-value, context and rate validation |
 | Duplicate damage after replay/retry | Server attack ID and per-target hit set; idempotent result handling |
@@ -75,5 +82,6 @@ Any client message grants value or directly changes another player's/enemy's aut
 - T-01 confirms replicated actions for four players at the same simulation frame.
 - T-04 records camera-to-direction conversion and rejects NaN, infinity, zero, stale sequence, excessive turn and wrong type.
 - T-03 proves a forged client hit/damage message has no effect and duplicate attack results cannot duplicate damage; the M0 prototype exposes no client route for granting rewards or persistent progression.
+- If conditional `T-08` is activated, fallback movement validation rejects forged movement, speed, teleport, vertical, and wall-clip attempts without breaking legitimate movement/sprint/dodge/knockback, bypassing melee range/obstruction, or leaving players stuck or persistently desynchronized across 100, 200, and 300 ms latency.
 - A fuzz client sends wrong types, huge payloads, NaN/infinity and 1,000 requests/s; server remains stable and grants nothing.
 - Enemy telegraphs, player inputs and predicted effects remain coherent at 100, 200 and 300 ms.
