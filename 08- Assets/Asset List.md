@@ -1,5 +1,7 @@
 # Asset List (vertical slice)
 
+> **Historical scope.** Start with [CODEX_REGION1.md](../CODEX_REGION1.md). The [Region 1 launch package](../09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md) supersedes conflicting proposals and milestone order here. Earlier validation evidence and unresolved risks remain relevant.
+
 **Rule:** only assets you made, commissioned, or have a license for. Record the source and license of each one. Check Creator Store models for hidden scripts before using them.
 
 Milestones are from [[Roadmap]]. Art style is in [[World and Art]].

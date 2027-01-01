@@ -1,5 +1,7 @@
 # Roblox Architecture
 
+> **Historical scope.** Start with [CODEX_REGION1.md](../CODEX_REGION1.md). The [Region 1 launch package](../09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md) supersedes conflicting proposals and milestone order here. Earlier validation evidence and unresolved risks remain relevant.
+
 Status: **M0 hypothesis; unverified.** Roblox server authority is the preferred first experiment, not a proven implementation. No game has been built. M0 in [[Roadmap]] must validate the full combat path before production work depends on this architecture. Sources: [[Technical Sources]].
 
 ## Purpose

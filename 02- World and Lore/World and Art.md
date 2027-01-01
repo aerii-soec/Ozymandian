@@ -1,5 +1,7 @@
 # World and Art
 
+> **Historical scope.** Start with [CODEX_REGION1.md](../CODEX_REGION1.md). The [Region 1 launch package](../09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md) supersedes conflicting proposals and milestone order here. Earlier validation evidence and unresolved risks remain relevant.
+
 Status: names of the King, the Unremembered, regions and Sand Tide are Confirmed. Other details are Proposed.
 
 ## Premise
