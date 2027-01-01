@@ -64,6 +64,9 @@ local function build(folder: Folder, inscription: Inscriptions.Inscription): Bas
 		glyphs(model, main.CFrame * CFrame.new(0, 0, 0.4), 2.3, 6)
 	end
 	model.PrimaryPart = main
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = folder
 	return main
 end

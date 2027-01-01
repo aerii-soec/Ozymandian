@@ -15,6 +15,7 @@ export type Intent =
 export type Buffered = { intent: Intent, dir: any, expires: number, released: boolean }
 
 export type Machine = {
+	regenScale: number?, -- set by regional weather
 	state: State,
 	gait: Types.Gait, -- locomotion speed class, only meaningful while Idle
 	tier: Types.EquipLoadTier,
@@ -371,7 +372,7 @@ function SM.step(m: Machine, now: number, dt: number, moving: boolean): Intent?
 		spend(m, Config.Stamina.sprint * dt, now)
 	elseif (m.state == "Idle" or guarding) and now - m.lastSpend >= Config.Stamina.delay then
 		local rate = if guarding then Config.Stamina.blockRegen else Config.Stamina.regen
-		m.stamina = math.min(m.maxStamina, m.stamina + rate * profile.staminaRegen * dt)
+		m.stamina = math.min(m.maxStamina, m.stamina + rate * profile.staminaRegen * (m.regenScale or 1) * dt)
 	end
 	if m.poise < m.maxPoise and now - m.lastPoiseHit >= Config.Poise.resetTimeout then
 		m.poise = m.maxPoise

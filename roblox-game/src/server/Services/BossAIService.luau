@@ -500,6 +500,9 @@ function spawnBoss()
 	local model, humanoid, root = BossRig.Build(Boss.Name, home, Boss.Health)
 	CollectionService:AddTag(model, "OZ_Boss")
 	model:SetAttribute("OZ_BossId", "colossus")
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = workspace
 	root:SetNetworkOwner(nil)
 

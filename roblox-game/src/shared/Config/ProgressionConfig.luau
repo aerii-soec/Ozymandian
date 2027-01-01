@@ -15,6 +15,11 @@ local monoliths: { Monolith } = {
 	{ id = "Threshold", title = "Threshold Monolith", x = 16, z = 10 },
 	{ id = "CourtGate", title = "Monolith of the Court", x = -20, z = -50 },
 	{ id = "Pilgrim", title = "Pilgrim's Monolith", x = 180, z = -70 },
+	-- one shrine just inside each outer region
+	{ id = "Aethelgard", title = "Monolith of Aethelgard", x = -640, z = 0 },
+	{ id = "Forges", title = "Monolith of the First Kiln", x = 640, z = 0 },
+	{ id = "Orrery", title = "Scribes' Monolith", x = 0, z = 640 },
+	{ id = "Necropolis", title = "Monolith of the Eclipse", x = 0, z = -640 },
 }
 ProgressionConfig.Monoliths = monoliths
 

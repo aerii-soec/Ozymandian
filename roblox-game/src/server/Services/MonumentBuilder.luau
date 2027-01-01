@@ -143,6 +143,9 @@ function MonumentBuilder.Build(): Folder
 		prompt:SetAttribute("OzId", monument.id)
 		prompt.Parent = point
 
+		pcall(function()
+			(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+		end)
 		model.Parent = folder
 	end
 

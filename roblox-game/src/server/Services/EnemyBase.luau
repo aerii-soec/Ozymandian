@@ -9,6 +9,7 @@ local WeaponBuilder = require(Shared.Assets.WeaponBuilder)
 local Janitor = require(Shared.Util.Janitor)
 local CombatService = require(script.Parent.CombatService)
 local CollisionService = require(script.Parent.CollisionService)
+local SpatialMath = require(Shared.World.SpatialMath)
 
 export type Spec = {
 	name: string,
@@ -20,6 +21,14 @@ export type Spec = {
 	reward: number,
 	damage: number,
 	poise: number,
+	maxHealth: number?,
+	patrol: number?, -- ambient wander radius around home
+	persistentDeath: boolean?, -- a monolith rest does not bring it back once slain
+	-- Overrides used by subclasses (see Server/AI/FieldBossBase).
+	builder: ((spec: Spec, home: CFrame) -> Model)?,
+	controller: ((enemy: Enemy, now: number) -> ())?,
+	onSpawn: ((enemy: Enemy, combatant: CombatService.Combatant) -> ())?,
+	onSuspend: ((enemy: Enemy) -> ())?,
 }
 
 export type Enemy = {
@@ -32,12 +41,19 @@ export type Enemy = {
 	strikeAt: number?,
 	strikeSeq: number,
 	janitor: Janitor.Janitor,
+	tier: SpatialMath.Tier,
+	nextThink: number,
+	nextWander: number,
+	slain: boolean,
+	homeParent: Instance?,
 }
 
 local AGGRO = 34
 local LEASH = 70
 local ATTACK_EVERY = 2.2
 local WINDUP = 0.7
+local ACTIVE_STEP = 1 / 30
+local AMBIENT_STEP = 0.25
 
 local enemies: { Enemy } = {}
 
@@ -60,15 +76,50 @@ local function build(spec: Spec, home: CFrame): Model
 		humanoid.RigType = Enum.HumanoidRigType.R15
 		humanoid.HipHeight = 2
 		humanoid.WalkSpeed = 10
-		humanoid.MaxHealth = 120
-		humanoid.Health = 120
+		humanoid.MaxHealth = spec.maxHealth or 120
+		humanoid.Health = spec.maxHealth or 120
 	end
 	return model
 end
 
+-- Hibernation: the model leaves the world (no physics, no replication) and combat forgets it.
+local function suspend(enemy: Enemy)
+	local model, c = enemy.model, enemy.combatant
+	if not model or not c or not model.Parent or c.humanoid.Health <= 0 then
+		return
+	end
+	enemy.target, enemy.strikeAt = nil, nil
+	local onSuspend = enemy.spec.onSuspend
+	if onSuspend then
+		onSuspend(enemy)
+	end
+	enemy.homeParent = model.Parent
+	CombatService.suspend(c)
+	model.Parent = nil
+end
+
+local function resume(enemy: Enemy)
+	local model, c = enemy.model, enemy.combatant
+	if not model or not c or model.Parent then
+		return
+	end
+	model.Parent = enemy.homeParent or workspace
+	CombatService.resume(c)
+	if enemy.spec.mobile and model.PrimaryPart then
+		local root = model.PrimaryPart :: BasePart
+		pcall(function()
+			root:SetNetworkOwner(nil)
+		end)
+	end
+end
+
 local function spawnInto(enemy: Enemy)
 	local spec = enemy.spec
-	local model = build(spec, enemy.home)
+	local model = if spec.builder then spec.builder(spec, enemy.home) else build(spec, enemy.home)
+	-- All or nothing on clients, so a half-streamed rig is never animated or locked on to.
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	end)
 	model.Parent = workspace
 	local c = CombatService.register(model, nil)
 	if not c then
@@ -91,7 +142,11 @@ local function spawnInto(enemy: Enemy)
 			end)
 		end
 	end
+	if spec.onSpawn then
+		spec.onSpawn(enemy, c)
+	end
 	janitor:Add(c.humanoid.Died:Connect(function()
+		enemy.slain = true
 		CombatService.defeated(c, spec.reward)
 		enemy.target, enemy.strikeAt = nil, nil
 		janitor:Add(task.delay(3, function()
@@ -105,9 +160,11 @@ local function spawnInto(enemy: Enemy)
 	end))
 end
 
-function EnemyBase.new(spec: Spec): Enemy
+function EnemyBase.new(spec: Spec, groundY: number?): Enemy
 	local enemy: Enemy = {
-		spec = spec, model = nil, combatant = nil, home = homeFor(spec), target = nil,
+		spec = spec, model = nil, combatant = nil,
+		home = if groundY then CFrame.new(spec.position.X, groundY + 3, spec.position.Z) else homeFor(spec), target = nil,
+		tier = "Active", nextThink = 0, nextWander = 0, slain = false, homeParent = nil,
 		nextAttack = 0, strikeAt = nil, strikeSeq = 0, janitor = Janitor.new(),
 	}
 	table.insert(enemies, enemy)
@@ -119,12 +176,18 @@ end
 function EnemyBase.reset(enemy: Enemy)
 	enemy.janitor:Cleanup()
 	enemy.model, enemy.combatant = nil, nil
+	enemy.slain = false
 	spawnInto(enemy)
+	if enemy.tier == "Dormant" then
+		suspend(enemy)
+	end
 end
 
 function EnemyBase.resetAll()
 	for _, enemy in enemies do
-		EnemyBase.reset(enemy)
+		if not (enemy.spec.persistentDeath and enemy.slain) then
+			EnemyBase.reset(enemy)
+		end
 	end
 end
 
@@ -200,6 +263,11 @@ local function update(enemy: Enemy, now: number)
 	if not m then
 		return
 	end
+	local controller = enemy.spec.controller
+	if controller then
+		controller(enemy, now)
+		return
+	end
 	local strikeAt = enemy.strikeAt
 	if strikeAt then
 		if now >= strikeAt then
@@ -222,7 +290,14 @@ local function update(enemy: Enemy, now: number)
 	local target = acquire(enemy, c)
 	enemy.target = target
 	if not target then
-		if mobile and homeward.Magnitude > 4 then
+		local patrol = enemy.spec.patrol
+		if mobile and patrol then
+			if now >= enemy.nextWander then
+				enemy.nextWander = now + 4 + math.random() * 4
+				local angle = math.random() * math.pi * 2
+				c.humanoid:MoveTo(enemy.home.Position + Vector3.new(math.cos(angle) * patrol, 0, math.sin(angle) * patrol))
+			end
+		elseif mobile and homeward.Magnitude > 4 then
 			c.humanoid:MoveTo(enemy.home.Position)
 		end
 		return
@@ -246,10 +321,32 @@ local function update(enemy: Enemy, now: number)
 	CombatService.emit("Telegraph", c.root.Position + Vector3.new(0, 3.5, 0), c.model, c.model, WINDUP)
 end
 
+-- Called by SpatialGridService. Dormant: paused and out of the world. Ambient: 4 Hz. Active: 30 Hz.
+function EnemyBase.setTier(enemy: Enemy, tier: SpatialMath.Tier)
+	local previous = enemy.tier
+	if previous == tier then
+		return
+	end
+	enemy.tier = tier
+	if tier == "Dormant" then
+		suspend(enemy)
+	else
+		if previous == "Dormant" then
+			resume(enemy)
+		end
+		enemy.nextThink = 0
+	end
+end
+
 function EnemyBase.step()
 	local now = os.clock()
 	for _, enemy in enemies do
-		update(enemy, now)
+		local tier = if enemy.target then "Active" else enemy.tier
+		if tier ~= "Dormant" and now >= enemy.nextThink then
+			-- a little slack, so a 60 Hz Heartbeat lands on every second frame rather than every third
+			enemy.nextThink = now + (if tier == "Active" then ACTIVE_STEP else AMBIENT_STEP) - 0.004
+			update(enemy, now)
+		end
 	end
 end
 

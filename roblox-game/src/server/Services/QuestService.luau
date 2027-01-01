@@ -505,6 +505,9 @@ local function buildNpc(folder: Folder, profile: DialogueTypes.NPCProfile, index
 		halo.Transparency = 0.4
 	end
 	model.PrimaryPart = robe
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = folder
 	npcParts[profile.id] = npcParts[profile.id] or {}
 	npcParts[profile.id][index] = robe

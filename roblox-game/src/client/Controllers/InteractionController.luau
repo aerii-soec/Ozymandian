@@ -241,6 +241,20 @@ function InteractionController.Start()
 		end
 	end))
 	janitor:Add(workspace.ChildAdded:Connect(hideForeign))
+	-- Under streaming a looted corpse can arrive after the profile that says it was looted.
+	janitor:Add(task.spawn(function()
+		while true do
+			task.wait(2)
+			local folder = workspace:FindFirstChild("OzWorldObjects")
+			for key in taken do
+				local corpse = folder and folder:FindFirstChild("Corpse_" .. string.sub(key, 6))
+				local glint = corpse and corpse:FindFirstChild("Glint")
+				if glint and glint:IsA("BasePart") then
+					glint.Transparency = 1
+				end
+			end
+		end
+	end))
 	for _, child in workspace:GetChildren() do
 		hideForeign(child)
 	end

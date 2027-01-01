@@ -12,8 +12,9 @@ def register(path, dotted):
 
 for f in sorted((src / "shared").rglob("*.luau")):
     register(f, "Shared/" + f.relative_to(src / "shared").with_suffix("").as_posix())
-for f in sorted((src / "server" / "Services").glob("*.luau")):
-    register(f, "Server/Services/" + f.stem)
+for folder in ("Services", "AI"):
+    for f in sorted((src / "server" / folder).rglob("*.luau")):
+        register(f, f"Server/{folder}/" + f.relative_to(src / "server" / folder).with_suffix("").as_posix())
 for f in sorted((src / "server" / "Security").glob("*.luau")):
     register(f, "Server/Security/" + f.stem)
 register(src / "server" / "Main.server.luau", "Server/Main")
@@ -48,6 +49,7 @@ function CLIENT(name) local at = roots.Client.Controllers; for _, part in string
 function SECURITY(name) return load(roots.Server.Security[name]) end
 function SCRIPT(side) return if side == "client" then roots.Client.Main else roots.Server.Main end
 function LOAD(name) return load(roots.Server.Services[name]) end
+function SERVER(path) local at = roots.Server; for _, name in string.split(path, "/") do at = at:FindFirstChild(name) end return load(at) end
 ''')
 out.append((here / (sys.argv[2] if len(sys.argv) > 2 else "scenario.luau")).read_text())
 

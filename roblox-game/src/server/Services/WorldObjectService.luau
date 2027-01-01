@@ -192,6 +192,9 @@ local function buildLoot(folder: Folder, loot: Objects.Loot)
 	local y = groundY(loot.x, loot.z)
 	local model = Instance.new("Model")
 	model.Name = "Corpse_" .. loot.id
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model:SetAttribute("OZ_Loot", loot.id)
 	local cloth = Color3.fromRGB(92, 72, 54)
 	local torso = part(model, "Torso", Vector3.new(1.8, 0.8, 2.4), CFrame.new(loot.x, y + 0.4, loot.z) * CFrame.Angles(0, loot.x % 3, 0),
@@ -204,6 +207,9 @@ local function buildLoot(folder: Folder, loot: Objects.Loot)
 		p.CanCollide = false
 		p.CanQuery = false
 	end
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = folder
 	janitor:Add(InteractionService.register(torso, {
 		id = "Loot:" .. loot.id, kind = "Loot", action = "Take", title = "Remains", range = 8,
@@ -229,6 +235,9 @@ local function buildTraveller(folder: Folder)
 	local head = part(model, "Head", Vector3.new(1.2, 1.2, 1.2), CFrame.new(t.x, y + 4.2, t.z), Color3.fromRGB(190, 150, 120), Enum.Material.SmoothPlastic)
 	head.Shape = Enum.PartType.Ball
 	model.PrimaryPart = robe
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = folder
 	janitor:Add(InteractionService.register(robe, {
 		id = "Talk:Traveller", kind = "Dialogue", action = "Talk", title = "The Traveller", range = 9, handler = speak,

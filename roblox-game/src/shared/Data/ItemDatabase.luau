@@ -56,6 +56,16 @@ add({ id = "anchor_relic", name = "Stone Anchor", category = "Talisman", slot = 
 add({ id = "king_seal", name = "Seal of the King of Kings", category = "Talisman", slot = "Talisman1", weight = 1, maxStack = 1,
 	effects = { essence = 0.2 }, description = "Look on my works. +20% essence." })
 
+---------------------------------------------------------------- environmental gear (weather counters)
+add({ id = "desert_headwrap", name = "Desert Headwrap", category = "Helm", slot = "Helm", weight = 2, maxStack = 1, defense = 2, poise = 2,
+	description = "Keeps glass out of the lungs. Wards off the Glass Storm." })
+add({ id = "gardeners_rebreather", name = "Gardener's Rebreather", category = "Helm", slot = "Helm", weight = 4, maxStack = 1, defense = 4, poise = 3,
+	description = "Brass and moss. Wards off the rot of the Black Rain." })
+add({ id = "ashen_cloak", name = "Ashen Cloak", category = "Chest", slot = "Chest", weight = 7, maxStack = 1, defense = 7, poise = 6,
+	description = "Woven from what would not burn. Wards off cinders." })
+add({ id = "chrono_talisman", name = "Chrono-Talisman", category = "Talisman", slot = "Talisman1", weight = 1, maxStack = 1,
+	description = "It ticks against your chest. Holds your hours steady in a Paradox Storm." })
+
 ---------------------------------------------------------------- phase 6-8 items
 add({ id = "sovereign_khopesh", name = "Sovereign's Gilded Khopesh", category = "Weapon", slot = "MainHand", weight = 11, maxStack = 1,
 	requirements = { Strength = 16, Dexterity = 18 },

@@ -4,7 +4,12 @@
     "$className": "DataModel",
     "Workspace": {
       "$properties": {
-        "StreamingEnabled": false
+        "StreamingEnabled": true,
+          "StreamingMinRadius": 192,
+          "StreamingTargetRadius": 640
+        },
+        "$attributes": {
+          "OZ_UnlockAllRegions": true
       },
       "SpawnLocation": {
         "$className": "SpawnLocation",

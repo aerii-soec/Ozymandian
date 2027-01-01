@@ -18,6 +18,11 @@ local loot: { Loot } = {
 	{ id = "iron_west", itemId = "star_metal", x = -160, z = 52 },
 	{ id = "iron_east", itemId = "star_metal", x = 156, z = -6 },
 	{ id = "tears", itemId = "tears_sunken_altar", x = 8, z = -206 },
+	-- environmental gear: each waits where its weather first matters
+	{ id = "headwrap", itemId = "desert_headwrap", x = -30, z = 30 },
+	{ id = "rebreather", itemId = "gardeners_rebreather", x = -626, z = 14 },
+	{ id = "cloak", itemId = "ashen_cloak", x = 626, z = 14 },
+	{ id = "talisman", itemId = "chrono_talisman", x = 14, z = 626 },
 }
 WorldObjectConfig.Loot = loot
 

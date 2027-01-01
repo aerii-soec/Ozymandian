@@ -15,6 +15,7 @@ local baseFov = 70
 local goalFov = 70
 
 local offset = CFrame.identity
+local pull, pullGoal = 0, 0
 
 local CameraController = {}
 
@@ -41,6 +42,11 @@ function CameraController.setFov(fov: number)
 	goalFov = fov
 end
 
+-- Extra distance behind the usual viewpoint, eased in and out (colossal foes in open terrain).
+function CameraController.setPull(studs: number)
+	pullGoal = studs
+end
+
 function CameraController.Init() end
 
 function CameraController.Start()
@@ -49,7 +55,11 @@ function CameraController.Start()
 		if not camera then
 			return
 		end
+		pull += (pullGoal - pull) * math.min(1, dt * 2)
 		offset = CFrame.Angles(Spring.step(pitch, dt), Spring.step(yaw, dt), Spring.step(roll, dt))
+		if pull > 0.05 then
+			offset = CFrame.new(0, pull * 0.18, pull) * offset
+		end
 		camera.CFrame *= offset
 		baseFov += (goalFov - baseFov) * math.min(1, dt * 7)
 		camera.FieldOfView = baseFov + Spring.step(punch, dt)

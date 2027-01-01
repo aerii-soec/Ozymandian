@@ -106,6 +106,21 @@ function CombatService.giveMachine(c: Combatant, tier: Types.EquipLoadTier?, max
 	publish(c, machine, "Idle")
 end
 
+-- Hibernation: forget a combatant without discarding its state.
+function CombatService.suspend(c: Combatant)
+	combatants[c.model] = nil
+end
+
+function CombatService.resume(c: Combatant)
+	combatants[c.model] = c
+end
+
+-- Regional hazards (Eclipse Surge, Dust of Ages) empower every enemy that strikes a player.
+local threatScale: ((attacker: Combatant, victim: Combatant) -> number)? = nil
+function CombatService.setThreatScale(scale: ((attacker: Combatant, victim: Combatant) -> number)?)
+	threatScale = scale
+end
+
 function CombatService.unregister(model: Model)
 	local c = combatants[model]
 	combatants[model] = nil
@@ -226,6 +241,13 @@ function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: S
 	elseif victim.player and not attacker.player then
 		local scale = StoryConfig.cycleMultiplier(cycleOf(victim.player))
 		if scale > 1 then
+			hit = table.clone(hit)
+			hit.damage *= scale
+		end
+	end
+	if threatScale and victim.player and not attacker.player then
+		local scale = threatScale(attacker, victim)
+		if scale ~= 1 then
 			hit = table.clone(hit)
 			hit.damage *= scale
 		end
@@ -435,6 +457,7 @@ function CombatService.Destroy()
 	table.clear(byPlayer)
 	table.clear(defeatedListeners)
 	table.clear(damagedListeners)
+	threatScale = nil
 end
 
 return CombatService

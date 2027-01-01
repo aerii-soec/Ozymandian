@@ -115,6 +115,37 @@ function MonolithService.travel(player: Player, monolithId: string): Types.Reque
 	return { ok = true }
 end
 
+-- Travel from the world map: no need to be resting, but never out of a fight or a joined world.
+-- Arrival runs the ordinary rest, so the world resets exactly as it would by hand.
+function MonolithService.mapTravel(player: Player, monolithId: string): Types.RequestResult
+	local c = CombatService.combatantOf(player)
+	local data = DataService.peek(player)
+	local monolith = Progression.monolith(monolithId)
+	if not c or not c.machine or not data or c.humanoid.Health <= 0 or monolith.id ~= monolithId
+		or not data.DiscoveredLocations[flag(monolithId)] then
+		return { ok = false, error = "Undiscovered" }
+	end
+	if c.session then
+		return { ok = false, error = "Joined" }
+	end
+	if os.clock() - c.machine.lastCombat < Config.CombatTimeout or player:GetAttribute("OZ_PassedFog") then
+		return { ok = false, error = "InCombat" }
+	end
+	MonolithService.leave(player)
+	pcall(function()
+		player:RequestStreamAroundAsync(Vector3.new(monolith.x, 4, monolith.z), 5)
+	end)
+	-- the request yields: make sure nothing changed in the meantime
+	if CombatService.combatantOf(player) ~= c or c.humanoid.Health <= 0 or os.clock() - c.machine.lastCombat < Config.CombatTimeout then
+		return { ok = false, error = "InCombat" }
+	end
+	Guard.allowTeleport(player)
+	c.model:PivotTo(CFrame.new(monolith.x, 4, monolith.z + 6))
+	table.clear(c.history)
+	MonolithService.rest(player, monolithId)
+	return { ok = true }
+end
+
 local function block(model: Model, name: string, size: Vector3, cframe: CFrame, material: Enum.Material, color: Color3): Part
 	local part = Instance.new("Part")
 	part.Name = name
@@ -151,6 +182,9 @@ local function build(folder: Folder, monolith: Progression.Monolith)
 	light.Parent = shaft
 
 	model.PrimaryPart = shaft
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = folder
 	janitor:Add(InteractionService.register(shaft, {
 		id = "Monolith:" .. monolith.id, kind = "Monolith", action = "Rest", title = monolith.title, range = 10, hold = 0.5,
@@ -187,6 +221,9 @@ function MonolithService.Start()
 	end))
 	Bridge.handle("Travel", function(player: Player, payload: any)
 		return MonolithService.travel(player, payload.id)
+	end)
+	Bridge.handle("MapTravel", function(player: Player, payload: any)
+		return MonolithService.mapTravel(player, payload.id)
 	end)
 	Bridge.handle("LeaveRest", function(player: Player)
 		MonolithService.leave(player)

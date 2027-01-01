@@ -207,6 +207,30 @@ add({
 	lore = "When the false heaven cracked, real things came through the gaps: cold, black, pitted iron, older than any king. The constructs that guard the ruins gathered it into their chests, as though someone had ordered them to hide the evidence. It rings faintly when struck, a note that no bronze makes. It is the only object in the empire that can be shown to have come from somewhere the king did not build.",
 })
 add({
+	id = "desert_headwrap", name = "Desert Headwrap", category = "Relic", era = "The Long Silence",
+	summary = "Layered linen worn by those who crossed the glass fields.",
+	requirements = {}, affinities = "Wards off the Glass Storm.",
+	lore = "The caravan guides tied it in nine folds, one for each day a crossing was meant to take. When the sky broke, the wind began to carry splinters of it, and the guides added a tenth fold. Those who trusted to nine are still out there, and some of them are still walking. The survivors do not call it a wind any more. They call it the sky looking for somewhere to lie down.",
+})
+add({
+	id = "gardeners_rebreather", name = "Gardener's Rebreather", category = "Relic", era = "The Long Silence",
+	summary = "A brass mask packed with living moss.",
+	requirements = {}, affinities = "Wards off the rot of the Black Rain.",
+	lore = "Aethelgard's gardeners breathed through moss so that their own breath would not frighten the rarest blooms. It was a courtesy. It became the only reason any of them outlived the first Black Rain, and they have never forgiven the flowers for not being grateful. The moss in this one is still green, and it still needs water.",
+})
+add({
+	id = "ashen_cloak", name = "Ashen Cloak", category = "Relic", era = "The Long Silence",
+	summary = "Cloth woven from the fibres that survived the kilns.",
+	requirements = {}, affinities = "Wards off cinder burns.",
+	lore = "The forge masters burned everything their workers owned to keep the furnaces fed on the last night. What did not burn was gathered up by a woman whose name is not recorded, carded, spun and woven. She made one cloak. She is said to have given it to the man who lit the fires. He wore it out of the city, and did not burn.",
+})
+add({
+	id = "chrono_talisman", name = "Chrono-Talisman", category = "Talisman", era = "The Long Silence",
+	summary = "A scribe's escapement that still keeps honest time.",
+	requirements = {}, affinities = "Holds your hours steady in a Paradox Storm.",
+	lore = "Every scribe of the Orrery wore one, so that when the great engine stuttered they could tell which of their own memories had happened twice. The talisman ticks against the chest. If it ever ticks in time with your heart, the scribes wrote, you are the one being remembered. Most of them stopped checking.",
+})
+add({
 	id = "glass_shard", name = "Glass Shard", category = "KeyItem", era = "Shattering of Glass",
 	summary = "A sliver of the broken sky, showing a blue that no longer exists.", requirements = {}, affinities = "Someone will want this.",
 	lore = "Look into it and the sky is a deep, even, painted blue, with a warm disc fixed precisely at noon. This was the heaven the Hierophant hung over the city so that the king need never see another evening. Children born under it did not have a word for sunset. The shard goes on showing noon in the dead of night. Vael has been offered remarkable sums for it and has refused most of them.",

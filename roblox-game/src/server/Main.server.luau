@@ -26,6 +26,9 @@ local LoreService = require(Services.LoreService)
 local QuestService = require(Services.QuestService)
 local WardenService = require(Services.WardenService)
 local EndingService = require(Services.EndingService)
+local SpatialGridService = require(Services.OpenWorld.SpatialGridService)
+local BiomeService = require(Services.OpenWorld.BiomeService)
+local WeatherService = require(Services.OpenWorld.WeatherService)
 
 CombatService.Init() -- creates the remotes
 CharacterService.Init() -- disables automatic spawning before anyone can spawn
@@ -51,6 +54,9 @@ QuestService.Start() -- before CharacterService: both hear about kills, and rewa
 LoreService.Start()
 WardenService.Start()
 EndingService.Start()
+BiomeService.Start()
+WeatherService.Start()
+SpatialGridService.Start()
 CharacterService.Start()
 MultiplayerService.Start()
 DataService.Start()
@@ -58,7 +64,7 @@ DataService.Start()
 local started = {
 	CombatService, AntiExploitGuard, InteractionService, DiscoveryService, MonolithService, BossAIService,
 	EnemyService, WorldObjectService, InventoryService, LevelingService, DeathDropService, CharacterService,
-	MultiplayerService, QuestService, LoreService, WardenService, EndingService, DataService,
+	MultiplayerService, QuestService, LoreService, WardenService, EndingService, BiomeService, WeatherService, SpatialGridService, DataService,
 }
 
 local torn = false

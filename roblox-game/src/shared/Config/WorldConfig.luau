@@ -39,6 +39,11 @@ function WorldConfig.flats(): { { number } }
 	table.insert(list, { 120, 262, 34 })
 	table.insert(list, { -185, 188, 32 })
 	table.insert(list, { 222, -178, 32 })
+	-- Level ground around the four outer monoliths.
+	table.insert(list, { -640, 0, 40 })
+	table.insert(list, { 640, 0, 40 })
+	table.insert(list, { 0, 640, 40 })
+	table.insert(list, { 0, -640, 40 })
 	return list
 end
 

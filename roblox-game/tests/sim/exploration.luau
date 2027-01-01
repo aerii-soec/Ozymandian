@@ -50,7 +50,8 @@ local lock = CLIENT("LockOnController")
 local discovery = CLIENT("DiscoveryController")
 local state = CLIENT("LockState")
 
-check(SIM.chunks == 16, "all 16 terrain chunks written")
+run(2) -- one outer chunk is written per frame
+check(SIM.chunks == 80, "all 80 terrain chunks written (five regions)")
 local monuments = workspace:FindFirstChild("Monuments")
 local count, parts = 0, 0
 for _, d in monuments:GetDescendants() do

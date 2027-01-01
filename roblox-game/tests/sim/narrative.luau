@@ -99,7 +99,7 @@ for _, e in Lore.Entries do
 	categories[e.category] = (categories[e.category] or 0) + 1
 	assert(#e.summary > 10 and #e.lore > 300, "thin entry " .. e.id)
 end
-check(categories.Weapon == 8 and categories.Remembrance == 4 and categories.ArmorSet >= 4 and categories.Consumable + categories.Talisman == 6, "required category counts")
+check(categories.Weapon == 8 and categories.Remembrance == 4 and categories.ArmorSet >= 4 and categories.Consumable + categories.Talisman == 7, "required category counts")
 for id, item in Items.Items do
 	local entry = Lore.forItem(id)
 	assert(entry, "item without lore: " .. id)

@@ -80,6 +80,20 @@ src/client  -> StarterPlayer.StarterPlayerScripts.Ozymandian.Client
   Controllers/           CharacterController, LockOnController, ProfileController, InventoryController, ...
 ```
 
+## Open world (phases 9-10)
+- **Five regions** in a plus shape: the Wastes in the middle, Gardens west, Forges east, Orrery south (+Z),
+  Necropolis north (-Z). Each has its own sky, fog, particles, ambience, weather cycle and field boss.
+- **Region locks:** `Workspace` attribute `OZ_UnlockAllRegions` is **true** for playtesting. Set it to false in
+  `default.project.json` (or in Studio) and only the Wastes spawn anything until
+  `SpatialGridService:SetRegionUnlocked(regionId, true)` is called (phase 11's ProgressionService).
+- **Streaming:** `StreamingEnabled` is on. Chunks are 256 studs: dormant beyond 300, ambient (4 Hz) at 100-300,
+  active (30 Hz) under 100 or engaged.
+- **Controls:** `N` / gamepad Select / MAP opens the map, `B` / MARK drops or lifts a beacon.
+- **Gear:** Desert Headwrap (by the spawn), Gardener's Rebreather, Ashen Cloak and Chrono-Talisman (beside the
+  monolith of the region they protect). Monoliths shelter you from hazards within 30 studs.
+- **Placeholders:** skies, sounds and map art use engine assets and drawn shapes. Set `skybox`, `ambience` and
+  `pulse` ids in `Shared/Data/BiomeDatabase` to use your own.
+
 ## Equip load
 Capacity is 50 (+2 per effective Endurance). Gear in the starter kit lets you try every tier.
 
@@ -106,6 +120,7 @@ python3 tests/sim/run.py "$(which luau)" client.luau
 python3 tests/sim/run.py "$(which luau)" exploration.luau
 python3 tests/sim/run.py "$(which luau)" progression.luau   # phases 4 and 5, multiplayer, leak audit
 python3 tests/sim/run.py "$(which luau)" narrative.luau     # phases 6-8: lore, quests, bosses, endings, NG+
+python3 tests/sim/run.py "$(which luau)" openworld.luau     # phases 9-10: streaming, regions, weather, field bosses, map
 ```
 These use a mock engine and a fake ProfileService. They are not a substitute for playing in Studio.
 

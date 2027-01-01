@@ -86,7 +86,7 @@ type Connection = RBXScriptConnection
 
 local FOLDER = "Remotes"
 local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice", "WorldSync", "Interact", "Story" }
-local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer", "StoryAction" }
+local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer", "StoryAction", "MapTravel" }
 
 local KICK_AFTER = 150 -- violations inside one 10 s window
 
@@ -101,6 +101,7 @@ local RULES: { [string]: RateLimiter.Rule } = {
 	Deposit = { rate = 4, burst = 8 },
 	Withdraw = { rate = 4, burst = 8 },
 	Travel = { rate = 1, burst = 3 },
+	MapTravel = { rate = 0.5, burst = 3 },
 	LeaveRest = { rate = 3, burst = 6 },
 	Multiplayer = { rate = 1, burst = 5 },
 	StoryAction = { rate = 5, burst = 12 },
@@ -120,6 +121,7 @@ local SCHEMAS: { [string]: Guard.Check } = {
 	Deposit = Guard.shape({ uid = Guard.string(24) }),
 	Withdraw = Guard.shape({ uid = Guard.string(24) }),
 	Travel = Guard.shape({ id = Guard.string(32) }),
+	MapTravel = Guard.shape({ id = Guard.string(32) }),
 	LeaveRest = Guard.shape({}),
 	Multiplayer = Guard.shape({ action = Guard.literal({ "PlaceSign", "RemoveSign", "Invade", "Open", "Leave" }) }),
 	StoryAction = Guard.shape({

@@ -247,6 +247,9 @@ function spawn(boss: Boss)
 	local home = CFrame.new(boss.center + Vector3.new(0, 5, 0))
 	local model, humanoid, root = build(spec, home)
 	CollectionService:AddTag(model, "OZ_Boss")
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = workspace
 	root:SetNetworkOwner(nil)
 	local combatant = CombatService.register(model, nil)

@@ -78,7 +78,7 @@ CFrame.lookAt = function(at, to)
 end
 
 local function stub() return setmetatable({}, { __call = function() return {} end }) end
-local function color() return { Lerp = function(a) return a end } end
+local function color(r, g, b) return { R = r or 0, G = g or 0, B = b or 0, Lerp = function(a) return a end } end
 Color3 = { fromRGB = color, new = color, fromHSV = color }
 UDim2 = { fromScale = stub, fromOffset = stub, new = stub }
 UDim = { new = function() return {} end }

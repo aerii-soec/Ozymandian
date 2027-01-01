@@ -527,6 +527,7 @@ export type Intent =
 export type Buffered = { intent: Intent, dir: any, expires: number, released: boolean }
 
 export type Machine = {
+	regenScale: number?, -- set by regional weather
 	state: State,
 	gait: Types.Gait, -- locomotion speed class, only meaningful while Idle
 	tier: Types.EquipLoadTier,
@@ -883,7 +884,7 @@ function SM.step(m: Machine, now: number, dt: number, moving: boolean): Intent?
 		spend(m, Config.Stamina.sprint * dt, now)
 	elseif (m.state == "Idle" or guarding) and now - m.lastSpend >= Config.Stamina.delay then
 		local rate = if guarding then Config.Stamina.blockRegen else Config.Stamina.regen
-		m.stamina = math.min(m.maxStamina, m.stamina + rate * profile.staminaRegen * dt)
+		m.stamina = math.min(m.maxStamina, m.stamina + rate * profile.staminaRegen * (m.regenScale or 1) * dt)
 	end
 	if m.poise < m.maxPoise and now - m.lastPoiseHit >= Config.Poise.resetTimeout then
 		m.poise = m.maxPoise
@@ -1531,6 +1532,11 @@ local monoliths: { Monolith } = {
 	{ id = "Threshold", title = "Threshold Monolith", x = 16, z = 10 },
 	{ id = "CourtGate", title = "Monolith of the Court", x = -20, z = -50 },
 	{ id = "Pilgrim", title = "Pilgrim's Monolith", x = 180, z = -70 },
+	-- one shrine just inside each outer region
+	{ id = "Aethelgard", title = "Monolith of Aethelgard", x = -640, z = 0 },
+	{ id = "Forges", title = "Monolith of the First Kiln", x = 640, z = 0 },
+	{ id = "Orrery", title = "Scribes' Monolith", x = 0, z = 640 },
+	{ id = "Necropolis", title = "Monolith of the Eclipse", x = 0, z = -640 },
 }
 ProgressionConfig.Monoliths = monoliths
 
@@ -1692,6 +1698,11 @@ function WorldConfig.flats(): { { number } }
 	table.insert(list, { 120, 262, 34 })
 	table.insert(list, { -185, 188, 32 })
 	table.insert(list, { 222, -178, 32 })
+	-- Level ground around the four outer monoliths.
+	table.insert(list, { -640, 0, 40 })
+	table.insert(list, { 640, 0, 40 })
+	table.insert(list, { 0, 640, 40 })
+	table.insert(list, { 0, -640, 40 })
 	return list
 end
 
@@ -1744,6 +1755,11 @@ local loot: { Loot } = {
 	{ id = "iron_west", itemId = "star_metal", x = -160, z = 52 },
 	{ id = "iron_east", itemId = "star_metal", x = 156, z = -6 },
 	{ id = "tears", itemId = "tears_sunken_altar", x = 8, z = -206 },
+	-- environmental gear: each waits where its weather first matters
+	{ id = "headwrap", itemId = "desert_headwrap", x = -30, z = 30 },
+	{ id = "rebreather", itemId = "gardeners_rebreather", x = -626, z = 14 },
+	{ id = "cloak", itemId = "ashen_cloak", x = 626, z = 14 },
+	{ id = "talisman", itemId = "chrono_talisman", x = 14, z = 626 },
 }
 WorldObjectConfig.Loot = loot
 
@@ -1778,6 +1794,145 @@ return WorldObjectConfig
             <string name="Name">Data</string>
           </Properties>
           <Item class="ModuleScript" referent="23">
+            <Properties>
+              <string name="Name">BiomeDatabase</string>
+              <string name="Source"><![CDATA[--!strict
+-- Look and sound of each region. Pure data: colours are {r, g, b}; the client converts them.
+-- Sounds use engine files or the Roblox-owned library, pitched to taste. Replace the ids with
+-- bespoke audio or skybox textures whenever you have them.
+
+export type RGB = { number }
+
+export type Particles = {
+	texture: "Spark" | "Smoke",
+	color: RGB,
+	size: number,
+	rate: number,
+	speed: number,
+	drift: { number }, -- acceleration
+	lifetime: number,
+	opacity: number, -- 0 invisible .. 1 solid
+	glow: number, -- LightEmission
+}
+
+export type Loop = { id: string, volume: number, speed: number }
+export type Pulse = { id: string, volume: number, speed: number, interval: number, jitter: number }
+
+export type Biome = {
+	-- blended numbers
+	clockTime: number,
+	brightness: number,
+	exposure: number,
+	density: number,
+	offset: number,
+	glare: number,
+	haze: number,
+	contrast: number,
+	saturation: number,
+	gradeBrightness: number,
+	bloom: number,
+	bloomThreshold: number,
+	sunRays: number,
+	blur: number,
+	shimmer: number, -- heat distortion strength (depth of field and blur wobble)
+	starCount: number,
+	sunSize: number,
+	-- blended colours
+	ambient: RGB,
+	outdoorAmbient: RGB,
+	shiftTop: RGB, -- rim light
+	shiftBottom: RGB,
+	atmosphere: RGB,
+	decay: RGB,
+	tint: RGB,
+	-- swapped, not blended
+	skybox: string?, -- asset id applied to all six faces; nil keeps the procedural sky
+	celestial: boolean,
+	reverb: string, -- Enum.ReverbType name
+	particles: Particles,
+	ambience: Loop,
+	pulse: Pulse?,
+}
+
+local WIND = "rbxasset://sounds/action_falling.ogg"
+
+local biomes: { [string]: Biome } = {}
+
+-- Blinding glare, heat distortion, low amber fog.
+biomes.Region1_Desolation = {
+	clockTime = 15.6, brightness = 3.2, exposure = 0.15, density = 0.3, offset = 0.1, glare = 1.2, haze = 1.9,
+	contrast = 0.1, saturation = -0.05, gradeBrightness = 0.03, bloom = 0.35, bloomThreshold = 1.6, sunRays = 0.16,
+	blur = 0, shimmer = 1, starCount = 1000, sunSize = 26,
+	ambient = { 120, 96, 66 }, outdoorAmbient = { 160, 128, 88 }, shiftTop = { 255, 210, 140 }, shiftBottom = { 90, 60, 30 },
+	atmosphere = { 226, 184, 122 }, decay = { 168, 106, 58 }, tint = { 255, 240, 214 },
+	celestial = true, reverb = "NoReverb",
+	particles = { texture = "Spark", color = { 222, 188, 132 }, size = 0.18, rate = 22, speed = 16, drift = { 6, -0.4, 1.5 }, lifetime = 2, opacity = 0.7, glow = 0 },
+	ambience = { id = WIND, volume = 0.1, speed = 0.55 },
+}
+
+-- Teal-emerald grade, wet ground mist, dripping cavern reverb, bioluminescent bloom.
+biomes.Region2_Gardens = {
+	clockTime = 17.9, brightness = 1.6, exposure = 0, density = 0.46, offset = 0, glare = 0, haze = 2.6,
+	contrast = 0.12, saturation = 0.12, gradeBrightness = -0.02, bloom = 1.1, bloomThreshold = 0.9, sunRays = 0.04,
+	blur = 1, shimmer = 0, starCount = 500, sunSize = 12,
+	ambient = { 46, 96, 88 }, outdoorAmbient = { 66, 124, 112 }, shiftTop = { 90, 220, 180 }, shiftBottom = { 20, 60, 50 },
+	atmosphere = { 108, 166, 150 }, decay = { 30, 80, 70 }, tint = { 196, 255, 232 },
+	celestial = true, reverb = "Cave",
+	particles = { texture = "Smoke", color = { 150, 210, 196 }, size = 7, rate = 9, speed = 1, drift = { 0.4, 0, 0.2 }, lifetime = 6, opacity = 0.16, glow = 0.2 },
+	ambience = { id = "rbxasset://sounds/action_swim.mp3", volume = 0.08, speed = 0.35 },
+	pulse = { id = "rbxassetid://12222054", volume = 0.18, speed = 2.2, interval = 1.4, jitter = 1.6 },
+}
+
+-- Ash-choked grey sky, ember-orange rim light, floating cinders.
+biomes.Region3_Forges = {
+	clockTime = 16.8, brightness = 1.5, exposure = -0.05, density = 0.44, offset = 0.05, glare = 0, haze = 3.4,
+	contrast = 0.18, saturation = -0.28, gradeBrightness = -0.03, bloom = 0.7, bloomThreshold = 1.1, sunRays = 0.02,
+	blur = 0, shimmer = 0.45, starCount = 0, sunSize = 8,
+	ambient = { 80, 66, 62 }, outdoorAmbient = { 108, 100, 98 }, shiftTop = { 255, 118, 36 }, shiftBottom = { 130, 40, 10 },
+	atmosphere = { 130, 124, 122 }, decay = { 104, 66, 48 }, tint = { 255, 226, 208 },
+	celestial = false, reverb = "StoneCorridor",
+	particles = { texture = "Spark", color = { 255, 130, 40 }, size = 0.32, rate = 34, speed = 4, drift = { 1.5, 2.4, 0.5 }, lifetime = 4, opacity = 0.95, glow = 1 },
+	ambience = { id = WIND, volume = 0.12, speed = 0.3 },
+}
+
+-- Deep indigo void, brass specular highlights, dust motes, metronome tick.
+biomes.Region4_Orrery = {
+	clockTime = 0.4, brightness = 2.2, exposure = 0.25, density = 0.24, offset = 0, glare = 0, haze = 0.6,
+	contrast = 0.2, saturation = 0.08, gradeBrightness = 0, bloom = 0.8, bloomThreshold = 1, sunRays = 0,
+	blur = 0, shimmer = 0, starCount = 5000, sunSize = 0,
+	ambient = { 56, 52, 112 }, outdoorAmbient = { 82, 78, 150 }, shiftTop = { 232, 186, 92 }, shiftBottom = { 40, 30, 90 },
+	atmosphere = { 52, 44, 112 }, decay = { 22, 16, 60 }, tint = { 222, 218, 255 },
+	celestial = true, reverb = "Hallway",
+	particles = { texture = "Spark", color = { 236, 204, 130 }, size = 0.14, rate = 18, speed = 0.4, drift = { 0, 0.05, 0 }, lifetime = 7, opacity = 0.8, glow = 0.7 },
+	ambience = { id = WIND, volume = 0.03, speed = 0.22 },
+	pulse = { id = "rbxassetid://12221976", volume = 0.22, speed = 0.8, interval = 1, jitter = 0 },
+}
+
+-- Permanent eclipse rim-light, black-and-gold grade, cosmic wind.
+biomes.Region5_Necropolis = {
+	clockTime = 18.05, brightness = 1.3, exposure = -0.1, density = 0.36, offset = 0.25, glare = 0.6, haze = 1.2,
+	contrast = 0.34, saturation = -0.4, gradeBrightness = -0.05, bloom = 0.9, bloomThreshold = 1.05, sunRays = 0.22,
+	blur = 0, shimmer = 0, starCount = 3000, sunSize = 55,
+	ambient = { 40, 32, 16 }, outdoorAmbient = { 62, 50, 24 }, shiftTop = { 255, 196, 60 }, shiftBottom = { 0, 0, 0 },
+	atmosphere = { 40, 30, 18 }, decay = { 212, 158, 44 }, tint = { 255, 220, 150 },
+	celestial = true, reverb = "Arena",
+	particles = { texture = "Spark", color = { 255, 206, 90 }, size = 0.2, rate = 14, speed = 9, drift = { -5, 0.6, -2 }, lifetime = 3, opacity = 0.75, glow = 0.9 },
+	ambience = { id = WIND, volume = 0.34, speed = 0.18 },
+}
+
+local BiomeDatabase = {}
+BiomeDatabase.Biomes = biomes
+BiomeDatabase.BlendSeconds = 3
+
+function BiomeDatabase.get(regionId: string): Biome
+	return biomes[regionId] or biomes.Region1_Desolation
+end
+
+return BiomeDatabase
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="24">
             <Properties>
               <string name="Name">EndingCutscenes</string>
               <string name="Source"><![CDATA[--!strict
@@ -1921,7 +2076,131 @@ return EndingCutscenes
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="24">
+          <Item class="ModuleScript" referent="25">
+            <Properties>
+              <string name="Name">FieldBossDatabase</string>
+              <string name="Source"><![CDATA[--!strict
+-- The five wandering field bosses. Pure data. Distances are studs, times are seconds.
+
+export type Attack = {
+	name: string,
+	shape: "Slam" | "Sweep" | "Lunge",
+	radius: number,
+	angle: number?, -- degrees, Sweep only
+	windup: number,
+	damage: number,
+	poise: number,
+}
+
+export type FieldBoss = {
+	id: string,
+	regionId: string,
+	name: string,
+	title: string,
+	silhouette: "Serpent" | "Hound" | "Colossus" | "Orrery" | "Herald",
+	color: { number },
+	glow: { number },
+	health: number,
+	poise: number,
+	reward: number,
+	speed: number,
+	hover: number, -- height of the root above the ground
+	anchor: { number }, -- x, z
+	waypoints: { { number } }, -- offsets from the anchor, walked as a closed spline
+	aggro: number,
+	cameraPull: number, -- extra camera distance while fighting
+	attacks: { Attack },
+}
+
+-- Lured farther than this from its anchor, a field boss turns back, untouchable, and heals.
+local TETHER = 350
+local RESPAWN = 600
+
+local function loop(r: number): { { number } }
+	return { { r, 0 }, { r * 0.4, r * 0.8 }, { -r * 0.8, r * 0.5 }, { -r, -r * 0.3 }, { -r * 0.1, -r * 0.9 } }
+end
+
+local function attack(name: string, shape: "Slam" | "Sweep" | "Lunge", radius: number, windup: number, damage: number, angle: number?): Attack
+	return { name = name, shape = shape, radius = radius, angle = angle, windup = windup, damage = damage, poise = damage * 1.4 }
+end
+
+local list: { FieldBoss } = {
+	{
+		id = "apep_sha", regionId = "Region1_Desolation", name = "Apep-Sha", title = "The Dune Leviathan",
+		silhouette = "Serpent", color = { 176, 134, 82 }, glow = { 255, 190, 90 },
+		health = 1600, poise = 260, reward = 1800, speed = 15, hover = 3.5, anchor = { -330, -320 }, waypoints = loop(100),
+		aggro = 80, cameraPull = 16,
+		attacks = {
+			attack("Dune Breach", "Lunge", 13, 1.4, 38),
+			attack("Tail Scythe", "Sweep", 22, 1.1, 30, 150),
+			attack("Sand Eruption", "Slam", 18, 1.6, 34),
+		},
+	},
+	{
+		id = "charyb", regionId = "Region2_Gardens", name = "Charyb", title = "The Mire Hound",
+		silhouette = "Hound", color = { 44, 88, 72 }, glow = { 110, 255, 200 },
+		health = 2000, poise = 280, reward = 2400, speed = 20, hover = 5, anchor = { -1100, -40 }, waypoints = loop(120),
+		aggro = 95, cameraPull = 14,
+		attacks = {
+			attack("Pounce", "Lunge", 11, 0.9, 34),
+			attack("Rending Maw", "Sweep", 17, 0.8, 30, 100),
+			attack("Mire Howl", "Slam", 24, 1.7, 28),
+		},
+	},
+	{
+		id = "cindrax", regionId = "Region3_Forges", name = "Cindrax", title = "The Molten Colossus",
+		silhouette = "Colossus", color = { 62, 48, 46 }, glow = { 255, 108, 30 },
+		health = 2800, poise = 420, reward = 3400, speed = 11, hover = 9, anchor = { 1100, 40 }, waypoints = loop(90),
+		aggro = 90, cameraPull = 22,
+		attacks = {
+			attack("Anvil Fist", "Slam", 16, 1.5, 48),
+			attack("Furnace Sweep", "Sweep", 24, 1.3, 40, 140),
+			attack("Caldera Stomp", "Slam", 28, 2.1, 44),
+		},
+	},
+	{
+		id = "errant_hour", regionId = "Region4_Orrery", name = "The Errant Hour", title = "Unreckoned Time",
+		silhouette = "Orrery", color = { 176, 140, 72 }, glow = { 150, 150, 255 },
+		health = 3000, poise = 320, reward = 4200, speed = 16, hover = 9, anchor = { 0, 1100 }, waypoints = loop(130),
+		aggro = 100, cameraPull = 20,
+		attacks = {
+			attack("Second Hand", "Sweep", 26, 1.0, 40, 60),
+			attack("Stolen Moment", "Lunge", 12, 0.7, 36),
+			attack("Midnight", "Slam", 30, 2.4, 55),
+		},
+	},
+	{
+		id = "nesut", regionId = "Region5_Necropolis", name = "Nesut", title = "Herald of the Throne",
+		silhouette = "Herald", color = { 28, 24, 20 }, glow = { 255, 200, 70 },
+		health = 4000, poise = 460, reward = 6000, speed = 14, hover = 8, anchor = { 0, -1100 }, waypoints = loop(110),
+		aggro = 100, cameraPull = 20,
+		attacks = {
+			attack("Royal Decree", "Slam", 20, 1.3, 52),
+			attack("Crook and Flail", "Sweep", 22, 1.0, 46, 160),
+			attack("Herald's Charge", "Lunge", 14, 1.1, 50),
+		},
+	},
+}
+
+local FieldBossDatabase = {}
+FieldBossDatabase.List = list
+FieldBossDatabase.Tether = TETHER
+FieldBossDatabase.RespawnSeconds = RESPAWN
+
+function FieldBossDatabase.get(id: string): FieldBoss?
+	for _, boss in list do
+		if boss.id == id then
+			return boss
+		end
+	end
+	return nil
+end
+
+return FieldBossDatabase
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="26">
             <Properties>
               <string name="Name">InscriptionData</string>
               <string name="Source"><![CDATA[--!strict
@@ -2037,7 +2316,7 @@ return InscriptionData
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="25">
+          <Item class="ModuleScript" referent="27">
             <Properties>
               <string name="Name">ItemDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2097,6 +2376,16 @@ add({ id = "anchor_relic", name = "Stone Anchor", category = "Talisman", slot = 
 	effects = { capacity = 14 }, description = "Makes heavy things light. +14 equip load." })
 add({ id = "king_seal", name = "Seal of the King of Kings", category = "Talisman", slot = "Talisman1", weight = 1, maxStack = 1,
 	effects = { essence = 0.2 }, description = "Look on my works. +20% essence." })
+
+---------------------------------------------------------------- environmental gear (weather counters)
+add({ id = "desert_headwrap", name = "Desert Headwrap", category = "Helm", slot = "Helm", weight = 2, maxStack = 1, defense = 2, poise = 2,
+	description = "Keeps glass out of the lungs. Wards off the Glass Storm." })
+add({ id = "gardeners_rebreather", name = "Gardener's Rebreather", category = "Helm", slot = "Helm", weight = 4, maxStack = 1, defense = 4, poise = 3,
+	description = "Brass and moss. Wards off the rot of the Black Rain." })
+add({ id = "ashen_cloak", name = "Ashen Cloak", category = "Chest", slot = "Chest", weight = 7, maxStack = 1, defense = 7, poise = 6,
+	description = "Woven from what would not burn. Wards off cinders." })
+add({ id = "chrono_talisman", name = "Chrono-Talisman", category = "Talisman", slot = "Talisman1", weight = 1, maxStack = 1,
+	description = "It ticks against your chest. Holds your hours steady in a Paradox Storm." })
 
 ---------------------------------------------------------------- phase 6-8 items
 add({ id = "sovereign_khopesh", name = "Sovereign's Gilded Khopesh", category = "Weapon", slot = "MainHand", weight = 11, maxStack = 1,
@@ -2211,7 +2500,7 @@ return ItemDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="26">
+          <Item class="ModuleScript" referent="28">
             <Properties>
               <string name="Name">ItemLoreDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2423,6 +2712,30 @@ add({
 	lore = "When the false heaven cracked, real things came through the gaps: cold, black, pitted iron, older than any king. The constructs that guard the ruins gathered it into their chests, as though someone had ordered them to hide the evidence. It rings faintly when struck, a note that no bronze makes. It is the only object in the empire that can be shown to have come from somewhere the king did not build.",
 })
 add({
+	id = "desert_headwrap", name = "Desert Headwrap", category = "Relic", era = "The Long Silence",
+	summary = "Layered linen worn by those who crossed the glass fields.",
+	requirements = {}, affinities = "Wards off the Glass Storm.",
+	lore = "The caravan guides tied it in nine folds, one for each day a crossing was meant to take. When the sky broke, the wind began to carry splinters of it, and the guides added a tenth fold. Those who trusted to nine are still out there, and some of them are still walking. The survivors do not call it a wind any more. They call it the sky looking for somewhere to lie down.",
+})
+add({
+	id = "gardeners_rebreather", name = "Gardener's Rebreather", category = "Relic", era = "The Long Silence",
+	summary = "A brass mask packed with living moss.",
+	requirements = {}, affinities = "Wards off the rot of the Black Rain.",
+	lore = "Aethelgard's gardeners breathed through moss so that their own breath would not frighten the rarest blooms. It was a courtesy. It became the only reason any of them outlived the first Black Rain, and they have never forgiven the flowers for not being grateful. The moss in this one is still green, and it still needs water.",
+})
+add({
+	id = "ashen_cloak", name = "Ashen Cloak", category = "Relic", era = "The Long Silence",
+	summary = "Cloth woven from the fibres that survived the kilns.",
+	requirements = {}, affinities = "Wards off cinder burns.",
+	lore = "The forge masters burned everything their workers owned to keep the furnaces fed on the last night. What did not burn was gathered up by a woman whose name is not recorded, carded, spun and woven. She made one cloak. She is said to have given it to the man who lit the fires. He wore it out of the city, and did not burn.",
+})
+add({
+	id = "chrono_talisman", name = "Chrono-Talisman", category = "Talisman", era = "The Long Silence",
+	summary = "A scribe's escapement that still keeps honest time.",
+	requirements = {}, affinities = "Holds your hours steady in a Paradox Storm.",
+	lore = "Every scribe of the Orrery wore one, so that when the great engine stuttered they could tell which of their own memories had happened twice. The talisman ticks against the chest. If it ever ticks in time with your heart, the scribes wrote, you are the one being remembered. Most of them stopped checking.",
+})
+add({
 	id = "glass_shard", name = "Glass Shard", category = "KeyItem", era = "Shattering of Glass",
 	summary = "A sliver of the broken sky, showing a blue that no longer exists.", requirements = {}, affinities = "Someone will want this.",
 	lore = "Look into it and the sky is a deep, even, painted blue, with a warm disc fixed precisely at noon. This was the heaven the Hierophant hung over the city so that the king need never see another evening. Children born under it did not have a word for sunset. The shard goes on showing noon in the dead of night. Vael has been offered remarkable sums for it and has refused most of them.",
@@ -2494,7 +2807,7 @@ return ItemLoreDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="27">
+          <Item class="ModuleScript" referent="29">
             <Properties>
               <string name="Name">NPCDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2898,12 +3211,290 @@ return NPCDatabase
 ]]></string>
             </Properties>
           </Item>
+          <Item class="ModuleScript" referent="30">
+            <Properties>
+              <string name="Name">RegionDatabase</string>
+              <string name="Source"><![CDATA[--!strict
+-- The five regions of the overworld. Pure data (no engine types), so it runs headless in tests.
+-- The map is a plus shape: the original desert in the middle, one 1024-stud region on each side.
+
+export type RegionId = string
+
+export type EnemyEntry = {
+	id: string,
+	name: string,
+	color: { number },
+	health: number,
+	damage: number,
+	poise: number,
+	reward: number,
+	perChunk: number,
+}
+
+export type HarvestEntry = {
+	id: string,
+	name: string,
+	color: { number },
+	essence: number,
+	perChunk: number,
+	respawn: number, -- seconds
+}
+
+export type Region = {
+	id: RegionId,
+	displayName: string,
+	subtitle: string,
+	volumeName: string, -- Part under workspace.OzRegionVolumes that bounds the region
+	minX: number,
+	maxX: number,
+	minZ: number,
+	maxZ: number,
+	unlocked: boolean, -- initial state; SpatialGridService:SetRegionUnlocked changes it at runtime
+	surface: string, -- Enum.Material names for the terrain
+	bedrock: string,
+	surfaceColor: { number },
+	enemies: { EnemyEntry },
+	harvestables: { HarvestEntry },
+}
+
+local function enemy(id: string, name: string, color: { number }, health: number, damage: number, poise: number, reward: number): EnemyEntry
+	return { id = id, name = name, color = color, health = health, damage = damage, poise = poise, reward = reward, perChunk = 1 }
+end
+
+local function harvest(id: string, name: string, color: { number }, essence: number): HarvestEntry
+	return { id = id, name = name, color = color, essence = essence, perChunk = 2, respawn = 240 }
+end
+
+local list: { Region } = {
+	{
+		id = "Region1_Desolation",
+		displayName = "THE WASTES OF DESOLATION",
+		subtitle = "Nothing beside remains",
+		volumeName = "RegionVolume_Region1_Desolation",
+		minX = -512, maxX = 512, minZ = -512, maxZ = 512,
+		unlocked = true,
+		surface = "Sand", bedrock = "Sandstone", surfaceColor = { 206, 170, 112 },
+		enemies = { enemy("dune_husk", "Dune Husk", { 122, 102, 74 }, 120, 16, 36, 110) },
+		harvestables = { harvest("desert_relic", "Desert Relics", { 232, 190, 96 }, 60) },
+	},
+	{
+		id = "Region2_Gardens",
+		displayName = "THE SUNKEN GARDENS OF AETHELGARD",
+		subtitle = "Where the rain forgot to stop",
+		volumeName = "RegionVolume_Region2_Gardens",
+		minX = -1536, maxX = -512, minZ = -512, maxZ = 512,
+		unlocked = false,
+		surface = "LeafyGrass", bedrock = "Mud", surfaceColor = { 66, 104, 82 },
+		enemies = {
+			enemy("bog_revenant", "Bog Revenant", { 62, 112, 88 }, 160, 20, 44, 170),
+			enemy("spore_tender", "Spore Tender", { 122, 156, 96 }, 120, 24, 30, 160),
+		},
+		harvestables = { harvest("sunken_relic", "Sunken Relics", { 80, 220, 180 }, 90) },
+	},
+	{
+		id = "Region3_Forges",
+		displayName = "THE CALCIFIED FORGES OF HUBRIS",
+		subtitle = "The kilns still remember his name",
+		volumeName = "RegionVolume_Region3_Forges",
+		minX = 512, maxX = 1536, minZ = -512, maxZ = 512,
+		unlocked = false,
+		surface = "Basalt", bedrock = "Basalt", surfaceColor = { 66, 58, 56 },
+		enemies = {
+			enemy("slag_thrall", "Slag Thrall", { 96, 70, 62 }, 200, 26, 55, 220),
+			enemy("kiln_warden", "Kiln Warden", { 188, 92, 40 }, 240, 30, 70, 260),
+		},
+		harvestables = { harvest("ember_core", "Ember Cores", { 255, 120, 40 }, 130) },
+	},
+	{
+		id = "Region4_Orrery",
+		displayName = "THE GRAND ORRERY OF SCRIBES",
+		subtitle = "Every hour accounted for, but one",
+		volumeName = "RegionVolume_Region4_Orrery",
+		minX = -512, maxX = 512, minZ = 512, maxZ = 1536,
+		unlocked = false,
+		surface = "Slate", bedrock = "Slate", surfaceColor = { 52, 50, 88 },
+		enemies = {
+			enemy("brass_scribe", "Brass Scribe", { 176, 140, 70 }, 220, 30, 55, 300),
+			enemy("hour_wisp", "Hour Wisp", { 110, 120, 210 }, 150, 34, 30, 280),
+		},
+		harvestables = { harvest("chrono_shard", "Chrono Shards", { 140, 170, 255 }, 180) },
+	},
+	{
+		id = "Region5_Necropolis",
+		displayName = "THE NECROPOLIS OF THE COLOSSUS",
+		subtitle = "Look on my works, and despair",
+		volumeName = "RegionVolume_Region5_Necropolis",
+		minX = -512, maxX = 512, minZ = -1536, maxZ = -512,
+		unlocked = false,
+		surface = "Asphalt", bedrock = "Basalt", surfaceColor = { 34, 30, 28 },
+		enemies = {
+			enemy("throne_guard", "Throne Guard", { 40, 34, 28 }, 300, 36, 80, 420),
+			enemy("gilded_mourner", "Gilded Mourner", { 190, 156, 64 }, 220, 40, 45, 400),
+		},
+		harvestables = { harvest("throne_fragment", "Throne Fragments", { 240, 200, 80 }, 260) },
+	},
+}
+
+local RegionDatabase = {}
+RegionDatabase.List = list
+RegionDatabase.Extent = 1536 -- the overworld spans [-Extent, Extent]; the corners are outside every region
+RegionDatabase.Default = "Region1_Desolation"
+
+function RegionDatabase.get(id: string): Region?
+	for _, region in list do
+		if region.id == id then
+			return region
+		end
+	end
+	return nil
+end
+
+-- The region containing a point. `margin` requires the point to be that far inside (for hysteresis).
+function RegionDatabase.at(x: number, z: number, margin: number?): Region?
+	local m = margin or 0
+	for _, region in list do
+		if x >= region.minX + m and x < region.maxX - m and z >= region.minZ + m and z < region.maxZ - m then
+			return region
+		end
+	end
+	return nil
+end
+
+return RegionDatabase
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="31">
+            <Properties>
+              <string name="Name">WeatherDatabase</string>
+              <string name="Source"><![CDATA[--!strict
+-- Per-region weather cycles, their look (modifiers layered on the biome) and gameplay hooks. Pure data.
+
+export type HazardKind = "StaminaDrain" | "Rot" | "Burn" | "GravityStutter"
+
+export type State = {
+	id: string,
+	name: string,
+	duration: number, -- seconds
+	-- visual modifiers, added to the region's biome
+	density: number,
+	haze: number,
+	saturation: number,
+	brightness: number,
+	tint: { number }?, -- multiplied into the grade
+	particleScale: number, -- rate multiplier
+	particleColor: { number }?,
+	speedScale: number,
+	wind: number, -- extra wind loop volume
+	-- gameplay
+	hazard: HazardKind?,
+	strength: number, -- scales the hazard
+	enemyPower: number, -- enemy damage multiplier
+	stormRadius: number?, -- storm-class: a roaming volume; the hazard only bites inside it
+}
+
+export type Cycle = {
+	gear: string?, -- item id that counters every hazard of this region
+	states: { State },
+}
+
+type Fields = { [string]: any }
+
+local function state(id: string, name: string, duration: number, fields: Fields?): State
+	local s: any = {
+		id = id, name = name, duration = duration, density = 0, haze = 0, saturation = 0, brightness = 0,
+		particleScale = 1, speedScale = 1, wind = 0, strength = 1, enemyPower = 1,
+	}
+	for key, value in (fields or {}) :: Fields do
+		s[key] = value
+	end
+	return s :: State
+end
+
+local cycles: { [string]: Cycle } = {
+	Region1_Desolation = {
+		gear = "desert_headwrap",
+		states = {
+			state("CalmSun", "Calm Sun", 100),
+			state("HeatMirage", "Heat Mirage", 60, { haze = 1.2, brightness = 0.4, particleScale = 0.6 }),
+			state("Sandstorm", "Roaming Sandstorm", 70, { density = 0.14, haze = 3, saturation = -0.1,
+				particleScale = 5, speedScale = 1.8, wind = 0.35, stormRadius = 170 }),
+			state("GlassStorm", "Glass Storm", 50, { density = 0.18, haze = 3.5, saturation = -0.2,
+				tint = { 230, 246, 255 }, particleScale = 7, particleColor = { 216, 240, 255 }, speedScale = 2.4, wind = 0.5,
+				hazard = "StaminaDrain", stormRadius = 190 }),
+		},
+	},
+	Region2_Gardens = {
+		gear = "gardeners_rebreather",
+		states = {
+			state("HumidCalm", "Humid Calm", 100),
+			state("SporeMist", "Spore Mist", 70, { density = 0.12, haze = 1.4, tint = { 226, 255, 200 },
+				particleScale = 2.4, particleColor = { 190, 232, 120 } }),
+			state("BlackRain", "Black Rain", 60, { density = 0.14, haze = 2, saturation = -0.3, brightness = -0.5,
+				tint = { 170, 176, 190 }, particleScale = 6, particleColor = { 24, 20, 30 }, speedScale = 9, wind = 0.2,
+				hazard = "Rot" }),
+		},
+	},
+	Region3_Forges = {
+		gear = "ashen_cloak",
+		states = {
+			state("AshenStillness", "Ashen Stillness", 90),
+			state("EmberSquall", "Ember Squall", 60, { haze = 1, tint = { 255, 220, 190 }, particleScale = 3,
+				speedScale = 2.2, wind = 0.2, hazard = "Burn", strength = 0.5 }),
+			state("CinderGale", "Cinder Gale", 55, { density = 0.14, haze = 2.4, saturation = -0.1,
+				tint = { 255, 200, 165 }, particleScale = 6, speedScale = 3.6, wind = 0.5, hazard = "Burn", stormRadius = 180 }),
+		},
+	},
+	Region4_Orrery = {
+		gear = "chrono_talisman",
+		states = {
+			state("ChronalStability", "Chronal Stability", 100),
+			state("TemporalFlicker", "Temporal Flicker", 60, { brightness = 0.6, saturation = 0.15,
+				tint = { 205, 225, 255 }, particleScale = 2, speedScale = 3 }),
+			state("ParadoxStorm", "Paradox Storm", 55, { density = 0.14, haze = 2, saturation = 0.25,
+				tint = { 220, 190, 255 }, particleScale = 5, particleColor = { 196, 150, 255 }, speedScale = 12, wind = 0.45,
+				hazard = "GravityStutter", stormRadius = 190 }),
+		},
+	},
+	-- No gear counters the Necropolis: it is gated by the story instead.
+	Region5_Necropolis = {
+		states = {
+			state("DeadCalm", "Dead Calm", 100, { wind = -0.2 }),
+			state("EclipseSurge", "Eclipse Surge", 60, { brightness = -0.5, saturation = -0.1, tint = { 255, 190, 110 },
+				particleScale = 3, speedScale = 2, wind = 0.25, enemyPower = 1.25 }),
+			state("DustOfAges", "Dust of Ages", 60, { density = 0.2, haze = 3, saturation = -0.2, particleScale = 5,
+				particleColor = { 190, 170, 130 }, speedScale = 1.4, wind = 0.35, enemyPower = 1.4 }),
+		},
+	},
+}
+
+local WeatherDatabase = {}
+WeatherDatabase.Cycles = cycles
+
+function WeatherDatabase.cycle(regionId: string): Cycle
+	return cycles[regionId] or cycles.Region1_Desolation
+end
+
+function WeatherDatabase.state(regionId: string, stateId: string?): State
+	local cycle = WeatherDatabase.cycle(regionId)
+	for _, candidate in cycle.states do
+		if candidate.id == stateId then
+			return candidate
+		end
+	end
+	return cycle.states[1]
+end
+
+return WeatherDatabase
+]]></string>
+            </Properties>
+          </Item>
         </Item>
-        <Item class="Folder" referent="28">
+        <Item class="Folder" referent="32">
           <Properties>
             <string name="Name">Interaction</string>
           </Properties>
-          <Item class="ModuleScript" referent="29">
+          <Item class="ModuleScript" referent="33">
             <Properties>
               <string name="Name">Targeting</string>
               <string name="Source"><![CDATA[--!strict
@@ -2935,11 +3526,11 @@ return Targeting
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="30">
+        <Item class="Folder" referent="34">
           <Properties>
             <string name="Name">LockOn</string>
           </Properties>
-          <Item class="ModuleScript" referent="31">
+          <Item class="ModuleScript" referent="35">
             <Properties>
               <string name="Name">LockMath</string>
               <string name="Source"><![CDATA[--!strict
@@ -3051,11 +3642,11 @@ return LockMath
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="32">
+        <Item class="Folder" referent="36">
           <Properties>
             <string name="Name">Movement</string>
           </Properties>
-          <Item class="ModuleScript" referent="33">
+          <Item class="ModuleScript" referent="37">
             <Properties>
               <string name="Name">Locomotion</string>
               <string name="Source"><![CDATA[--!strict
@@ -3091,11 +3682,11 @@ return Locomotion
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="34">
+        <Item class="Folder" referent="38">
           <Properties>
             <string name="Name">Multiplayer</string>
           </Properties>
-          <Item class="ModuleScript" referent="35">
+          <Item class="ModuleScript" referent="39">
             <Properties>
               <string name="Name">Factions</string>
               <string name="Source"><![CDATA[--!strict
@@ -3147,7 +3738,7 @@ return Factions
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="36">
+          <Item class="ModuleScript" referent="40">
             <Properties>
               <string name="Name">LagCompensation</string>
               <string name="Source"><![CDATA[--!strict
@@ -3221,11 +3812,11 @@ return LagCompensation
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="37">
+        <Item class="Folder" referent="41">
           <Properties>
             <string name="Name">Network</string>
           </Properties>
-          <Item class="ModuleScript" referent="38">
+          <Item class="ModuleScript" referent="42">
             <Properties>
               <string name="Name">Guard</string>
               <string name="Source"><![CDATA[--!strict
@@ -3315,7 +3906,7 @@ return Guard
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="39">
+          <Item class="ModuleScript" referent="43">
             <Properties>
               <string name="Name">NetworkBridge</string>
               <string name="Source"><![CDATA[--!strict
@@ -3406,7 +3997,7 @@ type Connection = RBXScriptConnection
 
 local FOLDER = "Remotes"
 local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice", "WorldSync", "Interact", "Story" }
-local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer", "StoryAction" }
+local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer", "StoryAction", "MapTravel" }
 
 local KICK_AFTER = 150 -- violations inside one 10 s window
 
@@ -3421,6 +4012,7 @@ local RULES: { [string]: RateLimiter.Rule } = {
 	Deposit = { rate = 4, burst = 8 },
 	Withdraw = { rate = 4, burst = 8 },
 	Travel = { rate = 1, burst = 3 },
+	MapTravel = { rate = 0.5, burst = 3 },
 	LeaveRest = { rate = 3, burst = 6 },
 	Multiplayer = { rate = 1, burst = 5 },
 	StoryAction = { rate = 5, burst = 12 },
@@ -3440,6 +4032,7 @@ local SCHEMAS: { [string]: Guard.Check } = {
 	Deposit = Guard.shape({ uid = Guard.string(24) }),
 	Withdraw = Guard.shape({ uid = Guard.string(24) }),
 	Travel = Guard.shape({ id = Guard.string(32) }),
+	MapTravel = Guard.shape({ id = Guard.string(32) }),
 	LeaveRest = Guard.shape({}),
 	Multiplayer = Guard.shape({ action = Guard.literal({ "PlaceSign", "RemoveSign", "Invade", "Open", "Leave" }) }),
 	StoryAction = Guard.shape({
@@ -3754,7 +4347,7 @@ return NetworkBridge
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="40">
+          <Item class="ModuleScript" referent="44">
             <Properties>
               <string name="Name">RateLimiter</string>
               <string name="Source"><![CDATA[--!strict
@@ -3829,11 +4422,11 @@ return RateLimiter
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="41">
+        <Item class="Folder" referent="45">
           <Properties>
             <string name="Name">Security</string>
           </Properties>
-          <Item class="ModuleScript" referent="42">
+          <Item class="ModuleScript" referent="46">
             <Properties>
               <string name="Name">IntegrityRules</string>
               <string name="Source"><![CDATA[--!strict
@@ -3911,11 +4504,11 @@ return IntegrityRules
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="43">
+        <Item class="Folder" referent="47">
           <Properties>
             <string name="Name">Stats</string>
           </Properties>
-          <Item class="ModuleScript" referent="44">
+          <Item class="ModuleScript" referent="48">
             <Properties>
               <string name="Name">Formulas</string>
               <string name="Source"><![CDATA[--!strict
@@ -4075,11 +4668,11 @@ return Formulas
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="45">
+        <Item class="Folder" referent="49">
           <Properties>
             <string name="Name">Types</string>
           </Properties>
-          <Item class="ModuleScript" referent="46">
+          <Item class="ModuleScript" referent="50">
             <Properties>
               <string name="Name">DialogueTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -4220,7 +4813,7 @@ return nil
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="47">
+          <Item class="ModuleScript" referent="51">
             <Properties>
               <string name="Name">GameTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -4383,11 +4976,11 @@ return nil
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="48">
+        <Item class="Folder" referent="52">
           <Properties>
             <string name="Name">UI</string>
           </Properties>
-          <Item class="ModuleScript" referent="49">
+          <Item class="ModuleScript" referent="53">
             <Properties>
               <string name="Name">GhostBar</string>
               <string name="Source"><![CDATA[--!strict
@@ -4431,7 +5024,7 @@ return GhostBar
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="50">
+          <Item class="ModuleScript" referent="54">
             <Properties>
               <string name="Name">TouchLayout</string>
               <string name="Source"><![CDATA[--!strict
@@ -4471,11 +5064,11 @@ return TouchLayout
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="51">
+        <Item class="Folder" referent="55">
           <Properties>
             <string name="Name">Util</string>
           </Properties>
-          <Item class="ModuleScript" referent="52">
+          <Item class="ModuleScript" referent="56">
             <Properties>
               <string name="Name">Janitor</string>
               <string name="Source"><![CDATA[--!strict
@@ -4608,7 +5201,7 @@ return Janitor
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="53">
+          <Item class="ModuleScript" referent="57">
             <Properties>
               <string name="Name">Maid</string>
               <string name="Source"><![CDATA[--!strict
@@ -4661,7 +5254,7 @@ return Maid
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="54">
+          <Item class="ModuleScript" referent="58">
             <Properties>
               <string name="Name">Spring</string>
               <string name="Source"><![CDATA[--!strict
@@ -4702,11 +5295,11 @@ return Spring
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="55">
+        <Item class="Folder" referent="59">
           <Properties>
             <string name="Name">World</string>
           </Properties>
-          <Item class="ModuleScript" referent="56">
+          <Item class="ModuleScript" referent="60">
             <Properties>
               <string name="Name">DuneMath</string>
               <string name="Source"><![CDATA[--!strict
@@ -4779,7 +5372,7 @@ return DuneMath
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="57">
+          <Item class="ModuleScript" referent="61">
             <Properties>
               <string name="Name">MonumentShapes</string>
               <string name="Source"><![CDATA[--!strict
@@ -5001,7 +5594,86 @@ return Shapes
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="58">
+          <Item class="ModuleScript" referent="62">
+            <Properties>
+              <string name="Name">SpatialMath</string>
+              <string name="Source"><![CDATA[--!strict
+-- Pure maths for the open world: chunk addressing, LOD tiers, Bézier easing, compass bearings.
+
+export type Tier = "Dormant" | "Ambient" | "Active"
+
+local SpatialMath = {}
+
+SpatialMath.ChunkSize = 256
+SpatialMath.ActiveRange = 100
+SpatialMath.DormantRange = 300
+SpatialMath.Hysteresis = 20 -- studs a player must back off before a chunk is demoted
+
+function SpatialMath.chunkOf(x: number, z: number): (number, number)
+	return math.floor(x / SpatialMath.ChunkSize), math.floor(z / SpatialMath.ChunkSize)
+end
+
+function SpatialMath.key(cx: number, cz: number): string
+	return `{cx}:{cz}`
+end
+
+-- Horizontal distance from a point to the nearest point of a chunk (0 inside it).
+function SpatialMath.distanceToChunk(cx: number, cz: number, x: number, z: number): number
+	local size = SpatialMath.ChunkSize
+	local dx = math.max(cx * size - x, 0, x - (cx + 1) * size)
+	local dz = math.max(cz * size - z, 0, z - (cz + 1) * size)
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+-- Promotion is immediate; demotion waits for the extra hysteresis so borders do not flicker.
+function SpatialMath.tierFor(distance: number, previous: Tier?): Tier
+	local slack = SpatialMath.Hysteresis
+	local activeAt = SpatialMath.ActiveRange + (if previous == "Active" then slack else 0)
+	local dormantAt = SpatialMath.DormantRange + (if previous == "Active" or previous == "Ambient" then slack else 0)
+	if distance < activeAt then
+		return "Active"
+	elseif distance <= dormantAt then
+		return "Ambient"
+	end
+	return "Dormant"
+end
+
+-- Deterministic 0..1 sequence (Park-Miller), so a chunk always holds the same spawn points.
+function SpatialMath.random(seed: number): () -> number
+	local state = math.floor(math.abs(seed)) % 2147483646 + 1
+	return function(): number
+		state = (state * 48271) % 2147483647
+		return (state - 1) / 2147483646
+	end
+end
+
+function SpatialMath.chunkSeed(cx: number, cz: number): number
+	return (cx + 64) * 7919 + (cz + 64) * 104729
+end
+
+-- Cubic Bézier ease with control values (0, 0, 1, 1): zero slope at both ends.
+function SpatialMath.bezier(t: number): number
+	local x = math.clamp(t, 0, 1)
+	local u = 1 - x
+	return 3 * u * x * x + x * x * x
+end
+
+-- Compass bearing in degrees: 0 = north (-Z), 90 = east (+X).
+function SpatialMath.bearing(dx: number, dz: number): number
+	return math.deg(math.atan2(dx, -dz)) % 360
+end
+
+-- Signed shortest turn from `heading` to `bearing`, in (-180, 180].
+function SpatialMath.relative(bearing: number, heading: number): number
+	local d = (bearing - heading) % 360
+	return if d > 180 then d - 360 else d
+end
+
+return SpatialMath
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="63">
             <Properties>
               <string name="Name">VoxelMesher</string>
               <string name="Source"><![CDATA[--!strict
@@ -5085,7 +5757,7 @@ return VoxelMesher
         </Item>
       </Item>
     </Item>
-    <Item class="ModuleScript" referent="59">
+    <Item class="ModuleScript" referent="64">
       <Properties>
         <string name="Name">StanzaData</string>
         <string name="Source"><![CDATA[--!strict
@@ -5127,23 +5799,522 @@ return StanzaData
       </Properties>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="60">
+  <Item class="ServerScriptService" referent="65">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="61">
+    <Item class="Folder" referent="66">
       <Properties>
         <string name="Name">Ozymandian</string>
       </Properties>
-      <Item class="Folder" referent="62">
+      <Item class="Folder" referent="67">
         <Properties>
           <string name="Name">Server</string>
         </Properties>
-        <Item class="Folder" referent="63">
+        <Item class="Folder" referent="68">
+          <Properties>
+            <string name="Name">AI</string>
+          </Properties>
+          <Item class="ModuleScript" referent="69">
+            <Properties>
+              <string name="Name">FieldBossBase</string>
+              <string name="Source"><![CDATA[--!strict
+-- A roaming field boss: an EnemyBase with its own rig and brain. No fog gate. It walks a spline
+-- around its territory anchor, and if lured past the tether it retreats, untouchable, and heals.
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Debris = game:GetService("Debris")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Database = require(Shared.Data.FieldBossDatabase)
+local DuneMath = require(Shared.World.DuneMath)
+local SM = require(Shared.Combat.CharacterStateMachine)
+local Services = script.Parent.Parent.Services
+local EnemyBase = require(Services.EnemyBase)
+local CombatService = require(Services.CombatService)
+
+type Definition = Database.FieldBoss
+type Piece = { part: BasePart, offset: CFrame, wave: number, orbit: number }
+type Pending = { attack: Database.Attack, resolveAt: number, point: Vector3, forward: Vector3, markers: { Instance } }
+
+type Brain = {
+	def: Definition,
+	pieces: { Piece },
+	state: "Patrol" | "Engage" | "Retreat",
+	progress: number, -- position along the patrol spline, in segments
+	poise: number,
+	staggeredUntil: number,
+	nextAttack: number,
+	attackIndex: number,
+	pending: Pending?,
+	last: number,
+}
+
+export type FieldBossEnemy = EnemyBase.Enemy
+
+local FieldBossBase = setmetatable({}, { __index = EnemyBase })
+
+local brains: { [EnemyBase.Enemy]: Brain } = {}
+local rigs: { [Model]: { Piece } } = {}
+
+local function rgb(c: { number }): Color3
+	return Color3.fromRGB(c[1], c[2], c[3])
+end
+
+---------------------------------------------------------------- rigs
+
+local function build(def: Definition, home: CFrame): Model
+	local model = Instance.new("Model")
+	model.Name = def.name
+	local pieces: { Piece } = {}
+	local body, glow = rgb(def.color), rgb(def.glow)
+
+	local function add(name: string, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material, wave: number?, orbit: number?): Part
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Anchored = true
+		part.CanCollide = false -- the rig moves by CFrame; solid parts would trap players inside it
+		part.Size = size
+		part.Color = color
+		part.Material = material
+		part.CFrame = home * offset
+		part.Parent = model
+		table.insert(pieces, { part = part, offset = offset, wave = wave or 0, orbit = orbit or 0 })
+		return part
+	end
+
+	local root = add("HumanoidRootPart", Vector3.new(4, 4, 4), CFrame.identity, body, Enum.Material.Slate)
+	root.Transparency = 1
+
+	local function eyes(y: number, z: number, spread: number)
+		for _, side in { -1, 1 } do
+			add("Eye", Vector3.new(0.8, 0.6, 0.4), CFrame.new(side * spread, y, z), glow, Enum.Material.Neon)
+		end
+	end
+
+	if def.silhouette == "Serpent" then
+		add("Head", Vector3.new(6, 5, 8), CFrame.new(0, 0.5, -3), body, Enum.Material.Sandstone)
+		add("Jaw", Vector3.new(4.5, 1.2, 6), CFrame.new(0, -2.4, -4.5) * CFrame.Angles(math.rad(12), 0, 0), body, Enum.Material.Sandstone)
+		eyes(1.8, -7.1, 1.8)
+		for _, side in { -1, 1 } do
+			add("Horn", Vector3.new(0.9, 0.9, 6), CFrame.new(side * 2.6, 3.4, -1) * CFrame.Angles(math.rad(22), side * 0.3, 0), glow, Enum.Material.Limestone)
+		end
+		for i = 1, 9 do
+			local s = 5.6 - i * 0.4
+			add("Coil" .. i, Vector3.new(s, s, 4.4), CFrame.new(0, -0.6, 1.5 + i * 3.6), body, Enum.Material.Sandstone, i)
+			add("Fin" .. i, Vector3.new(0.4, s * 0.6, 2), CFrame.new(0, s * 0.6, 1.5 + i * 3.6), glow, Enum.Material.Slate, i)
+		end
+	elseif def.silhouette == "Hound" then
+		add("Body", Vector3.new(6, 5, 11), CFrame.new(0, 1, 1), body, Enum.Material.Slate)
+		add("Chest", Vector3.new(7, 6, 5), CFrame.new(0, 1.4, -3), body, Enum.Material.Slate)
+		add("Head", Vector3.new(4, 4, 5), CFrame.new(0, 3.5, -7.5), body, Enum.Material.Slate)
+		add("Maw", Vector3.new(2.8, 1.2, 4), CFrame.new(0, 1.4, -8.8) * CFrame.Angles(math.rad(14), 0, 0), body, Enum.Material.Slate)
+		eyes(4.3, -10.1, 1.2)
+		for _, x in { -2.8, 2.8 } do
+			for _, z in { -3.5, 5 } do
+				add("Leg", Vector3.new(1.6, 6, 1.9), CFrame.new(x, -2, z), body, Enum.Material.Slate)
+			end
+		end
+		for i = 1, 6 do
+			add("Spine" .. i, Vector3.new(0.6, 2.2 - i * 0.2, 0.9), CFrame.new(0, 4.3, -5 + i * 1.9), glow, Enum.Material.Neon)
+		end
+		add("Tail", Vector3.new(1.2, 1.2, 7), CFrame.new(0, 2.5, 9.5) * CFrame.Angles(math.rad(-20), 0, 0), body, Enum.Material.Slate, 2)
+	elseif def.silhouette == "Colossus" then
+		for _, x in { -3.5, 3.5 } do
+			add("Leg", Vector3.new(4, 9, 4), CFrame.new(x, -4.5, 0), body, Enum.Material.Basalt)
+		end
+		add("Torso", Vector3.new(13, 11, 8), CFrame.new(0, 5, 0), body, Enum.Material.Basalt)
+		add("Core", Vector3.new(4.5, 4.5, 1), CFrame.new(0, 5, -4.1), glow, Enum.Material.Neon)
+		add("Head", Vector3.new(5, 4.5, 5), CFrame.new(0, 12.7, -1), body, Enum.Material.Basalt)
+		eyes(13.2, -3.6, 1.3)
+		for _, side in { -1, 1 } do
+			add("Shoulder", Vector3.new(6, 5, 7), CFrame.new(side * 8.5, 9.5, 0), body, Enum.Material.CrackedLava)
+			add("Arm", Vector3.new(3.6, 13, 3.6), CFrame.new(side * 9.5, 1, 0), body, Enum.Material.Basalt)
+			add("Fist", Vector3.new(5, 5, 5), CFrame.new(side * 9.5, -6, -0.5), glow, Enum.Material.CrackedLava)
+		end
+	elseif def.silhouette == "Orrery" then
+		local core = add("Core", Vector3.new(7, 7, 7), CFrame.identity, glow, Enum.Material.Neon)
+		core.Shape = Enum.PartType.Ball
+		core.Transparency = 0.15
+		for ring, radius in { 7, 10, 13 } do
+			for i = 1, 10 do
+				local angle = i / 10 * math.pi * 2
+				local tilt = CFrame.Angles(ring * 0.5, 0, ring * 0.35)
+				add("Ring" .. ring, Vector3.new(1.1, 1.1, radius * 0.5),
+					tilt * CFrame.Angles(0, angle, 0) * CFrame.new(radius, 0, 0), body, Enum.Material.Metal, 0, (4 - ring) * (if ring == 2 then -0.4 else 0.4))
+			end
+		end
+		add("Hand", Vector3.new(0.6, 0.6, 14), CFrame.new(0, 0, -7), body, Enum.Material.Metal)
+		-- the pendulum hangs within reach of a blade
+		add("Rod", Vector3.new(0.8, 5, 0.8), CFrame.new(0, -4.5, 0), body, Enum.Material.Metal, 1)
+		add("Bob", Vector3.new(4, 3, 4), CFrame.new(0, -7.2, 0), body, Enum.Material.Metal, 1)
+	else
+		add("Robe", Vector3.new(6, 14, 5), CFrame.new(0, -1, 0), body, Enum.Material.Fabric)
+		add("Mantle", Vector3.new(10, 2.5, 6), CFrame.new(0, 6.5, 0), glow, Enum.Material.Metal)
+		add("Mask", Vector3.new(3.4, 4.4, 3), CFrame.new(0, 10, -0.4), glow, Enum.Material.Metal)
+		eyes(10.5, -2, 0.8)
+		for i = -2, 2 do
+			add("Crown", Vector3.new(0.6, 4 - math.abs(i), 0.6), CFrame.new(i * 1.1, 14 - math.abs(i) * 0.5, 0), glow, Enum.Material.Neon)
+		end
+		add("Crook", Vector3.new(0.7, 18, 0.7), CFrame.new(-6, 1, -1), glow, Enum.Material.Metal)
+		add("Flail", Vector3.new(2.4, 2.4, 2.4), CFrame.new(6, -3, -1), body, Enum.Material.Metal, 2)
+		add("Eclipse", Vector3.new(0.5, 9, 9), CFrame.new(0, 11, 3) * CFrame.Angles(0, math.rad(90), 0), body, Enum.Material.Slate).Shape =
+			Enum.PartType.Cylinder
+	end
+
+	local humanoid = Instance.new("Humanoid")
+	humanoid.RequiresNeck = false
+	humanoid.BreakJointsOnDeath = false
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	humanoid.MaxHealth = def.health
+	humanoid.Health = def.health
+	humanoid.Parent = model
+
+	model.PrimaryPart = root
+	model:SetAttribute("OZ_FieldBoss", def.id)
+	model:SetAttribute("OZ_Engaged", false)
+	model:SetAttribute("OZ_Retreating", false)
+	CollectionService:AddTag(model, "OZ_FieldBoss")
+	rigs[model] = pieces
+	return model
+end
+
+---------------------------------------------------------------- movement
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+local function anchorOf(def: Definition): Vector3
+	return Vector3.new(def.anchor[1], 0, def.anchor[2])
+end
+
+-- Moves the whole rig so the root sits at (x, z) on the ground, facing `facing`.
+local function place(brain: Brain, root: BasePart, x: number, z: number, facing: Vector3, now: number)
+	local position = Vector3.new(x, DuneMath.height(x, z) + brain.def.hover, z)
+	local look = flat(facing)
+	local frame = if look.Magnitude > 0.01 then CFrame.lookAt(position, position + look) else CFrame.new(position)
+	for _, piece in brain.pieces do
+		local offset = piece.offset
+		if piece.orbit ~= 0 then
+			offset = CFrame.Angles(0, now * piece.orbit, 0) * offset
+		elseif piece.wave ~= 0 then
+			local phase = now * 2.4 - piece.wave * 0.7
+			offset = CFrame.new(math.sin(phase) * 1.4, math.cos(phase) * 0.5, 0) * offset
+		end
+		piece.part.CFrame = if piece.part == root then frame else frame * offset
+	end
+end
+
+local function moveToward(brain: Brain, root: BasePart, goal: Vector3, speed: number, dt: number, now: number)
+	local delta = flat(goal - root.Position)
+	local distance = delta.Magnitude
+	if distance < 0.5 then
+		place(brain, root, root.Position.X, root.Position.Z, root.CFrame.LookVector, now)
+		return
+	end
+	local step = math.min(distance, speed * dt)
+	local nextPosition = root.Position + delta.Unit * step
+	place(brain, root, nextPosition.X, nextPosition.Z, delta, now)
+end
+
+-- Catmull-Rom through the closed loop of patrol waypoints.
+local function splinePoint(def: Definition, progress: number): Vector3
+	local points = def.waypoints
+	local n = #points
+	local i = math.floor(progress) % n
+	local t = progress % 1
+	local function at(k: number): Vector3
+		local p = points[(k % n) + 1]
+		return Vector3.new(def.anchor[1] + p[1], 0, def.anchor[2] + p[2])
+	end
+	local p0, p1, p2, p3 = at(i - 1), at(i), at(i + 1), at(i + 2)
+	local t2, t3 = t * t, t * t * t
+	return (p1 * 2 + (p2 - p0) * t + (p0 * 2 - p1 * 5 + p2 * 4 - p3) * t2 + (p1 * 3 - p0 - p2 * 3 + p3) * t3) * 0.5
+end
+
+---------------------------------------------------------------- attacks
+
+local function clearPending(brain: Brain)
+	local pending = brain.pending
+	if pending then
+		for _, marker in pending.markers do
+			marker:Destroy()
+		end
+		brain.pending = nil
+	end
+end
+
+local function marker(size: Vector3, cframe: CFrame, color: Color3, lifetime: number): Part
+	local part = Instance.new("Part")
+	part.Name = "OzBossTelegraph"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.Material = Enum.Material.Neon
+	part.Color = color
+	part.Transparency = 0.65
+	part.Size = size
+	part.CFrame = cframe
+	part.Parent = workspace
+	Debris:AddItem(part, lifetime + 0.5)
+	return part
+end
+
+local function telegraph(brain: Brain, c: CombatService.Combatant, attack: Database.Attack, target: CombatService.Combatant, now: number)
+	local half = brain.def.health * 0.5
+	local windup = attack.windup * (if c.humanoid.Health < half then 0.8 else 1)
+	local origin = c.root.Position
+	local toTarget = flat(target.root.Position - origin)
+	local forward = if toTarget.Magnitude > 0.1 then toTarget.Unit else c.root.CFrame.LookVector
+	local point = if attack.shape == "Lunge" then target.root.Position else origin
+	local y = DuneMath.height(point.X, point.Z) + 0.4
+	local color = rgb(brain.def.glow)
+	local markers: { Instance } = {}
+	if attack.shape == "Sweep" then
+		local angle = attack.angle or 120
+		local base = Vector3.new(origin.X, y, origin.Z)
+		local strips = math.max(3, math.floor(angle / 15))
+		for i = 0, strips do
+			local yaw = math.rad(-angle / 2 + angle * i / strips)
+			local frame = CFrame.lookAt(base, base + forward) * CFrame.Angles(0, yaw, 0) * CFrame.new(0, 0, -attack.radius / 2)
+			table.insert(markers, marker(Vector3.new(1.4, 0.3, attack.radius), frame, color, windup))
+		end
+	else
+		local disc = marker(Vector3.new(0.3, attack.radius * 2, attack.radius * 2),
+			CFrame.new(point.X, y, point.Z) * CFrame.Angles(0, 0, math.rad(90)), color, windup)
+		disc.Shape = Enum.PartType.Cylinder
+		table.insert(markers, disc)
+	end
+	brain.pending = { attack = attack, resolveAt = now + windup, point = point, forward = forward, markers = markers }
+	CombatService.emit("Telegraph", origin + Vector3.new(0, 6, 0), c.model, c.model, windup)
+end
+
+local function resolve(brain: Brain, c: CombatService.Combatant, pending: Pending, now: number)
+	local attack = pending.attack
+	if attack.shape == "Lunge" then
+		place(brain, c.root, pending.point.X, pending.point.Z, pending.forward, now)
+	end
+	local centre = if attack.shape == "Lunge" then pending.point else c.root.Position
+	local cosine = math.cos(math.rad((attack.angle or 360) / 2))
+	for _, other in CombatService.targetsFor(c) do
+		local delta = flat(other.root.Position - centre)
+		local inside = delta.Magnitude <= attack.radius
+		if inside and attack.shape == "Sweep" and delta.Magnitude > 3 then
+			inside = delta.Unit:Dot(pending.forward) >= cosine
+		end
+		if inside and math.abs(other.root.Position.Y - DuneMath.height(centre.X, centre.Z)) <= 14 then
+			CombatService.dealDamage(c, other, {
+				damage = attack.damage, poise = attack.poise, guard = 45,
+				unblockable = attack.shape == "Slam", unparryable = true,
+			}, true)
+		end
+	end
+	CombatService.emit("Swing", centre, c.model, c.model, nil, true)
+end
+
+---------------------------------------------------------------- brain
+
+local function retreat(enemy: EnemyBase.Enemy, brain: Brain, model: Model)
+	brain.state = "Retreat"
+	enemy.target = nil
+	clearPending(brain)
+	model:SetAttribute("OZ_Engaged", false)
+	model:SetAttribute("OZ_Retreating", true)
+end
+
+local function restore(brain: Brain, c: CombatService.Combatant)
+	brain.state = "Patrol"
+	brain.poise = brain.def.poise
+	brain.staggeredUntil = 0
+	c.humanoid.Health = c.humanoid.MaxHealth
+	table.clear(c.contributors)
+	c.model:SetAttribute("OZ_Engaged", false)
+	c.model:SetAttribute("OZ_Retreating", false)
+end
+
+local function acquire(enemy: EnemyBase.Enemy, brain: Brain, c: CombatService.Combatant): CombatService.Combatant?
+	local foes = CombatService.targetsFor(c)
+	local anchor = anchorOf(brain.def)
+	local current = enemy.target
+	if current and table.find(foes, current) and flat(current.root.Position - c.root.Position).Magnitude <= brain.def.aggro * 2 then
+		return current
+	end
+	local best: CombatService.Combatant? = nil
+	local bestDistance = brain.def.aggro
+	for _, other in foes do
+		local d = flat(other.root.Position - c.root.Position).Magnitude
+		if d < bestDistance and flat(other.root.Position - anchor).Magnitude <= Database.Tether then
+			best, bestDistance = other, d
+		end
+	end
+	return best
+end
+
+local function think(enemy: EnemyBase.Enemy, now: number)
+	local brain, c = brains[enemy], enemy.combatant
+	if not brain or not c then
+		return
+	end
+	local def = brain.def
+	local dt = math.clamp(now - brain.last, 0, 0.3)
+	brain.last = now
+	local anchor = anchorOf(def)
+
+	if brain.state ~= "Retreat" and flat(c.root.Position - anchor).Magnitude > Database.Tether then
+		retreat(enemy, brain, c.model)
+	end
+	if brain.state == "Retreat" then
+		enemy.target = nil
+		moveToward(brain, c.root, anchor, def.speed * 2.5, dt, now)
+		if flat(c.root.Position - anchor).Magnitude < 4 then
+			restore(brain, c)
+		end
+		return
+	end
+	if now < brain.staggeredUntil then
+		return
+	end
+	local pending = brain.pending
+	if pending then
+		if now >= pending.resolveAt then
+			clearPending(brain)
+			resolve(brain, c, pending, now)
+		end
+		return
+	end
+
+	local target = acquire(enemy, brain, c)
+	enemy.target = target
+	if not target then
+		if brain.state == "Engage" then
+			-- everyone fled or fell: go home and recover
+			retreat(enemy, brain, c.model)
+			return
+		end
+		-- advance along the spline no faster than the boss can walk
+		local goal = splinePoint(def, brain.progress)
+		if flat(goal - c.root.Position).Magnitude < 6 then
+			brain.progress += 0.08
+		end
+		moveToward(brain, c.root, goal, def.speed * 0.5, dt, now)
+		return
+	end
+
+	if brain.state ~= "Engage" then
+		brain.state = "Engage"
+		brain.nextAttack = now + 1.5
+		c.model:SetAttribute("OZ_Engaged", true)
+	end
+	local delta = flat(target.root.Position - c.root.Position)
+	local distance = delta.Magnitude
+	local attack = def.attacks[brain.attackIndex]
+	local reach = if attack.shape == "Lunge" then attack.radius * 3 else attack.radius * 0.75
+	if now >= brain.nextAttack and distance <= reach then
+		telegraph(brain, c, attack, target, now)
+		brain.nextAttack = now + attack.windup + 1.6
+		brain.attackIndex = brain.attackIndex % #def.attacks + 1
+	elseif distance > 9 then
+		moveToward(brain, c.root, target.root.Position, def.speed, dt, now)
+	else
+		place(brain, c.root, c.root.Position.X, c.root.Position.Z, delta, now)
+	end
+end
+
+local function onSpawn(def: Definition, enemy: EnemyBase.Enemy, c: CombatService.Combatant)
+	local previous = brains[enemy]
+	if previous then
+		clearPending(previous)
+	end
+	local brain: Brain = {
+		def = def, pieces = rigs[c.model], state = "Patrol", progress = 0, poise = def.poise, staggeredUntil = 0,
+		nextAttack = 0, attackIndex = 1, pending = nil, last = os.clock(),
+	}
+	rigs[c.model] = nil
+	brains[enemy] = brain
+
+	c.receive = function(attacker: CombatService.Combatant, hit: SM.HitInfo, heavy: boolean, where: Vector3)
+		if brain.state == "Retreat" then
+			CombatService.emit("Evade", where, attacker.model, c.model)
+			return
+		end
+		c.humanoid:TakeDamage(hit.damage)
+		brain.poise -= hit.poise
+		CombatService.emit("Hit", where, attacker.model, c.model, hit.damage, heavy)
+		if c.humanoid.Health <= 0 then
+			clearPending(brain)
+			c.model:SetAttribute("OZ_Engaged", false)
+			return
+		end
+		if brain.poise <= 0 then
+			brain.poise = def.poise
+			brain.staggeredUntil = os.clock() + 3
+			clearPending(brain)
+			CombatService.emit("Stagger", where + Vector3.new(0, 2, 0), attacker.model, c.model)
+		end
+		if attacker.player and not enemy.target then
+			enemy.target = attacker
+		end
+	end
+end
+
+function FieldBossBase.new(def: Definition): FieldBossEnemy
+	local x, z = def.anchor[1], def.anchor[2]
+	return EnemyBase.new({
+		name = def.name,
+		position = Vector3.new(x, 0, z),
+		color = rgb(def.color),
+		mobile = false,
+		aggressive = true,
+		autoRespawn = false,
+		persistentDeath = true,
+		reward = def.reward,
+		damage = def.attacks[1].damage,
+		poise = def.poise,
+		builder = function(_spec, home)
+			return build(def, home)
+		end,
+		controller = think,
+		onSpawn = function(enemy, c)
+			onSpawn(def, enemy, c)
+		end,
+		-- Nobody left to watch: snap home and heal rather than freeze half way.
+		onSuspend = function(enemy)
+			local brain, c = brains[enemy], enemy.combatant
+			if brain and c then
+				clearPending(brain)
+				restore(brain, c)
+				place(brain, c.root, x, z, c.root.CFrame.LookVector, os.clock())
+			end
+		end,
+	}, DuneMath.height(x, z) + def.hover - 3)
+end
+
+function FieldBossBase.stateOf(enemy: EnemyBase.Enemy): string?
+	local brain = brains[enemy]
+	return if brain then brain.state else nil
+end
+
+function FieldBossBase.discard(enemy: EnemyBase.Enemy)
+	local brain = brains[enemy]
+	if brain then
+		clearPending(brain)
+		brains[enemy] = nil
+	end
+	EnemyBase.remove(enemy)
+end
+
+return FieldBossBase
+]]></string>
+            </Properties>
+          </Item>
+        </Item>
+        <Item class="Folder" referent="70">
           <Properties>
             <string name="Name">Data</string>
           </Properties>
-          <Item class="ModuleScript" referent="64">
+          <Item class="ModuleScript" referent="71">
             <Properties>
               <string name="Name">ProfileSchema</string>
               <string name="Source"><![CDATA[--!strict
@@ -5532,7 +6703,7 @@ return ProfileSchema
             </Properties>
           </Item>
         </Item>
-        <Item class="Script" referent="65">
+        <Item class="Script" referent="72">
           <Properties>
             <string name="Name">Main</string>
             <token name="RunContext">0</token>
@@ -5564,6 +6735,9 @@ local LoreService = require(Services.LoreService)
 local QuestService = require(Services.QuestService)
 local WardenService = require(Services.WardenService)
 local EndingService = require(Services.EndingService)
+local SpatialGridService = require(Services.OpenWorld.SpatialGridService)
+local BiomeService = require(Services.OpenWorld.BiomeService)
+local WeatherService = require(Services.OpenWorld.WeatherService)
 
 CombatService.Init() -- creates the remotes
 CharacterService.Init() -- disables automatic spawning before anyone can spawn
@@ -5589,6 +6763,9 @@ QuestService.Start() -- before CharacterService: both hear about kills, and rewa
 LoreService.Start()
 WardenService.Start()
 EndingService.Start()
+BiomeService.Start()
+WeatherService.Start()
+SpatialGridService.Start()
 CharacterService.Start()
 MultiplayerService.Start()
 DataService.Start()
@@ -5596,7 +6773,7 @@ DataService.Start()
 local started = {
 	CombatService, AntiExploitGuard, InteractionService, DiscoveryService, MonolithService, BossAIService,
 	EnemyService, WorldObjectService, InventoryService, LevelingService, DeathDropService, CharacterService,
-	MultiplayerService, QuestService, LoreService, WardenService, EndingService, DataService,
+	MultiplayerService, QuestService, LoreService, WardenService, EndingService, BiomeService, WeatherService, SpatialGridService, DataService,
 }
 
 local torn = false
@@ -5617,11 +6794,11 @@ script.Destroying:Connect(teardown)
 ]]></string>
           </Properties>
         </Item>
-        <Item class="Folder" referent="66">
+        <Item class="Folder" referent="73">
           <Properties>
             <string name="Name">Security</string>
           </Properties>
-          <Item class="ModuleScript" referent="67">
+          <Item class="ModuleScript" referent="74">
             <Properties>
               <string name="Name">AntiExploitGuard</string>
               <string name="Source"><![CDATA[--!strict
@@ -5870,11 +7047,11 @@ return Guard
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="68">
+        <Item class="Folder" referent="75">
           <Properties>
             <string name="Name">Services</string>
           </Properties>
-          <Item class="ModuleScript" referent="69">
+          <Item class="ModuleScript" referent="76">
             <Properties>
               <string name="Name">ArenaBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -5984,7 +7161,7 @@ return ArenaBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="70">
+          <Item class="ModuleScript" referent="77">
             <Properties>
               <string name="Name">BossAIService</string>
               <string name="Source"><![CDATA[--!strict
@@ -6489,6 +7666,9 @@ function spawnBoss()
 	local model, humanoid, root = BossRig.Build(Boss.Name, home, Boss.Health)
 	CollectionService:AddTag(model, "OZ_Boss")
 	model:SetAttribute("OZ_BossId", "colossus")
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = workspace
 	root:SetNetworkOwner(nil)
 
@@ -6570,7 +7750,7 @@ return BossAIService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="71">
+          <Item class="ModuleScript" referent="78">
             <Properties>
               <string name="Name">BossRig</string>
               <string name="Source"><![CDATA[--!strict
@@ -6702,7 +7882,7 @@ return BossRig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="72">
+          <Item class="ModuleScript" referent="79">
             <Properties>
               <string name="Name">CharacterService</string>
               <string name="Source"><![CDATA[--!strict
@@ -7039,7 +8219,7 @@ return CharacterService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="73">
+          <Item class="ModuleScript" referent="80">
             <Properties>
               <string name="Name">CollisionService</string>
               <string name="Source"><![CDATA[--!strict
@@ -7090,7 +8270,7 @@ return CollisionService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="74">
+          <Item class="ModuleScript" referent="81">
             <Properties>
               <string name="Name">CombatService</string>
               <string name="Source"><![CDATA[--!strict
@@ -7199,6 +8379,21 @@ function CombatService.giveMachine(c: Combatant, tier: Types.EquipLoadTier?, max
 	end
 	c.machine = machine
 	publish(c, machine, "Idle")
+end
+
+-- Hibernation: forget a combatant without discarding its state.
+function CombatService.suspend(c: Combatant)
+	combatants[c.model] = nil
+end
+
+function CombatService.resume(c: Combatant)
+	combatants[c.model] = c
+end
+
+-- Regional hazards (Eclipse Surge, Dust of Ages) empower every enemy that strikes a player.
+local threatScale: ((attacker: Combatant, victim: Combatant) -> number)? = nil
+function CombatService.setThreatScale(scale: ((attacker: Combatant, victim: Combatant) -> number)?)
+	threatScale = scale
 end
 
 function CombatService.unregister(model: Model)
@@ -7321,6 +8516,13 @@ function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: S
 	elseif victim.player and not attacker.player then
 		local scale = StoryConfig.cycleMultiplier(cycleOf(victim.player))
 		if scale > 1 then
+			hit = table.clone(hit)
+			hit.damage *= scale
+		end
+	end
+	if threatScale and victim.player and not attacker.player then
+		local scale = threatScale(attacker, victim)
+		if scale ~= 1 then
 			hit = table.clone(hit)
 			hit.damage *= scale
 		end
@@ -7530,13 +8732,14 @@ function CombatService.Destroy()
 	table.clear(byPlayer)
 	table.clear(defeatedListeners)
 	table.clear(damagedListeners)
+	threatScale = nil
 end
 
 return CombatService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="75">
+          <Item class="ModuleScript" referent="82">
             <Properties>
               <string name="Name">DataService</string>
               <string name="Source"><![CDATA[--!strict
@@ -7726,7 +8929,7 @@ return DataService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="76">
+          <Item class="ModuleScript" referent="83">
             <Properties>
               <string name="Name">DeathDropService</string>
               <string name="Source"><![CDATA[--!strict
@@ -7873,7 +9076,7 @@ return DeathDropService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="77">
+          <Item class="ModuleScript" referent="84">
             <Properties>
               <string name="Name">DiscoveryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -7962,7 +9165,7 @@ return DiscoveryService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="78">
+          <Item class="ModuleScript" referent="85">
             <Properties>
               <string name="Name">DummyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -8061,7 +9264,7 @@ return DummyService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="79">
+          <Item class="ModuleScript" referent="86">
             <Properties>
               <string name="Name">EndingService</string>
               <string name="Source"><![CDATA[--!strict
@@ -8349,7 +9552,7 @@ return EndingService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="80">
+          <Item class="ModuleScript" referent="87">
             <Properties>
               <string name="Name">EnemyBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -8363,6 +9566,7 @@ local WeaponBuilder = require(Shared.Assets.WeaponBuilder)
 local Janitor = require(Shared.Util.Janitor)
 local CombatService = require(script.Parent.CombatService)
 local CollisionService = require(script.Parent.CollisionService)
+local SpatialMath = require(Shared.World.SpatialMath)
 
 export type Spec = {
 	name: string,
@@ -8374,6 +9578,14 @@ export type Spec = {
 	reward: number,
 	damage: number,
 	poise: number,
+	maxHealth: number?,
+	patrol: number?, -- ambient wander radius around home
+	persistentDeath: boolean?, -- a monolith rest does not bring it back once slain
+	-- Overrides used by subclasses (see Server/AI/FieldBossBase).
+	builder: ((spec: Spec, home: CFrame) -> Model)?,
+	controller: ((enemy: Enemy, now: number) -> ())?,
+	onSpawn: ((enemy: Enemy, combatant: CombatService.Combatant) -> ())?,
+	onSuspend: ((enemy: Enemy) -> ())?,
 }
 
 export type Enemy = {
@@ -8386,12 +9598,19 @@ export type Enemy = {
 	strikeAt: number?,
 	strikeSeq: number,
 	janitor: Janitor.Janitor,
+	tier: SpatialMath.Tier,
+	nextThink: number,
+	nextWander: number,
+	slain: boolean,
+	homeParent: Instance?,
 }
 
 local AGGRO = 34
 local LEASH = 70
 local ATTACK_EVERY = 2.2
 local WINDUP = 0.7
+local ACTIVE_STEP = 1 / 30
+local AMBIENT_STEP = 0.25
 
 local enemies: { Enemy } = {}
 
@@ -8414,15 +9633,50 @@ local function build(spec: Spec, home: CFrame): Model
 		humanoid.RigType = Enum.HumanoidRigType.R15
 		humanoid.HipHeight = 2
 		humanoid.WalkSpeed = 10
-		humanoid.MaxHealth = 120
-		humanoid.Health = 120
+		humanoid.MaxHealth = spec.maxHealth or 120
+		humanoid.Health = spec.maxHealth or 120
 	end
 	return model
 end
 
+-- Hibernation: the model leaves the world (no physics, no replication) and combat forgets it.
+local function suspend(enemy: Enemy)
+	local model, c = enemy.model, enemy.combatant
+	if not model or not c or not model.Parent or c.humanoid.Health <= 0 then
+		return
+	end
+	enemy.target, enemy.strikeAt = nil, nil
+	local onSuspend = enemy.spec.onSuspend
+	if onSuspend then
+		onSuspend(enemy)
+	end
+	enemy.homeParent = model.Parent
+	CombatService.suspend(c)
+	model.Parent = nil
+end
+
+local function resume(enemy: Enemy)
+	local model, c = enemy.model, enemy.combatant
+	if not model or not c or model.Parent then
+		return
+	end
+	model.Parent = enemy.homeParent or workspace
+	CombatService.resume(c)
+	if enemy.spec.mobile and model.PrimaryPart then
+		local root = model.PrimaryPart :: BasePart
+		pcall(function()
+			root:SetNetworkOwner(nil)
+		end)
+	end
+end
+
 local function spawnInto(enemy: Enemy)
 	local spec = enemy.spec
-	local model = build(spec, enemy.home)
+	local model = if spec.builder then spec.builder(spec, enemy.home) else build(spec, enemy.home)
+	-- All or nothing on clients, so a half-streamed rig is never animated or locked on to.
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	end)
 	model.Parent = workspace
 	local c = CombatService.register(model, nil)
 	if not c then
@@ -8445,7 +9699,11 @@ local function spawnInto(enemy: Enemy)
 			end)
 		end
 	end
+	if spec.onSpawn then
+		spec.onSpawn(enemy, c)
+	end
 	janitor:Add(c.humanoid.Died:Connect(function()
+		enemy.slain = true
 		CombatService.defeated(c, spec.reward)
 		enemy.target, enemy.strikeAt = nil, nil
 		janitor:Add(task.delay(3, function()
@@ -8459,9 +9717,11 @@ local function spawnInto(enemy: Enemy)
 	end))
 end
 
-function EnemyBase.new(spec: Spec): Enemy
+function EnemyBase.new(spec: Spec, groundY: number?): Enemy
 	local enemy: Enemy = {
-		spec = spec, model = nil, combatant = nil, home = homeFor(spec), target = nil,
+		spec = spec, model = nil, combatant = nil,
+		home = if groundY then CFrame.new(spec.position.X, groundY + 3, spec.position.Z) else homeFor(spec), target = nil,
+		tier = "Active", nextThink = 0, nextWander = 0, slain = false, homeParent = nil,
 		nextAttack = 0, strikeAt = nil, strikeSeq = 0, janitor = Janitor.new(),
 	}
 	table.insert(enemies, enemy)
@@ -8473,12 +9733,18 @@ end
 function EnemyBase.reset(enemy: Enemy)
 	enemy.janitor:Cleanup()
 	enemy.model, enemy.combatant = nil, nil
+	enemy.slain = false
 	spawnInto(enemy)
+	if enemy.tier == "Dormant" then
+		suspend(enemy)
+	end
 end
 
 function EnemyBase.resetAll()
 	for _, enemy in enemies do
-		EnemyBase.reset(enemy)
+		if not (enemy.spec.persistentDeath and enemy.slain) then
+			EnemyBase.reset(enemy)
+		end
 	end
 end
 
@@ -8554,6 +9820,11 @@ local function update(enemy: Enemy, now: number)
 	if not m then
 		return
 	end
+	local controller = enemy.spec.controller
+	if controller then
+		controller(enemy, now)
+		return
+	end
 	local strikeAt = enemy.strikeAt
 	if strikeAt then
 		if now >= strikeAt then
@@ -8576,7 +9847,14 @@ local function update(enemy: Enemy, now: number)
 	local target = acquire(enemy, c)
 	enemy.target = target
 	if not target then
-		if mobile and homeward.Magnitude > 4 then
+		local patrol = enemy.spec.patrol
+		if mobile and patrol then
+			if now >= enemy.nextWander then
+				enemy.nextWander = now + 4 + math.random() * 4
+				local angle = math.random() * math.pi * 2
+				c.humanoid:MoveTo(enemy.home.Position + Vector3.new(math.cos(angle) * patrol, 0, math.sin(angle) * patrol))
+			end
+		elseif mobile and homeward.Magnitude > 4 then
 			c.humanoid:MoveTo(enemy.home.Position)
 		end
 		return
@@ -8600,10 +9878,32 @@ local function update(enemy: Enemy, now: number)
 	CombatService.emit("Telegraph", c.root.Position + Vector3.new(0, 3.5, 0), c.model, c.model, WINDUP)
 end
 
+-- Called by SpatialGridService. Dormant: paused and out of the world. Ambient: 4 Hz. Active: 30 Hz.
+function EnemyBase.setTier(enemy: Enemy, tier: SpatialMath.Tier)
+	local previous = enemy.tier
+	if previous == tier then
+		return
+	end
+	enemy.tier = tier
+	if tier == "Dormant" then
+		suspend(enemy)
+	else
+		if previous == "Dormant" then
+			resume(enemy)
+		end
+		enemy.nextThink = 0
+	end
+end
+
 function EnemyBase.step()
 	local now = os.clock()
 	for _, enemy in enemies do
-		update(enemy, now)
+		local tier = if enemy.target then "Active" else enemy.tier
+		if tier ~= "Dormant" and now >= enemy.nextThink then
+			-- a little slack, so a 60 Hz Heartbeat lands on every second frame rather than every third
+			enemy.nextThink = now + (if tier == "Active" then ACTIVE_STEP else AMBIENT_STEP) - 0.004
+			update(enemy, now)
+		end
 	end
 end
 
@@ -8618,7 +9918,7 @@ return EnemyBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="81">
+          <Item class="ModuleScript" referent="88">
             <Properties>
               <string name="Name">EnemyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -8669,7 +9969,7 @@ return EnemyService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="82">
+          <Item class="ModuleScript" referent="89">
             <Properties>
               <string name="Name">InteractionService</string>
               <string name="Source"><![CDATA[--!strict
@@ -8791,7 +10091,7 @@ return InteractionService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="83">
+          <Item class="ModuleScript" referent="90">
             <Properties>
               <string name="Name">InventoryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -9022,7 +10322,7 @@ return InventoryService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="84">
+          <Item class="ModuleScript" referent="91">
             <Properties>
               <string name="Name">LevelingService</string>
               <string name="Source"><![CDATA[--!strict
@@ -9068,7 +10368,7 @@ return LevelingService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="85">
+          <Item class="ModuleScript" referent="92">
             <Properties>
               <string name="Name">LoreService</string>
               <string name="Source"><![CDATA[--!strict
@@ -9137,6 +10437,9 @@ local function build(folder: Folder, inscription: Inscriptions.Inscription): Bas
 		glyphs(model, main.CFrame * CFrame.new(0, 0, 0.4), 2.3, 6)
 	end
 	model.PrimaryPart = main
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = folder
 	return main
 end
@@ -9184,7 +10487,7 @@ return LoreService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="86">
+          <Item class="ModuleScript" referent="93">
             <Properties>
               <string name="Name">MonolithService</string>
               <string name="Source"><![CDATA[--!strict
@@ -9304,6 +10607,37 @@ function MonolithService.travel(player: Player, monolithId: string): Types.Reque
 	return { ok = true }
 end
 
+-- Travel from the world map: no need to be resting, but never out of a fight or a joined world.
+-- Arrival runs the ordinary rest, so the world resets exactly as it would by hand.
+function MonolithService.mapTravel(player: Player, monolithId: string): Types.RequestResult
+	local c = CombatService.combatantOf(player)
+	local data = DataService.peek(player)
+	local monolith = Progression.monolith(monolithId)
+	if not c or not c.machine or not data or c.humanoid.Health <= 0 or monolith.id ~= monolithId
+		or not data.DiscoveredLocations[flag(monolithId)] then
+		return { ok = false, error = "Undiscovered" }
+	end
+	if c.session then
+		return { ok = false, error = "Joined" }
+	end
+	if os.clock() - c.machine.lastCombat < Config.CombatTimeout or player:GetAttribute("OZ_PassedFog") then
+		return { ok = false, error = "InCombat" }
+	end
+	MonolithService.leave(player)
+	pcall(function()
+		player:RequestStreamAroundAsync(Vector3.new(monolith.x, 4, monolith.z), 5)
+	end)
+	-- the request yields: make sure nothing changed in the meantime
+	if CombatService.combatantOf(player) ~= c or c.humanoid.Health <= 0 or os.clock() - c.machine.lastCombat < Config.CombatTimeout then
+		return { ok = false, error = "InCombat" }
+	end
+	Guard.allowTeleport(player)
+	c.model:PivotTo(CFrame.new(monolith.x, 4, monolith.z + 6))
+	table.clear(c.history)
+	MonolithService.rest(player, monolithId)
+	return { ok = true }
+end
+
 local function block(model: Model, name: string, size: Vector3, cframe: CFrame, material: Enum.Material, color: Color3): Part
 	local part = Instance.new("Part")
 	part.Name = name
@@ -9340,6 +10674,9 @@ local function build(folder: Folder, monolith: Progression.Monolith)
 	light.Parent = shaft
 
 	model.PrimaryPart = shaft
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = folder
 	janitor:Add(InteractionService.register(shaft, {
 		id = "Monolith:" .. monolith.id, kind = "Monolith", action = "Rest", title = monolith.title, range = 10, hold = 0.5,
@@ -9377,6 +10714,9 @@ function MonolithService.Start()
 	Bridge.handle("Travel", function(player: Player, payload: any)
 		return MonolithService.travel(player, payload.id)
 	end)
+	Bridge.handle("MapTravel", function(player: Player, payload: any)
+		return MonolithService.mapTravel(player, payload.id)
+	end)
 	Bridge.handle("LeaveRest", function(player: Player)
 		MonolithService.leave(player)
 		return { ok = true }
@@ -9392,7 +10732,7 @@ return MonolithService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="87">
+          <Item class="ModuleScript" referent="94">
             <Properties>
               <string name="Name">MonumentBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -9540,6 +10880,9 @@ function MonumentBuilder.Build(): Folder
 		prompt:SetAttribute("OzId", monument.id)
 		prompt.Parent = point
 
+		pcall(function()
+			(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+		end)
 		model.Parent = folder
 	end
 
@@ -9551,7 +10894,7 @@ return MonumentBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="88">
+          <Item class="ModuleScript" referent="95">
             <Properties>
               <string name="Name">MultiplayerService</string>
               <string name="Source"><![CDATA[--!strict
@@ -9953,7 +11296,829 @@ return MultiplayerService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="89">
+          <Item class="Folder" referent="96">
+            <Properties>
+              <string name="Name">OpenWorld</string>
+            </Properties>
+            <Item class="ModuleScript" referent="97">
+              <Properties>
+                <string name="Name">BiomeService</string>
+                <string name="Source"><![CDATA[--!strict
+-- Which region each player is in (published as the OZ_Region attribute), which regions they have
+-- discovered (saved in the profile), the boundary volume Parts and a few landmarks per region.
+-- The client only reads attributes, so nothing here depends on a Part having streamed in.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Regions = require(Shared.Data.RegionDatabase)
+local DuneMath = require(Shared.World.DuneMath)
+local SpatialMath = require(Shared.World.SpatialMath)
+local Janitor = require(Shared.Util.Janitor)
+local Services = script.Parent.Parent
+local CombatService = require(Services.CombatService)
+local DataService = require(Services.DataService)
+
+local BORDER = 10 -- studs inside a new region before it counts, so a border never flickers
+
+local janitor = Janitor.new()
+local volumes: { [string]: BasePart } = {}
+local elapsed = 0
+
+local BiomeService = {}
+
+local function persistent(model: Model)
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
+end
+
+local function part(parent: Instance, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = cframe
+	p.Color = color
+	p.Material = material
+	p.Parent = parent
+	return p
+end
+
+local function buildVolumes(folder: Folder)
+	for _, region in Regions.List do
+		local width, depth = region.maxX - region.minX, region.maxZ - region.minZ
+		local volume = part(folder, region.volumeName, Vector3.new(width, 400, depth),
+			CFrame.new(region.minX + width / 2, 100, region.minZ + depth / 2), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
+		volume.Transparency = 1
+		volume.CanCollide = false
+		volume.CanQuery = false
+		volume.CanTouch = false
+		volume:SetAttribute("OZ_RegionId", region.id)
+		volumes[region.id] = volume
+	end
+end
+
+-- The volume Parts are authoritative: move or resize one and the region follows.
+local function contains(regionId: string, x: number, z: number, margin: number): boolean
+	local volume = volumes[regionId]
+	if not volume then
+		return false
+	end
+	local p, s = volume.Position, volume.Size
+	return math.abs(x - p.X) <= s.X / 2 - margin and math.abs(z - p.Z) <= s.Z / 2 - margin
+end
+
+function BiomeService.regionAt(x: number, z: number, previous: string?): string
+	for _, region in Regions.List do
+		if region.id ~= previous and contains(region.id, x, z, if previous then BORDER else 0) then
+			return region.id
+		end
+	end
+	return previous or Regions.Default
+end
+
+-- A handful of silhouettes so each region reads from a distance.
+local function landmarks(folder: Folder)
+	for index, region in Regions.List do
+		if region.id == Regions.Default then
+			continue
+		end
+		local random = SpatialMath.random(index * 911)
+		local c = region.surfaceColor
+		local stone = Color3.fromRGB(c[1], c[2], c[3])
+		for i = 1, 14 do
+			local x = region.minX + 90 + random() * (region.maxX - region.minX - 180)
+			local z = region.minZ + 90 + random() * (region.maxZ - region.minZ - 180)
+			local sideRegion = region.maxX <= -512 or region.minX >= 512
+			if (sideRegion and math.abs(z) < 40) or (not sideRegion and math.abs(x) < 40) then
+				continue -- keep the road from spawn to each monolith open
+			end
+			local y = DuneMath.height(x, z)
+			local height = 18 + random() * 34
+			local model = Instance.new("Model")
+			model.Name = `Landmark_{region.id}_{i}`
+			local turn = CFrame.Angles(0, random() * math.pi, 0)
+			local base = CFrame.new(x, y, z) * turn
+			if region.id == "Region2_Gardens" then
+				part(model, "Column", Vector3.new(5, height, 5), base * CFrame.new(0, height / 2 - 4, 0) * CFrame.Angles(0, 0, random() * 0.2 - 0.1), stone, Enum.Material.Cobblestone)
+				local bloom = part(model, "Bloom", Vector3.new(11, 11, 11), base * CFrame.new(0, height - 2, 0), Color3.fromRGB(70, 230, 180), Enum.Material.Neon)
+				bloom.Shape = Enum.PartType.Ball
+				bloom.Transparency = 0.45
+				bloom.CanCollide = false
+			elseif region.id == "Region3_Forges" then
+				part(model, "Chimney", Vector3.new(11, height * 1.3, 11), base * CFrame.new(0, height * 0.65 - 4, 0), Color3.fromRGB(190, 182, 170), Enum.Material.Limestone)
+				part(model, "Mouth", Vector3.new(8, 1, 8), base * CFrame.new(0, height * 1.3 - 3.4, 0), Color3.fromRGB(255, 104, 24), Enum.Material.Neon)
+				part(model, "Furnace", Vector3.new(6, 5, 1), base * CFrame.new(0, 3, -5.6), Color3.fromRGB(255, 130, 30), Enum.Material.Neon)
+			elseif region.id == "Region4_Orrery" then
+				local brass = Color3.fromRGB(184, 146, 74)
+				part(model, "Pillar", Vector3.new(3, height, 3), base * CFrame.new(0, height / 2 - 3, 0), brass, Enum.Material.Metal)
+				local ring = part(model, "Ring", Vector3.new(1.2, 22, 22), base * CFrame.new(0, height + 6, 0) * CFrame.Angles(random(), 0, random()), brass, Enum.Material.Metal)
+				ring.Shape = Enum.PartType.Cylinder
+				ring.Transparency = 0.25
+				local globe = part(model, "Globe", Vector3.new(6, 6, 6), base * CFrame.new(0, height + 6, 0), Color3.fromRGB(130, 140, 255), Enum.Material.Neon)
+				globe.Shape = Enum.PartType.Ball
+			else
+				local black = Color3.fromRGB(22, 20, 18)
+				part(model, "Obelisk", Vector3.new(7, height * 1.5, 7), base * CFrame.new(0, height * 0.75 - 4, 0), black, Enum.Material.Basalt)
+				part(model, "Capstone", Vector3.new(5, 6, 5), base * CFrame.new(0, height * 1.5 - 1, 0) * CFrame.Angles(0, math.pi / 4, 0), Color3.fromRGB(232, 184, 60), Enum.Material.Metal)
+			end
+			model.Parent = folder
+		end
+	end
+end
+
+local function discover(player: Player, regionId: string)
+	local data = DataService.peek(player)
+	local key = "Region:" .. regionId
+	if data and not data.DiscoveredLocations[key] then
+		DataService.update(player, function(draft)
+			draft.DiscoveredLocations[key] = true
+			return true
+		end)
+	end
+end
+
+local function track()
+	for _, c in CombatService.alivePlayers() do
+		local player = c.player
+		if not player then
+			continue
+		end
+		local previous = player:GetAttribute("OZ_Region")
+		local position = c.root.Position
+		local current = BiomeService.regionAt(position.X, position.Z, if type(previous) == "string" then previous else nil)
+		if current ~= previous then
+			player:SetAttribute("OZ_Region", current)
+		end
+		discover(player, current)
+	end
+end
+
+function BiomeService.Start()
+	local boundary = janitor:Add(Instance.new("Model"))
+	boundary.Name = "OzRegionVolumes"
+	persistent(boundary)
+	local folder = Instance.new("Folder")
+	folder.Name = "Volumes"
+	folder.Parent = boundary
+	buildVolumes(folder)
+	boundary.Parent = workspace
+
+	local scenery = janitor:Add(Instance.new("Folder"))
+	scenery.Name = "OzLandmarks"
+	scenery.Parent = workspace
+	landmarks(scenery)
+
+	janitor:Add(RunService.Heartbeat:Connect(function(dt: number)
+		elapsed += dt
+		if elapsed >= 0.2 then
+			elapsed = 0
+			track()
+		end
+	end))
+	janitor:Add(Players.PlayerRemoving:Connect(function(player)
+		player:SetAttribute("OZ_Region", nil)
+	end))
+end
+
+function BiomeService.Destroy()
+	janitor:Cleanup()
+	table.clear(volumes)
+end
+
+return BiomeService
+]]></string>
+              </Properties>
+            </Item>
+            <Item class="ModuleScript" referent="98">
+              <Properties>
+                <string name="Name">SpatialGridService</string>
+                <string name="Source"><![CDATA[--!strict
+-- The overworld as a grid of 256-stud chunks. Players are tracked on Heartbeat; each chunk is
+-- Dormant (> 300 studs), Ambient (100-300) or Active (< 100 or engaged). Chunks of unlocked
+-- regions are populated the first time they wake; locked regions spawn nothing.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Regions = require(Shared.Data.RegionDatabase)
+local Bosses = require(Shared.Data.FieldBossDatabase)
+local SpatialMath = require(Shared.World.SpatialMath)
+local DuneMath = require(Shared.World.DuneMath)
+local Progression = require(Shared.Config.ProgressionConfig)
+local Janitor = require(Shared.Util.Janitor)
+local Bridge = require(Shared.Network.NetworkBridge)
+local Services = script.Parent.Parent
+local CombatService = require(Services.CombatService)
+local EnemyBase = require(Services.EnemyBase)
+local DataService = require(Services.DataService)
+local InteractionService = require(Services.InteractionService)
+local ProfileSchema = require(Services.Parent.Data.ProfileSchema)
+local FieldBossBase = require(Services.Parent.AI.FieldBossBase)
+
+type Node = {
+	id: string,
+	entry: Regions.HarvestEntry,
+	model: Model,
+	available: boolean,
+	respawnAt: number,
+	unregister: (() -> ())?,
+}
+
+type Chunk = {
+	cx: number,
+	cz: number,
+	regionId: string,
+	tier: SpatialMath.Tier,
+	spawned: boolean,
+	enemies: { EnemyBase.Enemy },
+	nodes: { Node },
+}
+
+local UPDATE_EVERY = 0.25
+local SPAWNS_PER_UPDATE = 2 -- chunks, so waking a region never hitches the server
+
+local janitor = Janitor.new()
+local chunks: { [string]: Chunk } = {}
+local unlocked: { [string]: boolean } = {}
+local bosses: { [string]: { enemy: EnemyBase.Enemy, slainAt: number? } } = {}
+local harvestFolder: Folder? = nil
+local elapsed = 0
+
+local SpatialGridService = {}
+
+local function register()
+	table.clear(chunks)
+	local size = SpatialMath.ChunkSize
+	for _, region in Regions.List do
+		for x = region.minX, region.maxX - size, size do
+			for z = region.minZ, region.maxZ - size, size do
+				local cx, cz = SpatialMath.chunkOf(x, z)
+				chunks[SpatialMath.key(cx, cz)] = {
+					cx = cx, cz = cz, regionId = region.id, tier = "Dormant", spawned = false, enemies = {}, nodes = {},
+				}
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------- spawn planning
+
+-- Open dune only: never on a court, a monolith, the spawn or a field boss's lair.
+local function clear(x: number, z: number): boolean
+	if x * x + z * z < 130 * 130 or DuneMath.mask(x, z) < 0.6 then
+		return false
+	end
+	for _, monolith in Progression.Monoliths do
+		if (x - monolith.x) ^ 2 + (z - monolith.z) ^ 2 < 75 * 75 then
+			return false
+		end
+	end
+	for _, boss in Bosses.List do
+		if (x - boss.anchor[1]) ^ 2 + (z - boss.anchor[2]) ^ 2 < 70 * 70 then
+			return false
+		end
+	end
+	return true
+end
+
+-- Deterministic for a given chunk; exposed for tests.
+function SpatialGridService.plan(cx: number, cz: number, count: number, salt: number): { Vector3 }
+	local random = SpatialMath.random(SpatialMath.chunkSeed(cx, cz) + salt)
+	local size, inset = SpatialMath.ChunkSize, 24
+	local points: { Vector3 } = {}
+	for _ = 1, count * 8 do
+		if #points >= count then
+			break
+		end
+		local x = cx * size + inset + random() * (size - inset * 2)
+		local z = cz * size + inset + random() * (size - inset * 2)
+		if clear(x, z) then
+			table.insert(points, Vector3.new(x, DuneMath.height(x, z), z))
+		end
+	end
+	return points
+end
+
+---------------------------------------------------------------- harvestables
+
+local function harvest(player: Player, node: Node)
+	if not node.available or not DataService.peek(player) then
+		return
+	end
+	local entry = node.entry
+	local counter = "Harvest_" .. entry.id
+	if not DataService.update(player, function(draft)
+		ProfileSchema.addEssence(draft, entry.essence)
+		draft.Quest.counters[counter] = (draft.Quest.counters[counter] or 0) + 1
+		return true
+	end) then
+		return
+	end
+	node.available = false
+	node.respawnAt = os.clock() + entry.respawn
+	node.model.Parent = nil
+	Bridge.notify(player, { kind = "Essence", message = `{entry.name} gathered  +{entry.essence} essence`, amount = entry.essence })
+end
+
+local function buildNode(id: string, entry: Regions.HarvestEntry, at: Vector3): Node
+	local model = Instance.new("Model")
+	model.Name = id
+	model:SetAttribute("OZ_Harvest", entry.id)
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	end)
+	local function part(name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.Size = size
+		p.CFrame = cframe
+		p.Color = color
+		p.Material = material
+		p.Parent = model
+		return p
+	end
+	local color = Color3.fromRGB(entry.color[1], entry.color[2], entry.color[3])
+	local base = part("Base", Vector3.new(3, 1, 3), CFrame.new(at + Vector3.new(0, 0.4, 0)), Color3.fromRGB(60, 52, 46), Enum.Material.Slate)
+	local gem = part("Gem", Vector3.new(0.9, 2.6, 0.9), CFrame.new(at + Vector3.new(0, 2, 0)) * CFrame.Angles(0.2, 0.7, 0.25), color, Enum.Material.Neon)
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Range = 12
+	light.Parent = gem
+	model.PrimaryPart = base
+	local node: Node = { id = id, entry = entry, model = model, available = true, respawnAt = 0, unregister = nil }
+	node.unregister = InteractionService.register(base, {
+		id = id, kind = "Harvest", action = "Gather", title = entry.name, range = 9, hold = 0.4,
+		handler = function(player)
+			harvest(player, node)
+		end,
+	})
+	return node
+end
+
+---------------------------------------------------------------- populate / despawn
+
+local function populate(chunk: Chunk)
+	local region = Regions.get(chunk.regionId)
+	if not region then
+		return
+	end
+	chunk.spawned = true
+	for index, entry in region.enemies do
+		-- regions with two kinds alternate them between neighbouring chunks
+		if #region.enemies > 1 and (chunk.cx + chunk.cz + index) % #region.enemies ~= 0 then
+			continue
+		end
+		for i, at in SpatialGridService.plan(chunk.cx, chunk.cz, entry.perChunk, index * 31) do
+			local enemy = EnemyBase.new({
+				name = entry.name, position = at, color = Color3.fromRGB(entry.color[1], entry.color[2], entry.color[3]),
+				mobile = true, aggressive = true, autoRespawn = false, reward = entry.reward, damage = entry.damage,
+				poise = entry.poise, maxHealth = entry.health, patrol = 14 + i,
+			}, at.Y)
+			table.insert(chunk.enemies, enemy)
+		end
+	end
+	for index, entry in region.harvestables do
+		for i, at in SpatialGridService.plan(chunk.cx, chunk.cz, entry.perChunk, 500 + index) do
+			local node = buildNode(`Harvest:{chunk.cx}:{chunk.cz}:{index}:{i}`, entry, at)
+			node.model.Parent = harvestFolder
+			table.insert(chunk.nodes, node)
+		end
+	end
+end
+
+local function despawn(chunk: Chunk)
+	for _, enemy in chunk.enemies do
+		EnemyBase.remove(enemy)
+	end
+	for _, node in chunk.nodes do
+		if node.unregister then
+			node.unregister()
+		end
+		node.model:Destroy()
+	end
+	table.clear(chunk.enemies)
+	table.clear(chunk.nodes)
+	chunk.spawned = false
+end
+
+local function despawnBoss(id: string)
+	local record = bosses[id]
+	if record then
+		bosses[id] = nil
+		FieldBossBase.discard(record.enemy)
+	end
+end
+
+---------------------------------------------------------------- public API
+
+function SpatialGridService:SetRegionUnlocked(regionId: string, value: boolean)
+	if not Regions.get(regionId) then
+		warn(`[SpatialGridService] unknown region "{regionId}"`)
+		return
+	end
+	if unlocked[regionId] == value then
+		return
+	end
+	unlocked[regionId] = value
+	if not value then
+		for _, chunk in chunks do
+			if chunk.regionId == regionId then
+				despawn(chunk)
+			end
+		end
+		for _, def in Bosses.List do
+			if def.regionId == regionId then
+				despawnBoss(def.id)
+			end
+		end
+	end
+end
+
+function SpatialGridService:IsRegionUnlocked(regionId: string): boolean
+	return unlocked[regionId] == true
+end
+
+function SpatialGridService.chunk(cx: number, cz: number): Chunk?
+	return chunks[SpatialMath.key(cx, cz)]
+end
+
+function SpatialGridService.fieldBoss(id: string): EnemyBase.Enemy?
+	local record = bosses[id]
+	return if record then record.enemy else nil
+end
+
+---------------------------------------------------------------- tick
+
+local function tierAt(position: Vector3): SpatialMath.Tier?
+	local chunk = chunks[SpatialMath.key(SpatialMath.chunkOf(position.X, position.Z))]
+	if not chunk then
+		return nil
+	end
+	return if unlocked[chunk.regionId] then chunk.tier else "Dormant"
+end
+
+function SpatialGridService.update()
+	local now = os.clock()
+	local players: { Vector3 } = {}
+	for _, c in CombatService.alivePlayers() do
+		table.insert(players, c.root.Position)
+	end
+
+	local budget = SPAWNS_PER_UPDATE
+	for _, chunk in chunks do
+		local distance = math.huge
+		for _, p in players do
+			distance = math.min(distance, SpatialMath.distanceToChunk(chunk.cx, chunk.cz, p.X, p.Z))
+		end
+		chunk.tier = SpatialMath.tierFor(distance, chunk.tier)
+		if chunk.tier ~= "Dormant" and unlocked[chunk.regionId] and not chunk.spawned and budget > 0 then
+			budget -= 1
+			populate(chunk)
+		end
+		for _, node in chunk.nodes do
+			if not node.available and now >= node.respawnAt then
+				node.available = true
+			end
+			local parent = if chunk.tier ~= "Dormant" and node.available then harvestFolder else nil
+			if node.model.Parent ~= parent then
+				node.model.Parent = parent
+			end
+		end
+	end
+
+	for _, def in Bosses.List do
+		local record = bosses[def.id]
+		if record then
+			if record.enemy.slain then
+				record.slainAt = record.slainAt or now
+				if now - (record.slainAt :: number) >= Bosses.RespawnSeconds then
+					despawnBoss(def.id)
+				end
+			end
+		elseif unlocked[def.regionId] then
+			local tier = tierAt(Vector3.new(def.anchor[1], 0, def.anchor[2]))
+			if tier and tier ~= "Dormant" then
+				bosses[def.id] = { enemy = FieldBossBase.new(def), slainAt = nil }
+			end
+		end
+	end
+
+	-- Every EnemyBase (hand-placed ones included) takes the tier of the chunk it stands in.
+	for _, enemy in EnemyBase.all() do
+		local combatant = enemy.combatant
+		local position = if combatant then combatant.root.Position else enemy.home.Position
+		local tier = tierAt(position)
+		if tier then
+			EnemyBase.setTier(enemy, if enemy.target and tier ~= "Dormant" then "Active" else tier)
+		end
+	end
+end
+
+function SpatialGridService.Start()
+	register()
+	local folder = janitor:Add(Instance.new("Folder"))
+	folder.Name = "OzHarvest"
+	folder.Parent = workspace
+	harvestFolder = folder
+	-- OZ_UnlockAllRegions is the playtest switch until ProgressionService (phase 11) drives unlocks.
+	local all = workspace:GetAttribute("OZ_UnlockAllRegions") == true
+	for _, region in Regions.List do
+		unlocked[region.id] = all or region.unlocked
+	end
+	janitor:Add(RunService.Heartbeat:Connect(function(dt: number)
+		elapsed += dt
+		if elapsed >= UPDATE_EVERY then
+			elapsed = 0
+			SpatialGridService.update()
+		end
+	end))
+	janitor:Add(function()
+		for _, chunk in chunks do
+			despawn(chunk)
+		end
+		for _, def in Bosses.List do
+			despawnBoss(def.id)
+		end
+		table.clear(chunks)
+		table.clear(unlocked)
+		harvestFolder = nil
+	end)
+end
+
+function SpatialGridService.Destroy()
+	janitor:Cleanup()
+end
+
+return SpatialGridService
+]]></string>
+              </Properties>
+            </Item>
+            <Item class="ModuleScript" referent="99">
+              <Properties>
+                <string name="Name">WeatherService</string>
+                <string name="Source"><![CDATA[--!strict
+-- One independent weather cycle per region. The current state and any roaming storm are published
+-- as attributes on ReplicatedStorage.Ozymandian.WorldState; hazards and gear are judged here.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Regions = require(Shared.Data.RegionDatabase)
+local Weather = require(Shared.Data.WeatherDatabase)
+local Progression = require(Shared.Config.ProgressionConfig)
+local Janitor = require(Shared.Util.Janitor)
+local Services = script.Parent.Parent
+local CombatService = require(Services.CombatService)
+local DataService = require(Services.DataService)
+local Guard = require(Services.Parent.Security.AntiExploitGuard)
+
+type Front = { index: number, endsAt: number, startedAt: number, volume: BasePart? }
+type Exposure = { rot: number, burn: number, burnClock: number, nextStutter: number }
+
+local TICK = 0.5
+local ROT_PER_SECOND = 7
+local SHELTER = 30 -- studs around a monolith where no hazard reaches
+
+local janitor = Janitor.new()
+local fronts: { [string]: Front } = {}
+local exposures: { [Player]: Exposure } = {}
+local state: Folder
+local stormFolder: Folder
+local elapsed = 0
+
+local WeatherService = {}
+
+function WeatherService.current(regionId: string): Weather.State
+	local front = fronts[regionId]
+	local cycle = Weather.cycle(regionId)
+	return cycle.states[if front then front.index else 1]
+end
+
+-- Where a storm has drifted to: a slow Lissajous wander inside its own region.
+function WeatherService.stormCentre(regionId: string, time: number): Vector3
+	local region = Regions.get(regionId) or Regions.List[1]
+	local cx, cz = (region.minX + region.maxX) / 2, (region.minZ + region.maxZ) / 2
+	local rx, rz = (region.maxX - region.minX) * 0.3, (region.maxZ - region.minZ) * 0.3
+	return Vector3.new(cx + math.sin(time / 37) * rx, 20, cz + math.sin(time / 53 + 1.3) * rz)
+end
+
+local function apply(regionId: string, index: number, now: number)
+	local cycle = Weather.cycle(regionId)
+	local front = fronts[regionId]
+	if front and front.volume then
+		front.volume:Destroy()
+	end
+	local weather = cycle.states[index]
+	local fresh: Front = { index = index, startedAt = now, endsAt = now + weather.duration, volume = nil }
+	local radius = weather.stormRadius
+	if radius then
+		local volume = Instance.new("Part")
+		volume.Name = "Storm_" .. regionId
+		volume.Shape = Enum.PartType.Ball
+		volume.Anchored = true
+		volume.CanCollide = false
+		volume.CanQuery = false
+		volume.CanTouch = false
+		volume.Transparency = 1
+		volume.Size = Vector3.one * radius * 2
+		volume.Position = WeatherService.stormCentre(regionId, now)
+		volume.Parent = stormFolder
+		fresh.volume = volume
+		state:SetAttribute("Storm_" .. regionId, volume.Position)
+	else
+		state:SetAttribute("Storm_" .. regionId, nil)
+	end
+	state:SetAttribute("StormRadius_" .. regionId, radius or 0)
+	state:SetAttribute("Weather_" .. regionId, weather.id)
+	fronts[regionId] = fresh
+end
+
+-- For tests, events and debugging.
+function WeatherService.force(regionId: string, stateId: string): boolean
+	for index, candidate in Weather.cycle(regionId).states do
+		if candidate.id == stateId then
+			apply(regionId, index, os.clock())
+			return true
+		end
+	end
+	return false
+end
+
+-- True when the region's weather reaches this point (storm-class weather only inside its volume).
+function WeatherService.exposed(regionId: string, position: Vector3): boolean
+	local weather = WeatherService.current(regionId)
+	local front = fronts[regionId]
+	local radius = weather.stormRadius
+	if radius then
+		local volume = front and front.volume
+		if not volume then
+			return false
+		end
+		local dx, dz = position.X - volume.Position.X, position.Z - volume.Position.Z
+		return dx * dx + dz * dz <= radius * radius
+	end
+	return true
+end
+
+local function sheltered(player: Player, position: Vector3): boolean
+	if player:GetAttribute("OZ_Resting") then
+		return true
+	end
+	for _, monolith in Progression.Monoliths do
+		if (position.X - monolith.x) ^ 2 + (position.Z - monolith.z) ^ 2 <= SHELTER * SHELTER then
+			return true
+		end
+	end
+	return false
+end
+
+local function wearing(player: Player, itemId: string): boolean
+	local data = DataService.peek(player)
+	if not data then
+		return false
+	end
+	for _, uid in data.Equipment :: any do
+		for _, slot in data.Inventory do
+			if slot.uid == uid and slot.itemId == itemId then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function afflict(c: CombatService.Combatant, dt: number, now: number)
+	local player = c.player
+	local machine = c.machine
+	if not player or not machine then
+		return
+	end
+	local exposure = exposures[player]
+	if not exposure then
+		exposure = { rot = 0, burn = 0, burnClock = 0, nextStutter = 0 }
+		exposures[player] = exposure
+	end
+	local regionId = player:GetAttribute("OZ_Region")
+	local id = if type(regionId) == "string" then regionId else Regions.Default
+	local weather = WeatherService.current(id)
+	local gear = Weather.cycle(id).gear
+	local inside = WeatherService.exposed(id, c.root.Position)
+	local hazard = weather.hazard
+	if hazard and (not inside or sheltered(player, c.root.Position) or (gear ~= nil and wearing(player, gear))) then
+		hazard = nil
+	end
+
+	machine.regenScale = if hazard == "StaminaDrain" then 0.35 else 1
+
+	exposure.rot = math.clamp(exposure.rot + (if hazard == "Rot" then ROT_PER_SECOND * weather.strength else -5) * dt, 0, 100)
+	if exposure.rot >= 100 then
+		c.humanoid:TakeDamage(c.humanoid.MaxHealth * 0.35)
+		exposure.rot = 40
+		c.dirty = true
+	end
+
+	exposure.burnClock += dt
+	local cadence = if hazard == "Burn" then 2 / weather.strength else 1
+	if exposure.burnClock >= cadence then
+		exposure.burnClock = 0
+		exposure.burn = math.clamp(exposure.burn + (if hazard == "Burn" then 1 else -1), 0, 8)
+	end
+	if exposure.burn > 0 then
+		c.humanoid:TakeDamage(exposure.burn * 0.9 * dt)
+		c.dirty = true
+	end
+
+	if hazard == "GravityStutter" then
+		if exposure.nextStutter == 0 then
+			exposure.nextStutter = now + 2
+		elseif now >= exposure.nextStutter then
+			exposure.nextStutter = now + 4 + math.random() * 4
+			Guard.burst(player, 1.5) -- the float that follows is ours, not a fly hack
+			local count = player:GetAttribute("OZ_Stutter")
+			player:SetAttribute("OZ_Stutter", (if type(count) == "number" then count else 0) + 1)
+		end
+	else
+		exposure.nextStutter = 0
+	end
+
+	player:SetAttribute("OZ_Rot", math.floor(exposure.rot))
+	player:SetAttribute("OZ_Burn", exposure.burn)
+	player:SetAttribute("OZ_Debuff", hazard)
+end
+
+local function step(dt: number)
+	local now = os.clock()
+	for _, region in Regions.List do
+		local front = fronts[region.id]
+		if now >= front.endsAt then
+			apply(region.id, front.index % #Weather.cycle(region.id).states + 1, now)
+		elseif front.volume then
+			front.volume.Position = WeatherService.stormCentre(region.id, now)
+			state:SetAttribute("Storm_" .. region.id, front.volume.Position)
+		end
+	end
+	for _, c in CombatService.alivePlayers() do
+		afflict(c, dt, now)
+	end
+	-- the dead shed their afflictions
+	for player in exposures do
+		local c = CombatService.combatantOf(player)
+		if not c or c.humanoid.Health <= 0 then
+			exposures[player] = nil
+		end
+	end
+end
+
+function WeatherService.Start()
+	local root = ReplicatedStorage:WaitForChild("Ozymandian")
+	state = janitor:Add(Instance.new("Folder"))
+	state.Name = "WorldState"
+	stormFolder = janitor:Add(Instance.new("Folder"))
+	stormFolder.Name = "OzStormVolumes"
+	stormFolder.Parent = workspace
+	local now = os.clock()
+	for _, region in Regions.List do
+		apply(region.id, 1, now)
+	end
+	state.Parent = root
+
+	-- Eclipse Surge and Dust of Ages empower every enemy that strikes someone inside the region.
+	CombatService.setThreatScale(function(_attacker, victim)
+		local player = victim.player
+		local regionId = player and player:GetAttribute("OZ_Region")
+		return if type(regionId) == "string" then WeatherService.current(regionId).enemyPower else 1
+	end)
+	janitor:Add(function()
+		CombatService.setThreatScale(nil)
+	end)
+
+	janitor:Add(RunService.Heartbeat:Connect(function(dt: number)
+		elapsed += dt
+		if elapsed >= TICK then
+			step(elapsed)
+			elapsed = 0
+		end
+	end))
+end
+
+function WeatherService.Destroy()
+	janitor:Cleanup()
+	table.clear(fronts)
+	table.clear(exposures)
+end
+
+return WeatherService
+]]></string>
+              </Properties>
+            </Item>
+          </Item>
+          <Item class="ModuleScript" referent="100">
             <Properties>
               <string name="Name">QuestService</string>
               <string name="Source"><![CDATA[--!strict
@@ -10463,6 +12628,9 @@ local function buildNpc(folder: Folder, profile: DialogueTypes.NPCProfile, index
 		halo.Transparency = 0.4
 	end
 	model.PrimaryPart = robe
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = folder
 	npcParts[profile.id] = npcParts[profile.id] or {}
 	npcParts[profile.id][index] = robe
@@ -10583,7 +12751,7 @@ return QuestService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="90">
+          <Item class="ModuleScript" referent="101">
             <Properties>
               <string name="Name">TerrainBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -10591,13 +12759,18 @@ return QuestService
 local Shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
 local Config = require(Shared.Config.WorldConfig)
 local DuneMath = require(Shared.World.DuneMath)
+local RegionDatabase = require(Shared.Data.RegionDatabase)
 
 local T = Config.Terrain
 local CHUNK = 256 -- studs
 
+type Pending = { x: number, z: number, region: RegionDatabase.Region }
+
 local TerrainBuilder = {}
 
-local function writeChunk(x0: number, z0: number)
+local function writeChunk(x0: number, z0: number, biome: RegionDatabase.Region)
+	local surface = (Enum.Material :: any)[biome.surface]
+	local bedrock = (Enum.Material :: any)[biome.bedrock]
 	local v = T.voxel
 	local n = CHUNK / v
 	local ny = (T.ceiling - T.floor) / v
@@ -10616,7 +12789,7 @@ local function writeChunk(x0: number, z0: number)
 			local mat: { Enum.Material }, occ: { number } = {}, {}
 			for k = 1, n do
 				local fill = DuneMath.occupancy(heights[i][k], bottom)
-				mat[k] = if fill <= 0 then Enum.Material.Air elseif bottom < -8 then Enum.Material.Sandstone else Enum.Material.Sand
+				mat[k] = if fill <= 0 then Enum.Material.Air elseif bottom < -8 then bedrock else surface
 				occ[k] = fill
 			end
 			materials[i][j], occupancy[i][j] = mat, occ
@@ -10626,39 +12799,54 @@ local function writeChunk(x0: number, z0: number)
 	workspace.Terrain:WriteVoxels(region, v, materials, occupancy)
 end
 
--- The four chunks around spawn are written before returning; the rest stream in afterwards.
+-- The four chunks around spawn are written before returning; the rest of the five regions follow.
 function TerrainBuilder.Build()
 	local terrain = workspace.Terrain
-	terrain:SetMaterialColor(Enum.Material.Sand, Color3.fromRGB(206, 170, 112))
 	terrain:SetMaterialColor(Enum.Material.Sandstone, Color3.fromRGB(168, 132, 88))
+	for _, region in RegionDatabase.List do
+		local c = region.surfaceColor
+		terrain:SetMaterialColor((Enum.Material :: any)[region.surface], Color3.fromRGB(c[1], c[2], c[3]))
+	end
 
-	local outer: { { number } } = {}
-	for x = -T.half, T.half - CHUNK, CHUNK do
-		for z = -T.half, T.half - CHUNK, CHUNK do
-			if x >= -CHUNK and x < CHUNK and z >= -CHUNK and z < CHUNK then
-				writeChunk(x, z)
-			else
-				table.insert(outer, { x, z })
+	local outer: { Pending } = {}
+	for _, region in RegionDatabase.List do
+		for x = region.minX, region.maxX - CHUNK, CHUNK do
+			for z = region.minZ, region.maxZ - CHUNK, CHUNK do
+				if x >= -CHUNK and x < CHUNK and z >= -CHUNK and z < CHUNK then
+					writeChunk(x, z, region)
+				else
+					table.insert(outer, { x = x, z = z, region = region })
+				end
 			end
 		end
 	end
+	-- nearest first, so the regions grow outward from the spawn
+	table.sort(outer, function(a: Pending, b: Pending)
+		return (a.x + CHUNK / 2) ^ 2 + (a.z + CHUNK / 2) ^ 2 < (b.x + CHUNK / 2) ^ 2 + (b.z + CHUNK / 2) ^ 2
+	end)
 	task.spawn(function()
 		for _, chunk in outer do
-			writeChunk(chunk[1], chunk[2])
+			writeChunk(chunk.x, chunk.z, chunk.region)
 			task.wait()
 		end
 	end)
 
-	-- Invisible walls at the edge of the world.
-	for _, side in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
-		local wall = Instance.new("Part")
-		wall.Name = "DesertEdge"
-		wall.Anchored = true
-		wall.Transparency = 1
-		wall.CanQuery = false
-		wall.Size = Vector3.new(if side[1] == 0 then T.half * 2 else 4, 200, if side[2] == 0 then T.half * 2 else 4)
-		wall.CFrame = CFrame.new(side[1] * T.half, 80, side[2] * T.half)
-		wall.Parent = workspace
+	-- Invisible walls wherever a region side has no neighbour.
+	for _, region in RegionDatabase.List do
+		local width, depth = region.maxX - region.minX, region.maxZ - region.minZ
+		local cx, cz = region.minX + width / 2, region.minZ + depth / 2
+		for _, side in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
+			if not RegionDatabase.at(cx + side[1] * width, cz + side[2] * depth) then
+				local wall = Instance.new("Part")
+				wall.Name = "DesertEdge"
+				wall.Anchored = true
+				wall.Transparency = 1
+				wall.CanQuery = false
+				wall.Size = Vector3.new(if side[1] == 0 then width else 4, 200, if side[2] == 0 then depth else 4)
+				wall.CFrame = CFrame.new(cx + side[1] * width / 2, 80, cz + side[2] * depth / 2)
+				wall.Parent = workspace
+			end
+		end
 	end
 end
 
@@ -10666,7 +12854,7 @@ return TerrainBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="91">
+          <Item class="ModuleScript" referent="102">
             <Properties>
               <string name="Name">ValidationService</string>
               <string name="Source"><![CDATA[--!strict
@@ -10744,7 +12932,7 @@ return ValidationService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="92">
+          <Item class="ModuleScript" referent="103">
             <Properties>
               <string name="Name">WardenService</string>
               <string name="Source"><![CDATA[--!strict
@@ -10996,6 +13184,9 @@ function spawn(boss: Boss)
 	local home = CFrame.new(boss.center + Vector3.new(0, 5, 0))
 	local model, humanoid, root = build(spec, home)
 	CollectionService:AddTag(model, "OZ_Boss")
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = workspace
 	root:SetNetworkOwner(nil)
 	local combatant = CombatService.register(model, nil)
@@ -11218,7 +13409,7 @@ return WardenService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="93">
+          <Item class="ModuleScript" referent="104">
             <Properties>
               <string name="Name">WorldObjectService</string>
               <string name="Source"><![CDATA[--!strict
@@ -11415,6 +13606,9 @@ local function buildLoot(folder: Folder, loot: Objects.Loot)
 	local y = groundY(loot.x, loot.z)
 	local model = Instance.new("Model")
 	model.Name = "Corpse_" .. loot.id
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model:SetAttribute("OZ_Loot", loot.id)
 	local cloth = Color3.fromRGB(92, 72, 54)
 	local torso = part(model, "Torso", Vector3.new(1.8, 0.8, 2.4), CFrame.new(loot.x, y + 0.4, loot.z) * CFrame.Angles(0, loot.x % 3, 0),
@@ -11427,6 +13621,9 @@ local function buildLoot(folder: Folder, loot: Objects.Loot)
 		p.CanCollide = false
 		p.CanQuery = false
 	end
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = folder
 	janitor:Add(InteractionService.register(torso, {
 		id = "Loot:" .. loot.id, kind = "Loot", action = "Take", title = "Remains", range = 8,
@@ -11452,6 +13649,9 @@ local function buildTraveller(folder: Folder)
 	local head = part(model, "Head", Vector3.new(1.2, 1.2, 1.2), CFrame.new(t.x, y + 4.2, t.z), Color3.fromRGB(190, 150, 120), Enum.Material.SmoothPlastic)
 	head.Shape = Enum.PartType.Ball
 	model.PrimaryPart = robe
+	pcall(function()
+		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	end)
 	model.Parent = folder
 	janitor:Add(InteractionService.register(robe, {
 		id = "Talk:Traveller", kind = "Dialogue", action = "Talk", title = "The Traveller", range = 9, handler = speak,
@@ -11504,11 +13704,11 @@ return WorldObjectService
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="94">
+        <Item class="Folder" referent="105">
           <Properties>
             <string name="Name">Vendor</string>
           </Properties>
-          <Item class="StringValue" referent="95">
+          <Item class="StringValue" referent="106">
             <Properties>
               <string name="Name">ProfileService.LICENSE</string>
               <string name="Value"><![CDATA[                                 Apache License
@@ -11715,7 +13915,7 @@ return WorldObjectService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="96">
+          <Item class="ModuleScript" referent="107">
             <Properties>
               <string name="Name">ProfileService</string>
               <string name="Source">-- local Madwork = _G.Madwork
@@ -14138,28 +16338,28 @@ return ProfileService</string>
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="97">
+  <Item class="StarterPlayer" referent="108">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <token name="DevTouchMovementMode">6</token>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="98">
+    <Item class="StarterPlayerScripts" referent="109">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="99">
+      <Item class="Folder" referent="110">
         <Properties>
           <string name="Name">Ozymandian</string>
         </Properties>
-        <Item class="Folder" referent="100">
+        <Item class="Folder" referent="111">
           <Properties>
             <string name="Name">Client</string>
           </Properties>
-          <Item class="Folder" referent="101">
+          <Item class="Folder" referent="112">
             <Properties>
               <string name="Name">Controllers</string>
             </Properties>
-            <Item class="ModuleScript" referent="102">
+            <Item class="ModuleScript" referent="113">
               <Properties>
                 <string name="Name">AnimationController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -14374,137 +16574,7 @@ return AnimationController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="103">
-              <Properties>
-                <string name="Name">AtmosphereController</string>
-                <string name="Source"><![CDATA[--!strict
--- Sky, haze, colour grade, blowing sand and wind, with a shared sandstorm cycle.
-local Lighting = game:GetService("Lighting")
-local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
-local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = ReplicatedStorage.Ozymandian.Shared
-local Assets = require(Shared.Config.AssetIds)
-local DuneMath = require(Shared.World.DuneMath)
-local Janitor = require(Shared.Util.Janitor)
-
-local janitor = Janitor.new()
-local atmosphere: Atmosphere
-local grade: ColorCorrectionEffect
-local source: Part
-local grains: ParticleEmitter
-local clouds: ParticleEmitter
-local wind: Sound
-local density = 1
-
-local AtmosphereController = {}
-
-local function emitter(texture: string, size: NumberSequence, opacity: number, lifetime: NumberRange, speed: NumberRange): ParticleEmitter
-	local e = Instance.new("ParticleEmitter")
-	e.Texture = texture
-	e.Color = ColorSequence.new(Color3.fromRGB(222, 188, 132))
-	e.Size = size
-	e.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.25, opacity),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	e.Lifetime = lifetime
-	e.Speed = speed
-	e.EmissionDirection = Enum.NormalId.Right
-	e.SpreadAngle = Vector2.new(8, 8)
-	e.Acceleration = Vector3.new(6, -0.4, 1.5)
-	e.Rate = 0
-	e.Parent = source
-	return e
-end
-
-function AtmosphereController.Init()
-	atmosphere = janitor:Add(Instance.new("Atmosphere"))
-	atmosphere.Color = Color3.fromRGB(226, 190, 140)
-	atmosphere.Decay = Color3.fromRGB(150, 100, 70)
-	atmosphere.Glare = 0.4
-	atmosphere.Parent = Lighting
-
-	local sky = janitor:Add(Instance.new("Sky"))
-	sky.SunAngularSize = 26
-	sky.StarCount = 3000
-	sky.Parent = Lighting
-
-	grade = janitor:Add(Instance.new("ColorCorrectionEffect"))
-	grade.Name = "OzGrade"
-	grade.Parent = Lighting
-
-	local rays = janitor:Add(Instance.new("SunRaysEffect"))
-	rays.Intensity = 0.08
-	rays.Parent = Lighting
-
-	source = janitor:Add(Instance.new("Part"))
-	source.Name = "OzSandWind"
-	source.Anchored = true
-	source.CanCollide = false
-	source.CanQuery = false
-	source.CanTouch = false
-	source.Transparency = 1
-	source.Size = Vector3.new(30, 24, 90)
-	source.Parent = workspace
-
-	grains = emitter(Assets.Textures.Spark, NumberSequence.new(0.18), 0.3, NumberRange.new(1.5, 2.5), NumberRange.new(14, 22))
-	clouds = emitter(Assets.Textures.Smoke, NumberSequence.new(5, 12), 0.86, NumberRange.new(3, 5), NumberRange.new(8, 14))
-
-	wind = janitor:Add(Instance.new("Sound"))
-	wind.Name = "OzWind"
-	wind.SoundId = Assets.WindLoop
-	wind.Looped = true
-	wind.PlaybackSpeed = 0.55
-	wind.Volume = 0.1
-	wind.Parent = SoundService
-
-	-- phones get half the particles
-	density = if UserInputService.TouchEnabled then 0.5 else 1
-end
-
-local function update()
-	local storm = DuneMath.storm(workspace:GetServerTimeNow())
-	atmosphere.Density = 0.28 + storm * 0.3
-	atmosphere.Haze = 1.6 + storm * 5
-	atmosphere.Offset = 0.15
-	grade.Contrast = 0.08 - storm * 0.06
-	grade.Saturation = -0.06 - storm * 0.2
-	grains.Rate = (25 + storm * 260) * density
-	clouds.Rate = (2 + storm * 34) * density
-	wind.Volume = 0.08 + storm * 0.5
-	local camera = workspace.CurrentCamera
-	if camera then
-		-- upwind of the viewer, so the sand blows across the screen
-		source.CFrame = CFrame.new(camera.CFrame.Position + Vector3.new(-42, 2, 0))
-	end
-end
-
--- All five stanzas: the sky turns to a long red dusk.
-function AtmosphereController.climax()
-	local slow = TweenInfo.new(8, Enum.EasingStyle.Sine)
-	TweenService:Create(Lighting, slow, { ClockTime = 17.9 }):Play()
-	TweenService:Create(grade, slow, { TintColor = Color3.fromRGB(255, 214, 196) }):Play()
-end
-
-function AtmosphereController.Start()
-	wind:Play()
-	janitor:Add(RunService.Heartbeat:Connect(update))
-end
-
-function AtmosphereController.Destroy()
-	janitor:Cleanup()
-end
-
-return AtmosphereController
-]]></string>
-              </Properties>
-            </Item>
-            <Item class="ModuleScript" referent="104">
+            <Item class="ModuleScript" referent="114">
               <Properties>
                 <string name="Name">BossAnimator</string>
                 <string name="Source"><![CDATA[--!strict
@@ -14646,7 +16716,7 @@ return BossAnimator
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="105">
+            <Item class="ModuleScript" referent="115">
               <Properties>
                 <string name="Name">CameraController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -14666,6 +16736,7 @@ local baseFov = 70
 local goalFov = 70
 
 local offset = CFrame.identity
+local pull, pullGoal = 0, 0
 
 local CameraController = {}
 
@@ -14692,6 +16763,11 @@ function CameraController.setFov(fov: number)
 	goalFov = fov
 end
 
+-- Extra distance behind the usual viewpoint, eased in and out (colossal foes in open terrain).
+function CameraController.setPull(studs: number)
+	pullGoal = studs
+end
+
 function CameraController.Init() end
 
 function CameraController.Start()
@@ -14700,7 +16776,11 @@ function CameraController.Start()
 		if not camera then
 			return
 		end
+		pull += (pullGoal - pull) * math.min(1, dt * 2)
 		offset = CFrame.Angles(Spring.step(pitch, dt), Spring.step(yaw, dt), Spring.step(roll, dt))
+		if pull > 0.05 then
+			offset = CFrame.new(0, pull * 0.18, pull) * offset
+		end
 		camera.CFrame *= offset
 		baseFov += (goalFov - baseFov) * math.min(1, dt * 7)
 		camera.FieldOfView = baseFov + Spring.step(punch, dt)
@@ -14715,7 +16795,7 @@ return CameraController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="106">
+            <Item class="ModuleScript" referent="116">
               <Properties>
                 <string name="Name">CharacterController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15098,7 +17178,7 @@ return CharacterController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="107">
+            <Item class="ModuleScript" referent="117">
               <Properties>
                 <string name="Name">CinematicController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15438,7 +17518,7 @@ return CinematicController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="108">
+            <Item class="ModuleScript" referent="118">
               <Properties>
                 <string name="Name">CombatVFXController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15844,7 +17924,7 @@ return CombatVFXController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="109">
+            <Item class="ModuleScript" referent="119">
               <Properties>
                 <string name="Name">DiscoveryController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15863,7 +17943,7 @@ local StanzaData = require(ReplicatedStorage.StanzaData)
 local JournalGui = require(script.Parent.JournalGui)
 local SoundController = require(script.Parent.SoundController)
 local HudController = require(script.Parent.UI.HUDController)
-local AtmosphereController = require(script.Parent.AtmosphereController)
+local BiomeClientController = require(script.Parent.OpenWorld.BiomeClientController)
 
 local ACTION = "OzJournal"
 
@@ -15964,7 +18044,7 @@ local function examined()
 	SoundController.play("Discover")
 	if have == bit32.lshift(1, #StanzaData) - 1 then
 		HudController.banner("BOUNDLESS AND BARE", Color3.fromRGB(245, 205, 130), 6)
-		AtmosphereController.climax()
+		BiomeClientController.climax()
 	end
 end
 
@@ -16004,7 +18084,7 @@ return DiscoveryController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="110">
+            <Item class="ModuleScript" referent="120">
               <Properties>
                 <string name="Name">EndingController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -16116,7 +18196,7 @@ return EndingController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="111">
+            <Item class="ModuleScript" referent="121">
               <Properties>
                 <string name="Name">HudController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -16359,7 +18439,7 @@ return HudController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="112">
+            <Item class="ModuleScript" referent="122">
               <Properties>
                 <string name="Name">InputController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -16441,7 +18521,7 @@ return InputController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="113">
+            <Item class="ModuleScript" referent="123">
               <Properties>
                 <string name="Name">InteractionController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -16687,6 +18767,20 @@ function InteractionController.Start()
 		end
 	end))
 	janitor:Add(workspace.ChildAdded:Connect(hideForeign))
+	-- Under streaming a looted corpse can arrive after the profile that says it was looted.
+	janitor:Add(task.spawn(function()
+		while true do
+			task.wait(2)
+			local folder = workspace:FindFirstChild("OzWorldObjects")
+			for key in taken do
+				local corpse = folder and folder:FindFirstChild("Corpse_" .. string.sub(key, 6))
+				local glint = corpse and corpse:FindFirstChild("Glint")
+				if glint and glint:IsA("BasePart") then
+					glint.Transparency = 1
+				end
+			end
+		end
+	end))
 	for _, child in workspace:GetChildren() do
 		hideForeign(child)
 	end
@@ -16715,7 +18809,7 @@ return InteractionController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="114">
+            <Item class="ModuleScript" referent="124">
               <Properties>
                 <string name="Name">InventoryController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -16966,7 +19060,7 @@ return InventoryController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="115">
+            <Item class="ModuleScript" referent="125">
               <Properties>
                 <string name="Name">JournalGui</string>
                 <string name="Source"><![CDATA[--!strict
@@ -17105,7 +19199,7 @@ return JournalGui
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="116">
+            <Item class="ModuleScript" referent="126">
               <Properties>
                 <string name="Name">LockOnController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -17603,7 +19697,7 @@ return LockOnController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="117">
+            <Item class="ModuleScript" referent="127">
               <Properties>
                 <string name="Name">LockState</string>
                 <string name="Source"><![CDATA[--!strict
@@ -17677,7 +19771,7 @@ return LockState
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="118">
+            <Item class="ModuleScript" referent="128">
               <Properties>
                 <string name="Name">LoreController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -17844,7 +19938,7 @@ return LoreController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="119">
+            <Item class="ModuleScript" referent="129">
               <Properties>
                 <string name="Name">MobileHUDController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -18091,7 +20185,809 @@ return MobileHUDController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="120">
+            <Item class="Folder" referent="130">
+              <Properties>
+                <string name="Name">OpenWorld</string>
+              </Properties>
+              <Item class="ModuleScript" referent="131">
+                <Properties>
+                  <string name="Name">BiomeClientController</string>
+                  <string name="Source"><![CDATA[--!strict
+-- Owns the sky, grade, fog, particles and ambience. Whenever the region (or its weather) changes,
+-- everything eases from what is on screen to the new look along a Bézier curve, then rests, so
+-- cinematics may borrow Lighting in between. Also shows the location title cards.
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Biomes = require(Shared.Data.BiomeDatabase)
+local Regions = require(Shared.Data.RegionDatabase)
+local Weather = require(Shared.Data.WeatherDatabase)
+local Assets = require(Shared.Config.AssetIds)
+local SpatialMath = require(Shared.World.SpatialMath)
+local Janitor = require(Shared.Util.Janitor)
+local WeatherClient = require(script.Parent.WeatherClientController)
+
+local WEATHER_BLEND = 5
+local WIND = "rbxasset://sounds/action_falling.ogg"
+
+type Look = { numbers: { [string]: number }, colors: { [string]: Color3 } }
+type Layer = { emitter: ParticleEmitter, rate: number, loop: Sound, volume: number }
+
+local NUMBERS = {
+	"clockTime", "brightness", "exposure", "density", "offset", "glare", "haze", "contrast", "saturation",
+	"gradeBrightness", "bloom", "bloomThreshold", "sunRays", "blur", "shimmer", "starCount", "sunSize",
+	"particleScale", "speedScale", "wind",
+}
+local COLORS = { "ambient", "outdoorAmbient", "shiftTop", "shiftBottom", "atmosphere", "decay", "tint" }
+
+local player = Players.LocalPlayer
+local janitor = Janitor.new()
+local atmosphere: Atmosphere
+local sky: Sky
+local grade: ColorCorrectionEffect
+local bloom: BloomEffect
+local rays: SunRaysEffect
+local blur: BlurEffect
+local depth: DepthOfFieldEffect
+local source: Part
+local windLoop: Sound
+local incoming: Layer
+local outgoing: Layer
+local card: CanvasGroup
+local cardTitle: TextLabel
+local cardSubtitle: TextLabel
+
+local from: Look
+local to: Look
+local shown: Look
+local alpha = 1
+local duration = Biomes.BlendSeconds
+local regionId = ""
+local weatherKey = ""
+local swapped = true
+local dirty = true
+local nextPulse = 0
+local cardToken = 0
+local lastCard: { [string]: number } = {}
+local dusk = false
+local density = 1
+
+local BiomeClientController = {}
+
+local function rgb(c: { number }): Color3
+	return Color3.fromRGB(c[1], c[2], c[3])
+end
+
+-- The biome with its weather layered on, `intensity` of the way.
+function BiomeClientController.compose(id: string, weather: Weather.State, intensity: number): Look
+	local biome = Biomes.get(id) :: any
+	local look: Look = { numbers = {}, colors = {} }
+	local n = look.numbers
+	for _, key in NUMBERS do
+		n[key] = biome[key] or 0
+	end
+	for _, key in COLORS do
+		look.colors[key] = rgb(biome[key])
+	end
+	n.density = math.clamp(n.density + weather.density * intensity, 0, 0.75)
+	n.haze += weather.haze * intensity
+	n.saturation += weather.saturation * intensity
+	n.brightness = math.max(0.2, n.brightness + weather.brightness * intensity)
+	n.particleScale = 1 + (weather.particleScale - 1) * intensity
+	n.speedScale = 1 + (weather.speedScale - 1) * intensity
+	n.wind = math.max(0, weather.wind * intensity)
+	local tint = weather.tint
+	if tint then
+		local base = look.colors.tint
+		look.colors.tint = base:Lerp(Color3.new(base.R * tint[1] / 255, base.G * tint[2] / 255, base.B * tint[3] / 255), intensity)
+	end
+	return look
+end
+
+local function mix(a: Look, b: Look, t: number): Look
+	local look: Look = { numbers = {}, colors = {} }
+	for _, key in NUMBERS do
+		look.numbers[key] = a.numbers[key] + (b.numbers[key] - a.numbers[key]) * t
+	end
+	-- the clock takes the short way round midnight
+	local delta = (b.numbers.clockTime - a.numbers.clockTime + 12) % 24 - 12
+	look.numbers.clockTime = (a.numbers.clockTime + delta * t) % 24
+	for _, key in COLORS do
+		look.colors[key] = a.colors[key]:Lerp(b.colors[key], t)
+	end
+	return look
+end
+
+local function apply(look: Look)
+	local n, c = look.numbers, look.colors
+	Lighting.ClockTime = if dusk and regionId == Regions.Default then 17.9 else n.clockTime
+	Lighting.Brightness = n.brightness
+	Lighting.ExposureCompensation = n.exposure
+	Lighting.Ambient = c.ambient
+	Lighting.OutdoorAmbient = c.outdoorAmbient
+	Lighting.ColorShift_Top = c.shiftTop
+	Lighting.ColorShift_Bottom = c.shiftBottom
+	atmosphere.Density = n.density
+	atmosphere.Offset = n.offset
+	atmosphere.Glare = n.glare
+	atmosphere.Haze = n.haze
+	atmosphere.Color = c.atmosphere
+	atmosphere.Decay = c.decay
+	grade.Brightness = n.gradeBrightness
+	grade.Contrast = n.contrast
+	grade.Saturation = n.saturation
+	grade.TintColor = if dusk and regionId == Regions.Default then Color3.fromRGB(255, 214, 196) else c.tint
+	bloom.Intensity = n.bloom
+	bloom.Threshold = n.bloomThreshold
+	rays.Intensity = n.sunRays
+	sky.StarCount = math.floor(n.starCount)
+	sky.SunAngularSize = n.sunSize
+end
+
+local function dress(layer: Layer, id: string)
+	local biome = Biomes.get(id)
+	local p = biome.particles
+	local e = layer.emitter
+	e.Texture = if p.texture == "Smoke" then Assets.Textures.Smoke else Assets.Textures.Spark
+	e.Color = ColorSequence.new(rgb(p.color))
+	e.Size = NumberSequence.new(p.size)
+	e.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.25, 1 - p.opacity),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	e.Lifetime = NumberRange.new(p.lifetime * 0.8, p.lifetime * 1.2)
+	e.LightEmission = p.glow
+	e.Acceleration = Vector3.new(p.drift[1], p.drift[2], p.drift[3])
+	layer.rate = p.rate
+	layer.loop.SoundId = biome.ambience.id
+	layer.loop.PlaybackSpeed = biome.ambience.speed
+	layer.volume = biome.ambience.volume
+	layer.loop:Play()
+end
+
+local function swapSky(id: string)
+	local biome = Biomes.get(id)
+	local face = biome.skybox
+	local skyAny = sky :: any
+	for _, property in { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" } do
+		skyAny[property] = face or `rbxasset://textures/sky/sky512_{string.lower(string.sub(property, 7))}.tex`
+	end
+	sky.CelestialBodiesShown = biome.celestial
+	local reverb = (Enum.ReverbType :: any)[biome.reverb]
+	if reverb then
+		SoundService.AmbientReverb = reverb
+	end
+end
+
+local function titleCard(id: string)
+	local region = Regions.get(id)
+	if not region then
+		return
+	end
+	local now = os.clock()
+	if lastCard[id] and now - lastCard[id] < 12 then
+		return -- pacing back and forth over a border
+	end
+	lastCard[id] = now
+	cardToken += 1
+	local token = cardToken
+	cardTitle.Text = region.displayName
+	cardSubtitle.Text = region.subtitle
+	card.Visible = true
+	TweenService:Create(card, TweenInfo.new(1.2, Enum.EasingStyle.Sine), { GroupTransparency = 0 }):Play()
+	janitor:Add(task.delay(4.6, function()
+		if token ~= cardToken then
+			return
+		end
+		TweenService:Create(card, TweenInfo.new(1.4, Enum.EasingStyle.Sine), { GroupTransparency = 1 }):Play()
+		task.wait(1.5)
+		if token == cardToken then
+			card.Visible = false
+		end
+	end), nil, "card")
+end
+
+local function retarget(look: Look, seconds: number)
+	from = shown
+	to = look
+	alpha = 0
+	duration = seconds
+end
+
+local function enter(id: string)
+	regionId = id
+	incoming, outgoing = outgoing, incoming
+	dress(incoming, id)
+	swapped = false
+	titleCard(id)
+end
+
+local function update(dt: number)
+	local camera = workspace.CurrentCamera
+	local id = WeatherClient.regionId()
+	local position = if camera then camera.CFrame.Position else nil
+	local weather, intensity = WeatherClient.effective(id, position)
+	local band = math.floor(intensity * 5 + 0.5) / 5
+	local key = `{weather.id}:{band}`
+
+	if id ~= regionId then
+		enter(id)
+		weatherKey = key
+		retarget(BiomeClientController.compose(id, weather, band), Biomes.BlendSeconds)
+	elseif key ~= weatherKey then
+		weatherKey = key
+		retarget(BiomeClientController.compose(id, weather, band), if alpha < 1 then duration else WEATHER_BLEND)
+	end
+
+	if alpha < 1 or dirty then
+		alpha = math.min(1, alpha + dt / duration)
+		shown = mix(from, to, SpatialMath.bezier(alpha))
+		apply(shown)
+		dirty = false
+	end
+	local t = SpatialMath.bezier(alpha)
+	if not swapped and alpha >= 0.5 then
+		swapped = true
+		swapSky(regionId)
+		-- the heavy fog of mid-blend hides the change of sky
+	end
+
+	local n = shown.numbers
+	local speed = Biomes.get(regionId).particles.speed * n.speedScale
+	incoming.emitter.Speed = NumberRange.new(speed * 0.7, speed * 1.3)
+	-- a crossfade of particles and loops, driven by the same curve
+	local share = if incoming.loop.SoundId == outgoing.loop.SoundId and incoming.loop.PlaybackSpeed == outgoing.loop.PlaybackSpeed then 1 else t
+	local particleShare = if regionId == "" then 1 else t
+	incoming.emitter.Rate = incoming.rate * n.particleScale * density * particleShare
+	outgoing.emitter.Rate = outgoing.rate * density * (1 - particleShare)
+	incoming.loop.Volume = incoming.volume * share
+	outgoing.loop.Volume = outgoing.volume * (1 - t)
+	windLoop.Volume = n.wind
+
+	-- heat distortion: Roblox has no refraction, so breathe the blur and depth of field
+	local wobble = (math.sin(os.clock() * 5.3) + math.sin(os.clock() * 8.9)) * 0.5
+	local shimmer = math.max(0, n.shimmer) * density
+	blur.Size = math.max(0, n.blur + shimmer * (0.6 + wobble * 0.5))
+	depth.FarIntensity = math.clamp(shimmer * (0.12 + wobble * 0.05), 0, 1)
+	depth.Enabled = shimmer > 0.02
+
+	local pulse = Biomes.get(regionId).pulse
+	local now = os.clock()
+	if pulse and now >= nextPulse then
+		nextPulse = now + pulse.interval + math.random() * pulse.jitter
+		local sound = Instance.new("Sound")
+		sound.SoundId = pulse.id
+		sound.Volume = pulse.volume * t
+		sound.PlaybackSpeed = pulse.speed * (if pulse.jitter > 0 then 0.85 + math.random() * 0.3 else 1)
+		sound.Parent = SoundService
+		sound:Play()
+		janitor:Add(task.delay(2, function()
+			sound:Destroy()
+		end), nil, "pulse")
+	end
+
+	if camera then
+		source.CFrame = CFrame.new(camera.CFrame.Position + Vector3.new(0, 4, 0))
+	end
+end
+
+-- All five stanzas: the sky over the Wastes turns to a long red dusk.
+function BiomeClientController.climax()
+	dusk = true
+	local slow = TweenInfo.new(8, Enum.EasingStyle.Sine)
+	TweenService:Create(Lighting, slow, { ClockTime = 17.9 }):Play()
+	TweenService:Create(grade, slow, { TintColor = Color3.fromRGB(255, 214, 196) }):Play()
+end
+
+function BiomeClientController.current(): (string, number)
+	return regionId, alpha
+end
+
+local function layer(name: string): Layer
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Name = name
+	emitter.Shape = Enum.ParticleEmitterShape.Box
+	emitter.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+	emitter.SpreadAngle = Vector2.new(180, 180)
+	emitter.Rate = 0
+	emitter.Parent = source
+	local loop = janitor:Add(Instance.new("Sound"))
+	loop.Name = "OzAmbience" .. name
+	loop.Looped = true
+	loop.Volume = 0
+	loop.Parent = SoundService
+	return { emitter = emitter, rate = 0, loop = loop, volume = 0 }
+end
+
+function BiomeClientController.Init()
+	density = if UserInputService.TouchEnabled then 0.5 else 1
+
+	local function effect<T>(instance: T, parent: Instance): T
+		local object = instance :: any
+		object.Parent = parent
+		janitor:Add(object)
+		return instance
+	end
+	atmosphere = effect(Instance.new("Atmosphere"), Lighting)
+	sky = effect(Instance.new("Sky"), Lighting)
+	grade = effect(Instance.new("ColorCorrectionEffect"), Lighting)
+	grade.Name = "OzGrade"
+	bloom = effect(Instance.new("BloomEffect"), Lighting)
+	bloom.Size = 28
+	rays = effect(Instance.new("SunRaysEffect"), Lighting)
+	blur = effect(Instance.new("BlurEffect"), Lighting)
+	blur.Size = 0
+	depth = effect(Instance.new("DepthOfFieldEffect"), Lighting)
+	depth.NearIntensity = 0
+	depth.FocusDistance = 40
+	depth.InFocusRadius = 60
+
+	source = janitor:Add(Instance.new("Part"))
+	source.Name = "OzBiomeParticles"
+	source.Anchored = true
+	source.CanCollide = false
+	source.CanQuery = false
+	source.CanTouch = false
+	source.Transparency = 1
+	source.Size = Vector3.new(90, 24, 90)
+	source.Parent = workspace
+	incoming = layer("A")
+	outgoing = layer("B")
+
+	windLoop = janitor:Add(Instance.new("Sound"))
+	windLoop.Name = "OzWeatherWind"
+	windLoop.SoundId = WIND
+	windLoop.PlaybackSpeed = 0.5
+	windLoop.Looped = true
+	windLoop.Volume = 0
+	windLoop.Parent = SoundService
+
+	local gui = janitor:Add(Instance.new("ScreenGui"))
+	gui.Name = "OzTitleCard"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 3
+	gui.IgnoreGuiInset = true
+	card = Instance.new("CanvasGroup")
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.Position = UDim2.fromScale(0.5, 0.24)
+	card.Size = UDim2.new(0.9, 0, 0, 100)
+	card.BackgroundTransparency = 1
+	card.GroupTransparency = 1
+	card.Visible = false
+	card.Parent = gui
+	local function line(y: number, height: number, font: Enum.Font, color: Color3): TextLabel
+		local t = Instance.new("TextLabel")
+		t.Position = UDim2.fromOffset(0, y)
+		t.Size = UDim2.new(1, 0, 0, height)
+		t.BackgroundTransparency = 1
+		t.Font = font
+		t.TextScaled = true
+		t.TextColor3 = color
+		t.TextStrokeTransparency = 0.6
+		t.Parent = card
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = height
+		limit.Parent = t
+		return t
+	end
+	cardTitle = line(8, 38, Enum.Font.Garamond, Color3.fromRGB(240, 222, 180))
+	cardSubtitle = line(60, 22, Enum.Font.Garamond, Color3.fromRGB(206, 190, 158))
+	local rule = Instance.new("Frame")
+	rule.AnchorPoint = Vector2.new(0.5, 0)
+	rule.Position = UDim2.new(0.5, 0, 0, 52)
+	rule.Size = UDim2.new(0.34, 0, 0, 1)
+	rule.BorderSizePixel = 0
+	rule.BackgroundColor3 = Color3.fromRGB(168, 138, 84)
+	rule.Parent = card
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	local start = BiomeClientController.compose(Regions.Default, Weather.state(Regions.Default, nil), 1)
+	from, to, shown = start, start, start
+	dress(incoming, Regions.Default)
+	swapSky(Regions.Default)
+	apply(start)
+end
+
+function BiomeClientController.Start()
+	janitor:Add(RunService.Heartbeat:Connect(update))
+end
+
+function BiomeClientController.Destroy()
+	janitor:Cleanup()
+	regionId, weatherKey, alpha, dirty, dusk = "", "", 1, true, false
+	table.clear(lastCard)
+end
+
+return BiomeClientController
+]]></string>
+                </Properties>
+              </Item>
+              <Item class="ModuleScript" referent="132">
+                <Properties>
+                  <string name="Name">FieldBossController</string>
+                  <string name="Source"><![CDATA[--!strict
+-- Open-terrain framing for colossal enemies: the camera pulls back and a health bar appears while a
+-- field boss is fighting nearby. Bosses are found by tag, so they may stream in and out freely.
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Database = require(Shared.Data.FieldBossDatabase)
+local Janitor = require(Shared.Util.Janitor)
+local CameraController = require(script.Parent.Parent.CameraController)
+
+local BAR_RANGE = 170
+local FRAME_RANGE = 140
+
+local player = Players.LocalPlayer
+local janitor = Janitor.new()
+local panel: Frame
+local fill: Frame
+local title: TextLabel
+local elapsed = 0
+
+local FieldBossController = {}
+
+-- The nearest engaged (or retreating) field boss.
+local function nearest(origin: Vector3): (Model?, number)
+	local best: Model? = nil
+	local bestDistance = BAR_RANGE
+	for _, model in CollectionService:GetTagged("OZ_FieldBoss") do
+		if not model:IsA("Model") or not model:IsDescendantOf(workspace) then
+			continue
+		end
+		local root = model.PrimaryPart
+		if not root or not (model:GetAttribute("OZ_Engaged") or model:GetAttribute("OZ_Retreating")) then
+			continue
+		end
+		local distance = (root.Position - origin).Magnitude
+		if distance < bestDistance then
+			best, bestDistance = model, distance
+		end
+	end
+	return best, bestDistance
+end
+
+local function update(dt: number)
+	elapsed += dt
+	if elapsed < 0.1 then
+		return
+	end
+	elapsed = 0
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local model: Model? = nil
+	local distance = math.huge
+	if root and root:IsA("BasePart") then
+		model, distance = nearest(root.Position)
+	end
+	local humanoid = model and model:FindFirstChildOfClass("Humanoid")
+	local id = model and model:GetAttribute("OZ_FieldBoss")
+	local def = if type(id) == "string" then Database.get(id) else nil
+	if not model or not humanoid or not def or humanoid.Health <= 0 then
+		panel.Visible = false
+		CameraController.setPull(0)
+		return
+	end
+	local retreating = model:GetAttribute("OZ_Retreating") == true
+	panel.Visible = true
+	title.Text = `{def.name}, {def.title}` .. (if retreating then "  (withdrawing)" else "")
+	fill.Size = UDim2.fromScale(math.clamp(humanoid.Health / math.max(1, humanoid.MaxHealth), 0, 1), 1)
+	fill.BackgroundColor3 = if retreating then Color3.fromRGB(110, 110, 120) else Color3.fromRGB(150, 44, 32)
+	CameraController.setPull(if not retreating and distance < FRAME_RANGE then def.cameraPull else 0)
+end
+
+function FieldBossController.Init()
+	local gui = janitor:Add(Instance.new("ScreenGui"))
+	gui.Name = "OzFieldBoss"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 2
+	panel = Instance.new("Frame")
+	panel.AnchorPoint = Vector2.new(0.5, 0)
+	panel.Position = UDim2.new(0.5, 0, 0, 88)
+	panel.Size = UDim2.new(0.36, 0, 0, 30)
+	panel.BackgroundTransparency = 1
+	panel.Visible = false
+	panel.Parent = gui
+	title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, 0, 0, 20)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.Garamond
+	title.TextSize = 17
+	title.TextColor3 = Color3.fromRGB(236, 220, 186)
+	title.TextStrokeTransparency = 0.4
+	title.Parent = panel
+	local track = Instance.new("Frame")
+	track.Position = UDim2.fromOffset(0, 22)
+	track.Size = UDim2.new(1, 0, 0, 7)
+	track.BackgroundColor3 = Color3.fromRGB(20, 16, 12)
+	track.BorderSizePixel = 0
+	track.Parent = panel
+	fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BorderSizePixel = 0
+	fill.Parent = track
+	gui.Parent = player:WaitForChild("PlayerGui")
+end
+
+function FieldBossController.Start()
+	janitor:Add(RunService.Heartbeat:Connect(update))
+end
+
+function FieldBossController.Destroy()
+	CameraController.setPull(0)
+	janitor:Cleanup()
+end
+
+return FieldBossController
+]]></string>
+                </Properties>
+              </Item>
+              <Item class="ModuleScript" referent="133">
+                <Properties>
+                  <string name="Name">WeatherClientController</string>
+                  <string name="Source"><![CDATA[--!strict
+-- The local side of regional weather: which state is in force where you stand, storm wind and sand
+-- accumulation, gravity stutters, and the affliction read-out.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Regions = require(Shared.Data.RegionDatabase)
+local Weather = require(Shared.Data.WeatherDatabase)
+local Assets = require(Shared.Config.AssetIds)
+local Janitor = require(Shared.Util.Janitor)
+
+local OUTSIDE_STORM = 0.2 -- how much of a roaming storm you see from beyond its edge
+local PARCHMENT = Color3.fromRGB(228, 212, 178)
+
+local player = Players.LocalPlayer
+local janitor = Janitor.new()
+local accumulation: { [Model]: ParticleEmitter } = {}
+local source: Part
+local streaks: ParticleEmitter
+local label: TextLabel
+local meters: TextLabel
+local worldState: Instance? = nil
+local normalGravity = 196.2
+local stutterEnds = 0
+local elapsed = 0
+local density = 1
+
+local WeatherClientController = {}
+
+function WeatherClientController.regionId(): string
+	local id = player:GetAttribute("OZ_Region")
+	return if type(id) == "string" then id else Regions.Default
+end
+
+local function stormAt(regionId: string): (Vector3?, number)
+	local state = worldState
+	if not state then
+		return nil, 0
+	end
+	local centre = state:GetAttribute("Storm_" .. regionId)
+	local radius = state:GetAttribute("StormRadius_" .. regionId)
+	if typeof(centre) ~= "Vector3" or type(radius) ~= "number" or radius <= 0 then
+		return nil, 0
+	end
+	return centre, radius
+end
+
+-- The weather of a region and how strongly it should show from `position` (0..1).
+function WeatherClientController.effective(regionId: string, position: Vector3?): (Weather.State, number)
+	local state = worldState
+	local id = if state then state:GetAttribute("Weather_" .. regionId) else nil
+	local weather = Weather.state(regionId, if type(id) == "string" then id else nil)
+	local centre, radius = stormAt(regionId)
+	if not weather.stormRadius or not centre or not position then
+		return weather, 1
+	end
+	local dx, dz = position.X - centre.X, position.Z - centre.Z
+	local depth = math.clamp((radius + 40 - math.sqrt(dx * dx + dz * dz)) / 80, 0, 1)
+	return weather, OUTSIDE_STORM + (1 - OUTSIDE_STORM) * depth
+end
+
+local function inStorm(position: Vector3): (boolean, Weather.State?)
+	for _, region in Regions.List do
+		local centre, radius = stormAt(region.id)
+		if centre then
+			local dx, dz = position.X - centre.X, position.Z - centre.Z
+			if dx * dx + dz * dz <= radius * radius and Regions.at(position.X, position.Z) == region then
+				local weather = WeatherClientController.effective(region.id, position)
+				return true, weather
+			end
+		end
+	end
+	return false, nil
+end
+
+-- Sand (or ash) clinging to and streaming off every character caught in a storm.
+local function accumulate()
+	for character, emitter in accumulation do
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if not character.Parent or not root or not root:IsA("BasePart") or not inStorm(root.Position) then
+			emitter:Destroy()
+			accumulation[character] = nil
+		end
+	end
+	for _, other in Players:GetPlayers() do
+		local character = other.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not character or not root or not root:IsA("BasePart") or accumulation[character] then
+			continue
+		end
+		local inside, weather = inStorm(root.Position)
+		if not inside or not weather then
+			continue
+		end
+		local color = weather.particleColor or { 214, 180, 126 }
+		local emitter = Instance.new("ParticleEmitter")
+		emitter.Name = "OzAccumulation"
+		emitter.Texture = Assets.Textures.Smoke
+		emitter.Color = ColorSequence.new(Color3.fromRGB(color[1], color[2], color[3]))
+		emitter.Size = NumberSequence.new(0.7, 0.2)
+		emitter.Transparency = NumberSequence.new(0.35, 1)
+		emitter.Lifetime = NumberRange.new(1.2, 2)
+		emitter.Rate = 14 * density
+		emitter.Speed = NumberRange.new(0.2, 0.8)
+		emitter.Acceleration = Vector3.new(0, -3, 0)
+		emitter.LockedToPart = true
+		emitter.Parent = root
+		accumulation[character] = emitter
+	end
+end
+
+local function stutter()
+	stutterEnds = os.clock() + 0.45
+	workspace.Gravity = normalGravity * 0.15
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		root.AssemblyLinearVelocity += Vector3.new(0, 14, 0)
+	end
+end
+
+local function readout()
+	local regionId = WeatherClientController.regionId()
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local position = if root and root:IsA("BasePart") then root.Position else nil
+	local weather, intensity = WeatherClientController.effective(regionId, position)
+	label.Text = weather.name .. (if weather.stormRadius and intensity < 0.6 then " (on the horizon)" else "")
+
+	local lines = {}
+	local debuff = player:GetAttribute("OZ_Debuff")
+	local rot = player:GetAttribute("OZ_Rot")
+	local burn = player:GetAttribute("OZ_Burn")
+	if debuff == "StaminaDrain" then
+		table.insert(lines, "Glass in your lungs: stamina returns slowly")
+	elseif debuff == "GravityStutter" then
+		table.insert(lines, "Your hours are slipping")
+	elseif weather.enemyPower > 1 then
+		table.insert(lines, "The dead grow stronger")
+	end
+	if type(rot) == "number" and rot > 0 then
+		table.insert(lines, `Rot {rot}%`)
+	end
+	if type(burn) == "number" and burn > 0 then
+		table.insert(lines, `Burning x{burn}`)
+	end
+	meters.Text = table.concat(lines, "   ")
+end
+
+local function update(dt: number)
+	local camera = workspace.CurrentCamera
+	if stutterEnds > 0 and os.clock() >= stutterEnds then
+		stutterEnds = 0
+		workspace.Gravity = normalGravity
+	end
+	if camera then
+		local position = camera.CFrame.Position
+		local inside, weather = inStorm(position)
+		source.CFrame = CFrame.new(position + Vector3.new(-36, 4, 0))
+		streaks.Rate = if inside then 160 * density else 0
+		if inside and weather then
+			local color = weather.particleColor or { 222, 188, 132 }
+			streaks.Color = ColorSequence.new(Color3.fromRGB(color[1], color[2], color[3]))
+		end
+	end
+	elapsed += dt
+	if elapsed >= 0.25 then
+		elapsed = 0
+		accumulate()
+		readout()
+	end
+end
+
+function WeatherClientController.Init()
+	density = if UserInputService.TouchEnabled then 0.5 else 1
+
+	source = janitor:Add(Instance.new("Part"))
+	source.Name = "OzStormWind"
+	source.Anchored = true
+	source.CanCollide = false
+	source.CanQuery = false
+	source.CanTouch = false
+	source.Transparency = 1
+	source.Size = Vector3.new(4, 30, 80)
+	source.Parent = workspace
+
+	streaks = Instance.new("ParticleEmitter")
+	streaks.Texture = Assets.Textures.Spark
+	streaks.Size = NumberSequence.new(0.25)
+	streaks.Transparency = NumberSequence.new(0.2, 1)
+	streaks.Lifetime = NumberRange.new(0.8, 1.4)
+	streaks.Speed = NumberRange.new(55, 75)
+	streaks.EmissionDirection = Enum.NormalId.Right
+	streaks.SpreadAngle = Vector2.new(6, 6)
+	streaks.Rate = 0
+	streaks.Parent = source
+
+	local gui = janitor:Add(Instance.new("ScreenGui"))
+	gui.Name = "OzWeather"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 2
+	local function text(y: number, size: number, color: Color3): TextLabel
+		local t = Instance.new("TextLabel")
+		t.AnchorPoint = Vector2.new(0.5, 0)
+		t.Position = UDim2.new(0.5, 0, 0, y)
+		t.Size = UDim2.fromOffset(460, size + 4)
+		t.BackgroundTransparency = 1
+		t.Font = Enum.Font.Garamond
+		t.TextSize = size
+		t.TextColor3 = color
+		t.TextStrokeTransparency = 0.5
+		t.Text = ""
+		t.Parent = gui
+		return t
+	end
+	-- touch screens show the story boss bar at the top, so the read-out sits below it there
+	local top = if UserInputService.TouchEnabled then 132 else 46
+	label = text(top, 15, PARCHMENT)
+	meters = text(top + 18, 15, Color3.fromRGB(240, 150, 110))
+	gui.Parent = player:WaitForChild("PlayerGui")
+end
+
+function WeatherClientController.Start()
+	normalGravity = workspace.Gravity or 196.2
+	janitor:Add(task.spawn(function()
+		local root = ReplicatedStorage:WaitForChild("Ozymandian")
+		worldState = root:WaitForChild("WorldState", 30)
+	end))
+	janitor:Add(player:GetAttributeChangedSignal("OZ_Stutter"):Connect(stutter))
+	janitor:Add(RunService.Heartbeat:Connect(update))
+end
+
+function WeatherClientController.Destroy()
+	janitor:Cleanup()
+	for _, emitter in accumulation do
+		emitter:Destroy()
+	end
+	table.clear(accumulation)
+	if stutterEnds > 0 then
+		workspace.Gravity = normalGravity
+		stutterEnds = 0
+	end
+	worldState = nil
+end
+
+return WeatherClientController
+]]></string>
+                </Properties>
+              </Item>
+            </Item>
+            <Item class="ModuleScript" referent="134">
               <Properties>
                 <string name="Name">ProfileController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -18169,7 +21065,7 @@ return ProfileController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="121">
+            <Item class="ModuleScript" referent="135">
               <Properties>
                 <string name="Name">SoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -18249,7 +21145,7 @@ return SoundController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="122">
+            <Item class="ModuleScript" referent="136">
               <Properties>
                 <string name="Name">TargetLockController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -18584,11 +21480,262 @@ return TargetLockController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="123">
+            <Item class="Folder" referent="137">
               <Properties>
                 <string name="Name">UI</string>
               </Properties>
-              <Item class="ModuleScript" referent="124">
+              <Item class="ModuleScript" referent="138">
+                <Properties>
+                  <string name="Name">CompassController</string>
+                  <string name="Source"><![CDATA[--!strict
+-- The top-bar compass. World positions are projected to bearings relative to the camera and laid on
+-- a 180-degree strip. Also owns the player's beacons and which quest NPCs are tracked.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Regions = require(Shared.Data.RegionDatabase)
+local NPCs = require(Shared.Data.NPCDatabase)
+local Progression = require(Shared.Config.ProgressionConfig)
+local SpatialMath = require(Shared.World.SpatialMath)
+local Janitor = require(Shared.Util.Janitor)
+local ProfileController = require(script.Parent.Parent.ProfileController)
+
+export type Poi = { key: string, kind: "Monolith" | "Beacon" | "NPC", title: string, x: number, z: number, id: string }
+
+local HALF_FIELD = 90 -- degrees either side of the camera
+local MAX_BEACONS = 5
+local PARCHMENT = Color3.fromRGB(232, 216, 180)
+local TRIM = Color3.fromRGB(168, 138, 84)
+local ICON = {
+	Monolith = { glyph = "◆", color = Color3.fromRGB(255, 196, 96) },
+	Beacon = { glyph = "▼", color = Color3.fromRGB(120, 210, 255) },
+	NPC = { glyph = "●", color = Color3.fromRGB(150, 230, 150) },
+}
+local HEADINGS = {
+	{ "N", 0, 20 }, { "·", 45, 16 }, { "E", 90, 20 }, { "·", 135, 16 },
+	{ "S", 180, 20 }, { "·", 225, 16 }, { "W", 270, 20 }, { "·", 315, 16 },
+}
+
+local player = Players.LocalPlayer
+local janitor = Janitor.new()
+local strip: Frame
+local headings: { TextLabel } = {}
+local markers: { [string]: { label: TextLabel, x: number } } = {}
+local beacons: { { x: number, z: number, id: string } } = {}
+local untracked: { [string]: boolean } = {}
+local beaconSerial = 0
+
+local CompassController = {}
+
+function CompassController.discovered(regionId: string): boolean
+	local snapshot = ProfileController.get()
+	if regionId == player:GetAttribute("OZ_Region") or regionId == Regions.Default then
+		return true
+	end
+	return snapshot ~= nil and snapshot.data.DiscoveredLocations["Region:" .. regionId] == true
+end
+
+function CompassController.beacons(): { { x: number, z: number, id: string } }
+	return beacons
+end
+
+function CompassController.addBeacon(x: number, z: number)
+	beaconSerial += 1
+	table.insert(beacons, { x = x, z = z, id = tostring(beaconSerial) })
+	if #beacons > MAX_BEACONS then
+		table.remove(beacons, 1)
+	end
+end
+
+function CompassController.removeBeacon(id: string)
+	for index, beacon in beacons do
+		if beacon.id == id then
+			table.remove(beacons, index)
+			return
+		end
+	end
+end
+
+function CompassController.isTracked(npc: string): boolean
+	return not untracked[npc]
+end
+
+function CompassController.toggleTracked(npc: string)
+	untracked[npc] = if untracked[npc] then nil else true
+end
+
+-- Everything worth pointing at, limited to regions the player has discovered.
+function CompassController.points(includeUntracked: boolean?): { Poi }
+	local list: { Poi } = {}
+	local function add(kind: "Monolith" | "Beacon" | "NPC", id: string, title: string, x: number, z: number)
+		local region = Regions.at(x, z)
+		if kind == "Beacon" or (region and CompassController.discovered(region.id)) then
+			table.insert(list, { key = kind .. ":" .. id, kind = kind, id = id, title = title, x = x, z = z })
+		end
+	end
+	local snapshot = ProfileController.get()
+	if snapshot then
+		for _, monolith in Progression.Monoliths do
+			if snapshot.data.DiscoveredLocations["Monolith:" .. monolith.id] then
+				add("Monolith", monolith.id, monolith.title, monolith.x, monolith.z)
+			end
+		end
+	end
+	for _, beacon in beacons do
+		add("Beacon", beacon.id, "Beacon", beacon.x, beacon.z)
+	end
+	for id, profile in NPCs.Profiles do
+		local index = player:GetAttribute("OZ_Npc_" .. id)
+		local spot = if type(index) == "number" then profile.spots[index] else nil
+		if spot and (includeUntracked or not untracked[id]) then
+			add("NPC", id, profile.name, spot.x, spot.z)
+		end
+	end
+	return list
+end
+
+-- Places a beacon where the camera looks, or clears the one you are standing beside.
+function CompassController.mark()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local camera = workspace.CurrentCamera
+	if not root or not root:IsA("BasePart") or not camera then
+		return
+	end
+	for _, beacon in beacons do
+		if (beacon.x - root.Position.X) ^ 2 + (beacon.z - root.Position.Z) ^ 2 < 25 * 25 then
+			CompassController.removeBeacon(beacon.id)
+			return
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character :: Instance }
+	local hit = workspace:Raycast(camera.CFrame.Position, camera.CFrame.LookVector * 500, params)
+	local point = if hit then hit.Position else root.Position + camera.CFrame.LookVector * 120
+	CompassController.addBeacon(point.X, point.Z)
+end
+
+local function update(dt: number)
+	local camera = workspace.CurrentCamera
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not camera or not root or not root:IsA("BasePart") then
+		strip.Visible = false
+		return
+	end
+	strip.Visible = true
+	local look = camera.CFrame.LookVector
+	local heading = SpatialMath.bearing(look.X, look.Z)
+	for index, entry in HEADINGS do
+		local offset = SpatialMath.relative(entry[2] :: number, heading)
+		local label = headings[index]
+		label.Visible = math.abs(offset) <= HALF_FIELD
+		label.Position = UDim2.fromScale(0.5 + offset / (HALF_FIELD * 2), 0.5)
+	end
+
+	local smoothing = 1 - math.exp(-14 * dt)
+	local seen: { [string]: boolean } = {}
+	for _, poi in CompassController.points() do
+		seen[poi.key] = true
+		local dx, dz = poi.x - root.Position.X, poi.z - root.Position.Z
+		local offset = SpatialMath.relative(SpatialMath.bearing(dx, dz), heading)
+		local target = 0.5 + math.clamp(offset, -HALF_FIELD, HALF_FIELD) / (HALF_FIELD * 2)
+		local marker = markers[poi.key]
+		if not marker then
+			local label = Instance.new("TextLabel")
+			label.Name = poi.key
+			label.AnchorPoint = Vector2.new(0.5, 0)
+			label.Size = UDim2.fromOffset(44, 30)
+			label.BackgroundTransparency = 1
+			label.Font = Enum.Font.Garamond
+			label.TextSize = 13
+			label.TextColor3 = ICON[poi.kind].color
+			label.TextStrokeTransparency = 0.4
+			label.ZIndex = 2
+			label.Parent = strip
+			marker = { label = label, x = target }
+			markers[poi.key] = marker
+		end
+		marker.x += (target - marker.x) * smoothing
+		marker.label.Position = UDim2.new(marker.x, 0, 0, 1)
+		marker.label.Text = `{ICON[poi.kind].glyph}\n{math.floor(math.sqrt(dx * dx + dz * dz))}`
+		-- things behind you linger faintly at the edge
+		marker.label.TextTransparency = if math.abs(offset) > HALF_FIELD then 0.65 else 0
+	end
+	for key, marker in markers do
+		if not seen[key] then
+			marker.label:Destroy()
+			markers[key] = nil
+		end
+	end
+end
+
+function CompassController.Init()
+	local gui = janitor:Add(Instance.new("ScreenGui"))
+	gui.Name = "OzCompass"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 2
+	strip = Instance.new("Frame")
+	strip.Name = "Strip"
+	strip.AnchorPoint = Vector2.new(0.5, 0)
+	strip.Position = UDim2.new(0.5, 0, 0, 8)
+	strip.Size = UDim2.new(0.34, 0, 0, 34)
+	strip.BackgroundColor3 = Color3.fromRGB(16, 13, 10)
+	strip.BackgroundTransparency = 0.55
+	strip.BorderSizePixel = 0
+	strip.ClipsDescendants = true
+	strip.Parent = gui
+	local limit = Instance.new("UISizeConstraint")
+	limit.MinSize = Vector2.new(240, 34)
+	limit.MaxSize = Vector2.new(520, 34)
+	limit.Parent = strip
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = TRIM
+	stroke.Transparency = 0.4
+	stroke.Parent = strip
+	table.clear(headings)
+	for _, entry in HEADINGS do
+		local label = Instance.new("TextLabel")
+		label.AnchorPoint = Vector2.new(0.5, 0.5)
+		label.Size = UDim2.fromOffset(24, 24)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.Garamond
+		label.Text = entry[1] :: string
+		label.TextSize = entry[3] :: number
+		label.TextColor3 = PARCHMENT
+		label.TextTransparency = 0.15
+		label.Parent = strip
+		table.insert(headings, label)
+	end
+	gui.Parent = player:WaitForChild("PlayerGui")
+end
+
+function CompassController.Start()
+	janitor:Add(RunService.RenderStepped:Connect(update))
+	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+		if not processed and input.KeyCode == Enum.KeyCode.B then
+			CompassController.mark()
+		end
+	end))
+end
+
+function CompassController.Destroy()
+	janitor:Cleanup()
+	table.clear(markers)
+	table.clear(beacons)
+	table.clear(untracked)
+	table.clear(headings)
+end
+
+return CompassController
+]]></string>
+                </Properties>
+              </Item>
+              <Item class="ModuleScript" referent="139">
                 <Properties>
                   <string name="Name">CreditsRollUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -18732,7 +21879,7 @@ return CreditsRollUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="125">
+              <Item class="ModuleScript" referent="140">
                 <Properties>
                   <string name="Name">DialogueUIController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -18998,7 +22145,7 @@ return DialogueUIController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="126">
+              <Item class="ModuleScript" referent="141">
                 <Properties>
                   <string name="Name">HUDController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -19401,7 +22548,7 @@ return HudController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="127">
+              <Item class="ModuleScript" referent="142">
                 <Properties>
                   <string name="Name">HUDLayout</string>
                   <string name="Source"><![CDATA[--!strict
@@ -19452,7 +22599,7 @@ return HUDLayout
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="128">
+              <Item class="ModuleScript" referent="143">
                 <Properties>
                   <string name="Name">ItemInspectUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -19695,7 +22842,7 @@ return ItemInspectUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="129">
+              <Item class="ModuleScript" referent="144">
                 <Properties>
                   <string name="Name">MenuController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -20021,7 +23168,7 @@ return MenuController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="130">
+              <Item class="ModuleScript" referent="145">
                 <Properties>
                   <string name="Name">StoryKit</string>
                   <string name="Source"><![CDATA[--!strict
@@ -20167,8 +23314,444 @@ return StoryKit
 ]]></string>
                 </Properties>
               </Item>
+              <Item class="ModuleScript" referent="146">
+                <Properties>
+                  <string name="Name">WorldMapController</string>
+                  <string name="Source"><![CDATA[--!strict
+-- The parchment world map (N, gamepad Select, or the MAP button): five art plates laid out as they
+-- lie in the world, fog over undiscovered regions, beacons, and fast travel between monoliths.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Regions = require(Shared.Data.RegionDatabase)
+local Bridge = require(Shared.Network.NetworkBridge)
+local Janitor = require(Shared.Util.Janitor)
+local SpatialMath = require(Shared.World.SpatialMath)
+local Compass = require(script.Parent.CompassController)
+local SoundController = require(script.Parent.Parent.SoundController)
+
+local PAPER = Color3.fromRGB(214, 190, 140)
+local INK = Color3.fromRGB(62, 42, 24)
+local FOG = Color3.fromRGB(176, 156, 118)
+local REASONS: { [string]: string } = {
+	Undiscovered = "Kindle that monolith first.", InCombat = "Not while in combat.",
+	Joined = "Monoliths sleep while worlds are joined.", RateLimited = "Slow down.",
+}
+
+local player = Players.LocalPlayer
+local janitor = Janitor.new()
+local markers = Janitor.new()
+local gui: ScreenGui
+local map: Frame
+local arrow: TextLabel
+local status: TextLabel
+local prompt: Frame
+local promptText: TextLabel
+local fogs: { [string]: Frame } = {}
+local unveiled: { [string]: boolean } = {}
+local destination: string? = nil
+local busy = false
+local elapsed = 0
+
+local WorldMapController = {}
+
+-- World (x, z) to map scale, north (-Z) up.
+function WorldMapController.project(x: number, z: number): (number, number)
+	local span = Regions.Extent * 2
+	return (x + Regions.Extent) / span, (z + Regions.Extent) / span
+end
+
+local function frame(parent: Instance, x: number, y: number, w: number, h: number, color: Color3, rotation: number?): Frame
+	local f = Instance.new("Frame")
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Position = UDim2.fromScale(x, y)
+	f.Size = UDim2.fromScale(w, h)
+	f.BackgroundColor3 = color
+	f.BorderSizePixel = 0
+	f.Rotation = rotation or 0
+	f.Parent = parent
+	return f
+end
+
+local function round(f: Frame, radius: number)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(radius, 0)
+	corner.Parent = f
+end
+
+local function ring(parent: Instance, x: number, y: number, size: number, color: Color3, thickness: number)
+	local f = frame(parent, x, y, size, size, color)
+	f.BackgroundTransparency = 1
+	round(f, 0.5)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color
+	stroke.Thickness = thickness
+	stroke.Parent = f
+end
+
+local function text(parent: Instance, value: string, x: number, y: number, w: number, h: number, color: Color3): TextLabel
+	local t = Instance.new("TextLabel")
+	t.AnchorPoint = Vector2.new(0.5, 0.5)
+	t.Position = UDim2.fromScale(x, y)
+	t.Size = UDim2.fromScale(w, h)
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.Garamond
+	t.TextScaled = true
+	t.TextWrapped = true
+	t.TextColor3 = color
+	t.Text = value
+	t.Parent = parent
+	return t
+end
+
+-- The five plates are drawn from shapes, so they need no uploaded images.
+local art: { [string]: (Frame) -> () } = {
+	Region1_Desolation = function(plate)
+		for i = 0, 5 do
+			local x, y = 0.15 + (i * 0.37) % 0.75, 0.22 + i * 0.12
+			local dune = frame(plate, x, y, 0.34, 0.035, Color3.fromRGB(150, 106, 58), if i % 2 == 0 then -7 else 5)
+			round(dune, 0.5)
+		end
+		frame(plate, 0.34, 0.46, 0.035, 0.18, INK, -6)
+		frame(plate, 0.41, 0.47, 0.035, 0.15, INK, 4)
+	end,
+	Region2_Gardens = function(plate)
+		for i = 0, 11 do
+			local x, y = 0.12 + (i * 0.31) % 0.78, 0.18 + (i * 0.23) % 0.68
+			local pool = frame(plate, x, y, 0.13, 0.13, Color3.fromRGB(58, 118, 98))
+			round(pool, 0.5)
+			pool.BackgroundTransparency = 0.25
+			ring(plate, x, y, 0.07, Color3.fromRGB(130, 210, 170), 1)
+		end
+	end,
+	Region3_Forges = function(plate)
+		for i = 0, 6 do
+			local x, y = 0.15 + (i * 0.29) % 0.72, 0.28 + (i * 0.19) % 0.56
+			frame(plate, x, y, 0.07, 0.2, Color3.fromRGB(86, 74, 70))
+			frame(plate, x, y - 0.11, 0.09, 0.03, Color3.fromRGB(226, 104, 36))
+		end
+	end,
+	Region4_Orrery = function(plate)
+		for i, size in { 0.72, 0.52, 0.32 } do
+			ring(plate, 0.5, 0.52, size, Color3.fromRGB(196, 160, 86), 2)
+			local angle = i * 2.1
+			local orb = frame(plate, 0.5 + math.cos(angle) * size / 2, 0.52 + math.sin(angle) * size / 2, 0.055, 0.055, Color3.fromRGB(232, 200, 120))
+			round(orb, 0.5)
+		end
+		round(frame(plate, 0.5, 0.52, 0.1, 0.1, Color3.fromRGB(150, 140, 240)), 0.5)
+	end,
+	Region5_Necropolis = function(plate)
+		local gold = Color3.fromRGB(220, 172, 60)
+		local disc = frame(plate, 0.5, 0.42, 0.34, 0.34, Color3.fromRGB(12, 10, 8))
+		round(disc, 0.5)
+		ring(plate, 0.5, 0.42, 0.36, gold, 3)
+		for i = 0, 6 do
+			local x = 0.14 + i * 0.12
+			frame(plate, x, 0.8, 0.035, 0.14 + (i % 3) * 0.05, gold)
+		end
+	end,
+}
+
+local PLATE_COLOR: { [string]: Color3 } = {
+	Region1_Desolation = Color3.fromRGB(208, 170, 108), Region2_Gardens = Color3.fromRGB(94, 132, 104),
+	Region3_Forges = Color3.fromRGB(144, 128, 120), Region4_Orrery = Color3.fromRGB(58, 52, 100),
+	Region5_Necropolis = Color3.fromRGB(44, 36, 26),
+}
+
+local function hidePrompt()
+	prompt.Visible = false
+	destination = nil
+end
+
+local function pin(x: number, z: number, glyph: string, caption: string, color: Color3, activate: () -> ())
+	local u, v = WorldMapController.project(x, z)
+	local button = markers:Add(Instance.new("TextButton"))
+	button.AnchorPoint = Vector2.new(0.5, 0.5)
+	button.Position = UDim2.fromScale(u, v)
+	button.Size = UDim2.fromOffset(30, 30)
+	button.BackgroundTransparency = 1
+	button.Font = Enum.Font.Garamond
+	button.Text = glyph
+	button.TextSize = 22
+	button.TextColor3 = color
+	button.TextStrokeTransparency = 0.2
+	button.ZIndex = 6
+	button.Parent = map
+	local note = Instance.new("TextLabel")
+	note.AnchorPoint = Vector2.new(0.5, 0)
+	note.Position = UDim2.new(0.5, 0, 1, -6)
+	note.Size = UDim2.fromOffset(150, 14)
+	note.BackgroundTransparency = 1
+	note.Font = Enum.Font.Garamond
+	note.Text = caption
+	note.TextSize = 12
+	note.TextColor3 = Color3.fromRGB(244, 232, 206)
+	note.TextStrokeTransparency = 0.25
+	note.ZIndex = 6
+	note.Parent = button
+	markers:Add(button.Activated:Connect(function()
+		activate()
+	end))
+end
+
+function WorldMapController.refresh()
+	markers:Cleanup()
+	for _, region in Regions.List do
+		local fog = fogs[region.id]
+		local known = Compass.discovered(region.id)
+		if known and not unveiled[region.id] then
+			unveiled[region.id] = true
+			TweenService:Create(fog, TweenInfo.new(1.6, Enum.EasingStyle.Sine), { BackgroundTransparency = 1 }):Play()
+			for _, child in fog:GetChildren() do
+				if child:IsA("TextLabel") then
+					TweenService:Create(child, TweenInfo.new(0.8), { TextTransparency = 1 }):Play()
+				end
+			end
+		elseif not known then
+			unveiled[region.id] = nil
+			fog.BackgroundTransparency = 0.02
+			for _, child in fog:GetChildren() do
+				if child:IsA("TextLabel") then
+					child.TextTransparency = 0
+				end
+			end
+		end
+	end
+	for _, poi in Compass.points(true) do
+		if poi.kind == "Monolith" then
+			pin(poi.x, poi.z, "◆", poi.title, Color3.fromRGB(255, 190, 80), function()
+				destination = poi.id
+				promptText.Text = `Travel to {poi.title}?\nThe world will reset as you rest.`
+				prompt.Visible = true
+			end)
+		elseif poi.kind == "Beacon" then
+			pin(poi.x, poi.z, "▼", "", Color3.fromRGB(100, 200, 255), function()
+				Compass.removeBeacon(poi.id)
+				WorldMapController.refresh()
+			end)
+		else
+			local tracked = Compass.isTracked(poi.id)
+			pin(poi.x, poi.z, if tracked then "●" else "○", poi.title, Color3.fromRGB(150, 235, 150), function()
+				Compass.toggleTracked(poi.id)
+				WorldMapController.refresh()
+			end)
+		end
+	end
+end
+
+function WorldMapController.isOpen(): boolean
+	return gui.Enabled
+end
+
+function WorldMapController.open(value: boolean)
+	gui.Enabled = value
+	hidePrompt()
+	status.Text = ""
+	if value then
+		WorldMapController.refresh()
+		SoundController.play("Journal")
+	else
+		markers:Cleanup()
+	end
+end
+
+function WorldMapController.toggle()
+	WorldMapController.open(not gui.Enabled)
+end
+
+-- Confirms the pending fast travel.
+function WorldMapController.travel()
+	local id = destination
+	if not id or busy then
+		return
+	end
+	busy = true
+	hidePrompt()
+	janitor:Add(task.spawn(function()
+		local result = Bridge.call("MapTravel", { id = id })
+		busy = false
+		if result.ok then
+			WorldMapController.open(false)
+		else
+			status.Text = REASONS[result.error or ""] or "That did not work."
+		end
+	end), nil, "travel")
+end
+
+local function update(dt: number)
+	if not gui.Enabled then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local camera = workspace.CurrentCamera
+	if root and root:IsA("BasePart") and camera then
+		local u, v = WorldMapController.project(root.Position.X, root.Position.Z)
+		arrow.Position = UDim2.fromScale(u, v)
+		local look = camera.CFrame.LookVector
+		arrow.Rotation = SpatialMath.bearing(look.X, look.Z)
+	end
+	elapsed += dt
+	if elapsed > 2 then
+		elapsed = 0
+		WorldMapController.refresh()
+	end
+end
+
+local function button(parent: Instance, caption: string, position: UDim2, size: UDim2): TextButton
+	local b = Instance.new("TextButton")
+	b.AnchorPoint = Vector2.new(0.5, 0.5)
+	b.Position = position
+	b.Size = size
+	b.BackgroundColor3 = INK
+	b.BorderSizePixel = 0
+	b.Font = Enum.Font.Garamond
+	b.Text = caption
+	b.TextSize = 16
+	b.TextColor3 = PAPER
+	b.Parent = parent
+	return b
+end
+
+function WorldMapController.Init()
+	gui = janitor:Add(Instance.new("ScreenGui"))
+	gui.Name = "OzWorldMap"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 5
+	gui.Enabled = false
+
+	local sheet = Instance.new("Frame")
+	sheet.AnchorPoint = Vector2.new(0.5, 0.5)
+	sheet.Position = UDim2.fromScale(0.5, 0.5)
+	sheet.Size = UDim2.fromScale(0.94, 0.94)
+	sheet.BackgroundColor3 = PAPER
+	sheet.Active = true
+	sheet.Parent = gui
+	local square = Instance.new("UIAspectRatioConstraint")
+	square.Parent = sheet
+	local border = Instance.new("UIStroke")
+	border.Color = INK
+	border.Thickness = 4
+	border.Parent = sheet
+
+	map = frame(sheet, 0.5, 0.5, 0.9, 0.9, PAPER)
+	map.BackgroundTransparency = 1
+	table.clear(fogs)
+	table.clear(unveiled)
+	for _, region in Regions.List do
+		local u0, v0 = WorldMapController.project(region.minX, region.minZ)
+		local u1, v1 = WorldMapController.project(region.maxX, region.maxZ)
+		local plate = frame(map, (u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0, PLATE_COLOR[region.id])
+		plate.ClipsDescendants = true
+		local edge = Instance.new("UIStroke")
+		edge.Color = INK
+		edge.Thickness = 2
+		edge.Parent = plate
+		art[region.id](plate)
+		text(plate, region.displayName, 0.5, 0.09, 0.9, 0.13,
+			if region.id == "Region1_Desolation" or region.id == "Region3_Forges" then INK else Color3.fromRGB(240, 222, 180))
+		local fog = frame(plate, 0.5, 0.5, 1, 1, FOG)
+		fog.ZIndex = 4
+		text(fog, "UNCHARTED", 0.5, 0.5, 0.8, 0.12, INK).ZIndex = 5
+		fogs[region.id] = fog
+	end
+	text(sheet, "N\n▲", 0.9, 0.13, 0.08, 0.1, INK)
+	text(sheet, "Click a monolith to travel. Click open ground to set a beacon.", 0.18, 0.86, 0.26, 0.1, INK)
+
+	arrow = text(map, "▲", 0.5, 0.5, 0.035, 0.035, Color3.fromRGB(255, 255, 255))
+	arrow.TextStrokeTransparency = 0
+	arrow.ZIndex = 7
+
+	status = text(sheet, "", 0.82, 0.87, 0.26, 0.06, Color3.fromRGB(150, 40, 30))
+	local close = button(sheet, "CLOSE", UDim2.fromScale(0.09, 0.07), UDim2.fromOffset(84, 30))
+	janitor:Add(close.Activated:Connect(function()
+		WorldMapController.open(false)
+	end))
+	close.Modal = true -- frees the mouse while the map is up
+
+	-- a transparent sheet under the pins catches clicks for beacons
+	local ground = Instance.new("TextButton")
+	ground.Size = UDim2.fromScale(1, 1)
+	ground.BackgroundTransparency = 1
+	ground.Text = ""
+	ground.ZIndex = 5
+	ground.Parent = map
+	janitor:Add(ground.Activated:Connect(function(input: InputObject)
+		if prompt.Visible then
+			hidePrompt()
+			return
+		end
+		-- InputObject positions share the coordinate space of AbsolutePosition (mouse and touch alike)
+		local point = input.Position
+		local size = map.AbsoluteSize
+		local u = (point.X - map.AbsolutePosition.X) / size.X
+		local v = (point.Y - map.AbsolutePosition.Y) / size.Y
+		local x, z = (u * 2 - 1) * Regions.Extent, (v * 2 - 1) * Regions.Extent
+		if Regions.at(x, z) then
+			Compass.addBeacon(x, z)
+			WorldMapController.refresh()
+		end
+	end))
+
+	prompt = frame(sheet, 0.5, 0.5, 0.5, 0.22, Color3.fromRGB(232, 214, 170))
+	prompt.ZIndex = 10
+	prompt.Active = true
+	prompt.Visible = false
+	local outline = Instance.new("UIStroke")
+	outline.Color = INK
+	outline.Thickness = 3
+	outline.Parent = prompt
+	promptText = text(prompt, "", 0.5, 0.33, 0.9, 0.42, INK)
+	promptText.ZIndex = 11
+	local yes = button(prompt, "TRAVEL", UDim2.fromScale(0.32, 0.76), UDim2.fromScale(0.28, 0.26))
+	local no = button(prompt, "STAY", UDim2.fromScale(0.68, 0.76), UDim2.fromScale(0.28, 0.26))
+	yes.ZIndex, no.ZIndex = 11, 11
+	janitor:Add(yes.Activated:Connect(WorldMapController.travel))
+	janitor:Add(no.Activated:Connect(hidePrompt))
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	-- beside JOURNAL and GEAR; touch screens also get a beacon button
+	local touch = UserInputService.TouchEnabled
+	local hud = janitor:Add(Instance.new("ScreenGui"))
+	hud.Name = "OzMapButtons"
+	hud.ResetOnSpawn = false
+	hud.DisplayOrder = 3
+	hud.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	local open = button(hud, if touch then "MAP" else "MAP [N]", UDim2.new(1, -286, 0, 60), UDim2.fromOffset(104, 40))
+	janitor:Add(open.Activated:Connect(WorldMapController.toggle))
+	if touch then
+		local mark = button(hud, "MARK", UDim2.new(1, -62, 0, 108), UDim2.fromOffset(104, 40))
+		janitor:Add(mark.Activated:Connect(Compass.mark))
+	end
+	hud.Parent = player:WaitForChild("PlayerGui")
+end
+
+function WorldMapController.Start()
+	janitor:Add(RunService.Heartbeat:Connect(update))
+	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+		if input.KeyCode == Enum.KeyCode.ButtonSelect or (not processed and input.KeyCode == Enum.KeyCode.N) then
+			WorldMapController.toggle()
+		end
+	end))
+end
+
+function WorldMapController.Destroy()
+	markers:Cleanup()
+	janitor:Cleanup()
+	table.clear(fogs)
+	table.clear(unveiled)
+end
+
+return WorldMapController
+]]></string>
+                </Properties>
+              </Item>
             </Item>
-            <Item class="ModuleScript" referent="131">
+            <Item class="ModuleScript" referent="147">
               <Properties>
                 <string name="Name">VFXSoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -20647,7 +24230,7 @@ return VFXSoundController
               </Properties>
             </Item>
           </Item>
-          <Item class="LocalScript" referent="132">
+          <Item class="LocalScript" referent="148">
             <Properties>
               <string name="Name">Main</string>
               <string name="Source"><![CDATA[--!strict
@@ -20666,7 +24249,11 @@ local MenuController = require(Controllers.UI.MenuController)
 local CharacterController = require(Controllers.CharacterController)
 local AnimationController = require(Controllers.AnimationController)
 local InputController = require(Controllers.InputController)
-local AtmosphereController = require(Controllers.AtmosphereController)
+local WeatherClientController = require(Controllers.OpenWorld.WeatherClientController)
+local BiomeClientController = require(Controllers.OpenWorld.BiomeClientController)
+local FieldBossController = require(Controllers.OpenWorld.FieldBossController)
+local CompassController = require(Controllers.UI.CompassController)
+local WorldMapController = require(Controllers.UI.WorldMapController)
 local LockOnController = require(Controllers.LockOnController)
 local ProfileController = require(Controllers.ProfileController)
 local InventoryController = require(Controllers.InventoryController)
@@ -20683,8 +24270,8 @@ local EndingController = require(Controllers.EndingController)
 local order = {
 	SoundController, CameraController, HudController, ProfileController, InventoryController, MenuController,
 	InteractionController, VFXSoundController, CharacterController, AnimationController, InputController,
-	AtmosphereController, LockOnController, DiscoveryController, MobileHUDController, CinematicController,
-	LoreController, DialogueUIController, ItemInspectUI, CreditsRollUI, EndingController,
+	WeatherClientController, BiomeClientController, LockOnController, DiscoveryController, MobileHUDController, CinematicController,
+	LoreController, DialogueUIController, ItemInspectUI, CreditsRollUI, EndingController, CompassController, WorldMapController, FieldBossController,
 }
 
 for _, controller in order do
@@ -20712,13 +24299,16 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="133">
+  <Item class="Workspace" referent="149">
     <Properties>
       <string name="Name">Workspace</string>
+      <BinaryString name="AttributesSerialize">AQAAABMAAABPWl9VbmxvY2tBbGxSZWdpb25zAwE=</BinaryString>
       <bool name="NeedsPivotMigration">false</bool>
-      <bool name="StreamingEnabled">false</bool>
+      <bool name="StreamingEnabled">true</bool>
+      <int name="StreamingMinRadius">192</int>
+      <int name="StreamingTargetRadius">640</int>
     </Properties>
-    <Item class="SpawnLocation" referent="134">
+    <Item class="SpawnLocation" referent="150">
       <Properties>
         <string name="Name">SpawnLocation</string>
         <bool name="Anchored">true</bool>

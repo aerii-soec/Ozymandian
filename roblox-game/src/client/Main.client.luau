@@ -14,7 +14,11 @@ local MenuController = require(Controllers.UI.MenuController)
 local CharacterController = require(Controllers.CharacterController)
 local AnimationController = require(Controllers.AnimationController)
 local InputController = require(Controllers.InputController)
-local AtmosphereController = require(Controllers.AtmosphereController)
+local WeatherClientController = require(Controllers.OpenWorld.WeatherClientController)
+local BiomeClientController = require(Controllers.OpenWorld.BiomeClientController)
+local FieldBossController = require(Controllers.OpenWorld.FieldBossController)
+local CompassController = require(Controllers.UI.CompassController)
+local WorldMapController = require(Controllers.UI.WorldMapController)
 local LockOnController = require(Controllers.LockOnController)
 local ProfileController = require(Controllers.ProfileController)
 local InventoryController = require(Controllers.InventoryController)
@@ -31,8 +35,8 @@ local EndingController = require(Controllers.EndingController)
 local order = {
 	SoundController, CameraController, HudController, ProfileController, InventoryController, MenuController,
 	InteractionController, VFXSoundController, CharacterController, AnimationController, InputController,
-	AtmosphereController, LockOnController, DiscoveryController, MobileHUDController, CinematicController,
-	LoreController, DialogueUIController, ItemInspectUI, CreditsRollUI, EndingController,
+	WeatherClientController, BiomeClientController, LockOnController, DiscoveryController, MobileHUDController, CinematicController,
+	LoreController, DialogueUIController, ItemInspectUI, CreditsRollUI, EndingController, CompassController, WorldMapController, FieldBossController,
 }
 
 for _, controller in order do

@@ -14,7 +14,7 @@ local StanzaData = require(ReplicatedStorage.StanzaData)
 local JournalGui = require(script.Parent.JournalGui)
 local SoundController = require(script.Parent.SoundController)
 local HudController = require(script.Parent.UI.HUDController)
-local AtmosphereController = require(script.Parent.AtmosphereController)
+local BiomeClientController = require(script.Parent.OpenWorld.BiomeClientController)
 
 local ACTION = "OzJournal"
 
@@ -115,7 +115,7 @@ local function examined()
 	SoundController.play("Discover")
 	if have == bit32.lshift(1, #StanzaData) - 1 then
 		HudController.banner("BOUNDLESS AND BARE", Color3.fromRGB(245, 205, 130), 6)
-		AtmosphereController.climax()
+		BiomeClientController.climax()
 	end
 end
 
