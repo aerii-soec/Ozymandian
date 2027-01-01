@@ -1783,6 +1783,64 @@ return ProgressionConfig
           </Item>
           <Item class="ModuleScript" referent="20">
             <Properties>
+              <string name="Name">ReleaseContent</string>
+              <string name="Source"><![CDATA[--!strict
+-- Release availability is independent of permanent player achievements and Studio flags.
+local Regions = require(script.Parent.Parent.Data.RegionDatabase)
+local Progression = require(script.Parent.ProgressionConfig)
+
+local arenas: { [string]: string } = table.freeze({
+	khem_ra = "GatesOfDustArena",
+	ankh_vor = "BoneDunesArena",
+})
+
+local Release = {
+	legacyCourt = false,
+	wardens = false,
+	fieldBosses = false,
+	endings = false,
+	invasions = false,
+}
+
+function Release.boss(id: string, arenaId: string?): boolean
+	local expected = arenas[id]
+	return expected ~= nil and (arenaId == nil or arenaId == expected)
+end
+
+function Release.region(id: string): boolean
+	return id == "Region1_Desolation"
+end
+
+function Release.contains(x: number, z: number): boolean
+	local region = Regions.at(x, z)
+	return region ~= nil and Release.region(region.id)
+end
+
+function Release.monolith(id: string): boolean
+	local site = Progression.monolith(id)
+	return site.id == id and Release.contains(site.x, site.z) and Release.contains(site.x, site.z + 6)
+end
+
+-- Never rewrite an old checkpoint just because its region is temporarily unavailable.
+function Release.spawn(id: string): Progression.Monolith
+	return Progression.monolith(if Release.monolith(id) then id else "Threshold")
+end
+
+-- Recovery and its guide must agree for drops saved beyond a closed border.
+function Release.recovery(x: number, y: number, z: number): Vector3
+	if Release.contains(x, z) then
+		return Vector3.new(x, y, z)
+	end
+	local camp = Progression.monolith("Threshold")
+	return Vector3.new(camp.x - 6, 1.5, camp.z - 5)
+end
+
+return table.freeze(Release)
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="21">
+            <Properties>
               <string name="Name">StoryConfig</string>
               <string name="Source"><![CDATA[--!strict
 -- Numbers for the story systems: the Sunken Throne, the three lesser bosses and New Game+.
@@ -1882,7 +1940,7 @@ return StoryConfig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="21">
+          <Item class="ModuleScript" referent="22">
             <Properties>
               <string name="Name">WorldConfig</string>
               <string name="Source"><![CDATA[--!strict
@@ -1970,7 +2028,7 @@ return WorldConfig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="22">
+          <Item class="ModuleScript" referent="23">
             <Properties>
               <string name="Name">WorldObjectConfig</string>
               <string name="Source"><![CDATA[--!strict
@@ -2018,7 +2076,7 @@ WorldObjectConfig.Traveller = {
 		"Rest at the monoliths. The sand gives back what it took, and so do its dead.",
 		"If you fall, your essence waits where you fell. Fall again first and it is gone for good.",
 		"The greatsword by the broken legs will drag any arm too weak to carry it.",
-		"Beyond the fog he still commands the mighty to despair.",
+		"Khem-Ra keeps the Gates of Dust. Ankh-Vor circles the Bone Dunes. Even if both fall, the canal stays sealed.",
 	},
 }
 
@@ -2027,11 +2085,11 @@ return WorldObjectConfig
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="23">
+        <Item class="Folder" referent="24">
           <Properties>
             <string name="Name">Data</string>
           </Properties>
-          <Item class="ModuleScript" referent="24">
+          <Item class="ModuleScript" referent="25">
             <Properties>
               <string name="Name">BiomeDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2170,7 +2228,7 @@ return BiomeDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="25">
+          <Item class="ModuleScript" referent="26">
             <Properties>
               <string name="Name">BossDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2263,7 +2321,7 @@ for _, entry in list do
 end
 byId.khem_ra.implemented = true
 byId.ankh_vor.implemented = true
-byId.ozymandias.implemented = true -- the Colossus court (BossAIService) reports its kill here
+-- Ozymandias is reserved for the final encounter. The old court grants no story credit.
 
 local BossDatabase = {}
 BossDatabase.List = list
@@ -2292,7 +2350,7 @@ return BossDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="26">
+          <Item class="ModuleScript" referent="27">
             <Properties>
               <string name="Name">EndingCutscenes</string>
               <string name="Source"><![CDATA[--!strict
@@ -2455,7 +2513,7 @@ return EndingCutscenes
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="27">
+          <Item class="ModuleScript" referent="28">
             <Properties>
               <string name="Name">FieldBossDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2579,7 +2637,7 @@ return FieldBossDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="28">
+          <Item class="ModuleScript" referent="29">
             <Properties>
               <string name="Name">InscriptionData</string>
               <string name="Source"><![CDATA[--!strict
@@ -2695,7 +2753,7 @@ return InscriptionData
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="29">
+          <Item class="ModuleScript" referent="30">
             <Properties>
               <string name="Name">ItemDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2879,7 +2937,7 @@ return ItemDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="30">
+          <Item class="ModuleScript" referent="31">
             <Properties>
               <string name="Name">ItemLoreDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -3186,7 +3244,7 @@ return ItemLoreDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="31">
+          <Item class="ModuleScript" referent="32">
             <Properties>
               <string name="Name">NPCDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -3237,7 +3295,7 @@ local handMetal = choice("give", "Hand over three Star-Metal Remnants", "paid", 
 	{ kind = "take", key = "star_metal", amount = 3 },
 	{ kind = "giveOnce", key = "glass_eyed_remnant" },
 	flag("mika_paid"),
-}, "Requires 3 Star-Metal Remnants")
+}, "Bring 3 remnants. The stone brothers west of the Sunken Gate carry them.")
 local refuseMetal = choice("refuse", "Refuse", "refused", METAL)
 local crushMetal = choice("crush", "Grind a remnant under your heel", "crushed", { item = "star_metal", notFlags = { "mika_paid" } }, {
 	{ kind = "take", key = "star_metal", amount = 1 },
@@ -3260,7 +3318,7 @@ local mika: Types.NPCProfile = {
 			}),
 			say("real", "A stove warms you. Still... you said it without looking up first, and I find that I like you for it.", "task"),
 			say("unsure", "Good. That is the only answer the observatory would have accepted, and they are all dead of being right.", "task"),
-			say("task", "The constructs hoard a black iron that fell through the sky when it cracked. Bring me three remnants. If there is metal from beyond the blue, then there is a beyond."),
+			say("task", "The stone brothers west of the Sunken Gate carry iron from the sky. Rest at a monolith and they rise again. Bring me three remnants. If there is metal from beyond the blue, then there is a beyond."),
 			ask("again", "The light-footed one. Have you brought me something from the other side of the sky?", {
 				handMetal, refuseMetal, crushMetal,
 				choice("sun", "\"Why do you doubt the sun?\"", "why"),
@@ -3271,22 +3329,22 @@ local mika: Types.NPCProfile = {
 			paid, refused, crushed,
 		}),
 		PostBoss1 = tree({ branch("done", { flags = { "mika_paid" } }), branch("main") }, {
-			ask("main", "Something very large has stopped walking. I felt it in the soles of my feet. Did the king say anything, as he fell? No... he would have thought you were applauding.", {
+			ask("main", "One watch has ended. I felt it in the soles of my feet. The king used to ask me what such tremors meant.", {
 				handMetal, refuseMetal, crushMetal,
 				choice("king", "\"What was he to you?\"", "king"),
 				leave(),
 			}),
 			say("king", "An employer. He asked me for an omen of eternity. I gave him a very long one and did not mention that it was about a tortoise."),
-			say("done", "One colossus less between me and the horizon. The iron hums when you come near. I think it likes that you keep moving."),
+			say("done", "One shadow less between me and the horizon. The iron hums when you come near. I think it likes that you keep moving."),
 			paid, refused, crushed,
 		}),
-		PostBoss2 = tree({ branch("taught", { flags = { "knows_extinguish" } }), branch("main") }, {
+		PostBoss2 = tree({ branch("taught", { flags = { "knows_extinguish", "mika_paid" } }), branch("main") }, {
 			ask("main", "Two of the great ones have laid down, and the noon has begun to flicker. You have noticed? Every seventh breath. The lamp is low.", {
 				handMetal, refuseMetal, crushMetal,
 				choice("lamp", "\"Can it be put out?\"", "teach"),
 				leave(),
 			}),
-			say("teach", "Anything that is lit can be. The throne holds the wick. Sit, and do not feed it. It will beg, in the voices of the people inside. Let it. They have earned an evening.", nil, { flag("knows_extinguish") }),
+			say("teach", "Anything that is lit can be. But the wick is far beyond the canal. For now, listen to the dark between those flickers.", nil, { flag("knows_extinguish") }),
 			say("taught", "I have told you how a lamp ends. Whether you do it is not astronomy."),
 			paid, refused, crushed,
 		}),
@@ -3348,7 +3406,7 @@ local kaelen: Types.NPCProfile = {
 			rest, scorned,
 		}),
 		PostBoss1 = tree({ branch("rested", { flags = { "kaelen_rewarded" } }), branch("main") }, {
-			ask("main", "You broke the king's great shape. I should cut you down for it. I find I would rather ask after my brothers.", {
+			ask("main", "One guardian has fallen. My brothers still hold the Sunken Gate. Tell me, did you pass them?", {
 				kaelenReward,
 				choice("accept", "\"I will end their watch.\"", "accepted", { notFlags = { "kaelen_accepted", "kaelen_rewarded" } }, { flag("kaelen_accepted") }),
 				kaelenScorn,
@@ -3357,16 +3415,18 @@ local kaelen: Types.NPCProfile = {
 			}),
 			say("accepted", "West of the gate. Two. Do not let them see your face; it will only confuse them."),
 			say("king", "No. I waited for the order nine hundred years. It occurs to me now that he may simply have forgotten us. That is worse than being refused."),
-			say("rested", "The king is down and the gate is quiet. I am a man without a sentence to finish."),
+			say("rested", "My brothers sleep and the gate is quiet. I am a man without a sentence to finish."),
 			rest, scorned,
 		}),
 		PostBoss2 = tree({ branch("rested", { flags = { "kaelen_rewarded" } }), branch("main") }, {
-			ask("main", "The stone has reached my ribs. Speak up; breathing is loud work.", {
+			ask("main", "The stone has reached my ribs. My brothers stand west of the Sunken Gate. Will you free them?", {
 				kaelenReward,
+				choice("accept", "\"I will end their watch.\"", "accepted", { notFlags = { "kaelen_accepted", "kaelen_rewarded" } }, { flag("kaelen_accepted") }),
 				kaelenScorn,
 				choice("girl", "\"The child under the lintel. Did she live?\"", "girl"),
 				leave(),
 			}),
+			say("accepted", "Two of them, just west of the Sunken Gate. Come back when they can rest."),
 			say("girl", "She lived. Small, royal linen, moth dust on her fingers. She should have been in the vault below. She had come up to ask when her father was coming."),
 			say("rested", "Strange. The stone stopped at the ribs when they were freed. I think it was their weight I was carrying."),
 			rest, scorned,
@@ -3464,8 +3524,8 @@ local vael: Types.NPCProfile = {
 			"You again? Good. Good. I was counting my stock and got to... I got to a number. Buy something so there is less to count.",
 			"Welcome, welcome, w-welcome. I have sold my second boots. I think they were second. Have you seen a little girl? Never mind. Wares!"),
 		PostBoss1 = scavenger(
-			"The big fellow fell over, did he? Marvellous for business. All that rubble. I have had my eye on his toenail for years.",
-			"When he fell the ground jumped and everything in my pack changed places. Now I do not know which thing is the important one.",
+			"One guardian down! Marvellous for business. Travellers are coming back with pockets full of gold.",
+			"When the guardian fell the ground jumped and everything in my pack changed places. Now I do not know which thing is the important one.",
 			"Who felled... who fell? I wrote my name on my arm. It says VAEL. Is that the name of the shop?",
 			{ choice("ash", "\"You are wrapped in rags under that coat.\"", "ash") },
 			{ say("ash", "For the draught. Only for the draught. If a finger comes off I sell it; waste nothing.") }),
@@ -3493,6 +3553,11 @@ local giveShard = choice("shard", "Hand over the Glass Shard", "shard", SHARD, {
 	{ kind = "giveOnce", key = "shard_desolation" },
 	flag("maiden_shard"),
 })
+-- The merchant may already be gone on an older save. Recover his stock only once.
+local recoverShard = choice("pack", "Search Vael's abandoned pack for glass", "pack", {
+	flags = { "vael_slain" }, noItem = "glass_shard", notFlags = { "maiden_shard", "got:glass_shard" },
+}, { { kind = "giveOnce", key = "glass_shard" } })
+local pack = say("pack", "He left that bundle at the foot of my stone. Hold the shard up to the sun. Do you see the little hand on the dial?")
 local refuseShard = choice("refuse", "Refuse", "refused", SHARD)
 local shard = say("shard", "Noon. It still says noon. My father hung this above my window so I would never have a bedtime. Thank you. Take these; I have been saving them for someone who gives things back.")
 local declined = say("refused", "As you like. It is a poor thing to carry. It will keep telling you that there is still time.")
@@ -3507,48 +3572,48 @@ local maiden: Types.NPCProfile = {
 			say("meet", "You woke. Most do not, any more. I tend the withered stones, and I count what travellers gather. Essence is only other people's time. Spend it kindly.", "meet2", { flag("maiden_met") }),
 			say("meet2", "Rest at a monolith and I can set what you carry into your body. It costs more each time. Becoming always does.", "main"),
 			ask("main", "What do you need, traveller?", {
-				guide, giveShard, refuseShard,
+				guide, giveShard, refuseShard, recoverShard,
 				choice("how", "\"How do I grow stronger?\"", "how"),
 				choice("who", "\"Who are you?\"", "who"),
 				leave(),
 			}),
 			say("how", "Vigor keeps you standing. Endurance keeps you moving. Strength and Dexterity wake your weapon. Resonance... Resonance means the dead are more generous to you."),
 			say("who", "Someone who was told to stay and keep the moths off. I have forgotten what moths. Ask me something with an answer."),
-			guided, shard, declined,
+			guided, shard, declined, pack,
 		}),
 		PostBoss1 = tree({ branch("main") }, {
-			ask("main", "You went into the court. Did he... did the great one see you? He does not see anyone small. Do not take it to heart.", {
-				guide, giveShard, refuseShard,
+			ask("main", "One of the guardians has fallen. I wonder if the king heard it. He never heard anyone small.", {
+				guide, giveShard, refuseShard, recoverShard,
 				choice("name", "\"You speak as though you knew him.\"", "name"),
 				leave(),
 			}),
 			say("name", "He had a way of frowning while he listened, as if your words were the wrong weight. I... how would I know that? Rest. I am tired.", nil, { flag("maiden_hint") }),
-			guided, shard, declined,
+			guided, shard, declined, pack,
 		}),
 		PostBoss2 = tree({ branch("known", { flags = { "maiden_truth" } }), branch("main") }, {
 			ask("main", "Things are coming back to me with the flickering. A vault. Linen that smelled of cedar. A very tall man lifting me to see a statue of himself.", {
-				guide, giveShard, refuseShard,
-				choice("daughter", "\"You are his daughter.\"", "daughter", { flags = { "maiden_hint" } }, nil, "Ask her about him once one colossus has fallen"),
+				guide, giveShard, refuseShard, recoverShard,
+				choice("daughter", "\"You are his daughter.\"", "daughter", { flags = { "maiden_hint" } }, nil, "Ask her name, then speak to her again."),
 				choice("press", "\"What is your name?\"", "press"),
 				leave(),
 			}),
 			say("press", "Amu... It stops there. The rest is behind a door, and someone told me to wait beside it.", nil, { flag("maiden_hint") }),
 			say("daughter", "Amunet. Last child of Ozymandias. He said he would come down for me after the ceremony. I have been very good. I have waited so long.", "daughter2", { flag("maiden_truth"), flag("knows_extinguish") }),
-			say("daughter2", "The noon is him still refusing. If you reach his chair, you may let him stop. I will not hate you for it."),
-			ask("known", "You know what I am now, and you still come to have your strength counted. That is kind.", { guide, giveShard, refuseShard, leave() }),
-			guided, shard, declined,
+			say("daughter2", "The noon is him still refusing. Even now I wait for his footsteps. The canal is silent."),
+			ask("known", "You know what I am now, and you still come to have your strength counted. That is kind.", { guide, giveShard, refuseShard, recoverShard, leave() }),
+			guided, shard, declined, pack,
 		}),
 		Endgame = tree({ branch("main", { flags = { "maiden_truth" } }), branch("reveal") }, {
 			say("reveal", "I remember it all. I am Amunet, last daughter of Ozymandias, and the moths never came, and neither did he.", "main", { flag("maiden_truth"), flag("knows_extinguish") }),
 			ask("main", "The throne is below the sand behind the court. Whatever you choose there, choose it as yourself, and not as him.", {
-				guide, giveShard, refuseShard,
+				guide, giveShard, refuseShard, recoverShard,
 				choice("you", "\"What would you choose?\"", "you"),
 				choice("claim", "\"I will take his crown.\"", "claim", nil, { flag("maiden_hostile") }),
 				leave(),
 			}),
 			say("you", "An evening. Just one. I have never seen the sun go down, and I am nine hundred and seven years old."),
 			say("claim", "...Then you have already begun to frown while you listen."),
-			guided, shard, declined,
+			guided, shard, declined, pack,
 		}),
 		Hostile = tree({ branch("main") }, {
 			ask("main", "Your Majesty. I will count your strength, since that is what daughters of this house do. Please do not ask me for more than that.", {
@@ -3590,7 +3655,7 @@ return NPCDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="32">
+          <Item class="ModuleScript" referent="33">
             <Properties>
               <string name="Name">ProgressionFlags</string>
               <string name="Source"><![CDATA[--!strict
@@ -3789,7 +3854,7 @@ return ProgressionFlags
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="33">
+          <Item class="ModuleScript" referent="34">
             <Properties>
               <string name="Name">RegionDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -3942,7 +4007,7 @@ return RegionDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="34">
+          <Item class="ModuleScript" referent="35">
             <Properties>
               <string name="Name">WeatherDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -4068,11 +4133,11 @@ return WeatherDatabase
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="35">
+        <Item class="Folder" referent="36">
           <Properties>
             <string name="Name">Interaction</string>
           </Properties>
-          <Item class="ModuleScript" referent="36">
+          <Item class="ModuleScript" referent="37">
             <Properties>
               <string name="Name">Targeting</string>
               <string name="Source"><![CDATA[--!strict
@@ -4104,11 +4169,11 @@ return Targeting
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="37">
+        <Item class="Folder" referent="38">
           <Properties>
             <string name="Name">LockOn</string>
           </Properties>
-          <Item class="ModuleScript" referent="38">
+          <Item class="ModuleScript" referent="39">
             <Properties>
               <string name="Name">LockMath</string>
               <string name="Source"><![CDATA[--!strict
@@ -4220,11 +4285,11 @@ return LockMath
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="39">
+        <Item class="Folder" referent="40">
           <Properties>
             <string name="Name">Movement</string>
           </Properties>
-          <Item class="ModuleScript" referent="40">
+          <Item class="ModuleScript" referent="41">
             <Properties>
               <string name="Name">Locomotion</string>
               <string name="Source"><![CDATA[--!strict
@@ -4260,11 +4325,11 @@ return Locomotion
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="41">
+        <Item class="Folder" referent="42">
           <Properties>
             <string name="Name">Multiplayer</string>
           </Properties>
-          <Item class="ModuleScript" referent="42">
+          <Item class="ModuleScript" referent="43">
             <Properties>
               <string name="Name">Factions</string>
               <string name="Source"><![CDATA[--!strict
@@ -4316,7 +4381,7 @@ return Factions
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="43">
+          <Item class="ModuleScript" referent="44">
             <Properties>
               <string name="Name">LagCompensation</string>
               <string name="Source"><![CDATA[--!strict
@@ -4390,11 +4455,11 @@ return LagCompensation
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="44">
+        <Item class="Folder" referent="45">
           <Properties>
             <string name="Name">Network</string>
           </Properties>
-          <Item class="ModuleScript" referent="45">
+          <Item class="ModuleScript" referent="46">
             <Properties>
               <string name="Name">Guard</string>
               <string name="Source"><![CDATA[--!strict
@@ -4484,7 +4549,7 @@ return Guard
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="46">
+          <Item class="ModuleScript" referent="47">
             <Properties>
               <string name="Name">NetworkBridge</string>
               <string name="Source"><![CDATA[--!strict
@@ -4978,7 +5043,7 @@ return NetworkBridge
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="47">
+          <Item class="ModuleScript" referent="48">
             <Properties>
               <string name="Name">RateLimiter</string>
               <string name="Source"><![CDATA[--!strict
@@ -5053,11 +5118,11 @@ return RateLimiter
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="48">
+        <Item class="Folder" referent="49">
           <Properties>
             <string name="Name">Security</string>
           </Properties>
-          <Item class="ModuleScript" referent="49">
+          <Item class="ModuleScript" referent="50">
             <Properties>
               <string name="Name">IntegrityRules</string>
               <string name="Source"><![CDATA[--!strict
@@ -5135,11 +5200,11 @@ return IntegrityRules
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="50">
+        <Item class="Folder" referent="51">
           <Properties>
             <string name="Name">Stats</string>
           </Properties>
-          <Item class="ModuleScript" referent="51">
+          <Item class="ModuleScript" referent="52">
             <Properties>
               <string name="Name">Formulas</string>
               <string name="Source"><![CDATA[--!strict
@@ -5299,11 +5364,11 @@ return Formulas
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="52">
+        <Item class="Folder" referent="53">
           <Properties>
             <string name="Name">Types</string>
           </Properties>
-          <Item class="ModuleScript" referent="53">
+          <Item class="ModuleScript" referent="54">
             <Properties>
               <string name="Name">DialogueTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -5444,7 +5509,7 @@ return nil
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="54">
+          <Item class="ModuleScript" referent="55">
             <Properties>
               <string name="Name">GameTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -5610,11 +5675,11 @@ return nil
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="55">
+        <Item class="Folder" referent="56">
           <Properties>
             <string name="Name">UI</string>
           </Properties>
-          <Item class="ModuleScript" referent="56">
+          <Item class="ModuleScript" referent="57">
             <Properties>
               <string name="Name">GhostBar</string>
               <string name="Source"><![CDATA[--!strict
@@ -5658,7 +5723,7 @@ return GhostBar
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="57">
+          <Item class="ModuleScript" referent="58">
             <Properties>
               <string name="Name">TouchLayout</string>
               <string name="Source"><![CDATA[--!strict
@@ -5698,11 +5763,11 @@ return TouchLayout
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="58">
+        <Item class="Folder" referent="59">
           <Properties>
             <string name="Name">Util</string>
           </Properties>
-          <Item class="ModuleScript" referent="59">
+          <Item class="ModuleScript" referent="60">
             <Properties>
               <string name="Name">Janitor</string>
               <string name="Source"><![CDATA[--!strict
@@ -5835,7 +5900,7 @@ return Janitor
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="60">
+          <Item class="ModuleScript" referent="61">
             <Properties>
               <string name="Name">Maid</string>
               <string name="Source"><![CDATA[--!strict
@@ -5888,7 +5953,7 @@ return Maid
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="61">
+          <Item class="ModuleScript" referent="62">
             <Properties>
               <string name="Name">Spring</string>
               <string name="Source"><![CDATA[--!strict
@@ -5929,11 +5994,11 @@ return Spring
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="62">
+        <Item class="Folder" referent="63">
           <Properties>
             <string name="Name">World</string>
           </Properties>
-          <Item class="ModuleScript" referent="63">
+          <Item class="ModuleScript" referent="64">
             <Properties>
               <string name="Name">DuneMath</string>
               <string name="Source"><![CDATA[--!strict
@@ -6006,7 +6071,7 @@ return DuneMath
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="64">
+          <Item class="ModuleScript" referent="65">
             <Properties>
               <string name="Name">MonumentShapes</string>
               <string name="Source"><![CDATA[--!strict
@@ -6228,7 +6293,7 @@ return Shapes
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="65">
+          <Item class="ModuleScript" referent="66">
             <Properties>
               <string name="Name">SpatialMath</string>
               <string name="Source"><![CDATA[--!strict
@@ -6307,7 +6372,7 @@ return SpatialMath
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="66">
+          <Item class="ModuleScript" referent="67">
             <Properties>
               <string name="Name">VoxelMesher</string>
               <string name="Source"><![CDATA[--!strict
@@ -6391,7 +6456,7 @@ return VoxelMesher
         </Item>
       </Item>
     </Item>
-    <Item class="ModuleScript" referent="67">
+    <Item class="ModuleScript" referent="68">
       <Properties>
         <string name="Name">StanzaData</string>
         <string name="Source"><![CDATA[--!strict
@@ -6433,23 +6498,23 @@ return StanzaData
       </Properties>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="68">
+  <Item class="ServerScriptService" referent="69">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="69">
+    <Item class="Folder" referent="70">
       <Properties>
         <string name="Name">Ozymandian</string>
       </Properties>
-      <Item class="Folder" referent="70">
+      <Item class="Folder" referent="71">
         <Properties>
           <string name="Name">Server</string>
         </Properties>
-        <Item class="Folder" referent="71">
+        <Item class="Folder" referent="72">
           <Properties>
             <string name="Name">AI</string>
           </Properties>
-          <Item class="ModuleScript" referent="72">
+          <Item class="ModuleScript" referent="73">
             <Properties>
               <string name="Name">BossBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -7023,7 +7088,7 @@ return BossBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="73">
+          <Item class="ModuleScript" referent="74">
             <Properties>
               <string name="Name">BossPhase</string>
               <string name="Source"><![CDATA[--!strict
@@ -7094,7 +7159,7 @@ return BossPhase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="74">
+          <Item class="ModuleScript" referent="75">
             <Properties>
               <string name="Name">BossTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -7198,11 +7263,11 @@ return nil
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="75">
+          <Item class="Folder" referent="76">
             <Properties>
               <string name="Name">Bosses</string>
             </Properties>
-            <Item class="ModuleScript" referent="76">
+            <Item class="ModuleScript" referent="77">
               <Properties>
                 <string name="Name">AnkhVor</string>
                 <string name="Source"><![CDATA[--!strict
@@ -7730,7 +7795,7 @@ return AnkhVor
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="77">
+            <Item class="ModuleScript" referent="78">
               <Properties>
                 <string name="Name">KhemRa</string>
                 <string name="Source"><![CDATA[--!strict
@@ -8191,7 +8256,7 @@ return KhemRa
               </Properties>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="78">
+          <Item class="ModuleScript" referent="79">
             <Properties>
               <string name="Name">FieldBossBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -8685,7 +8750,7 @@ return FieldBossBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="79">
+          <Item class="ModuleScript" referent="80">
             <Properties>
               <string name="Name">VoxelRig</string>
               <string name="Source"><![CDATA[--!strict
@@ -8935,11 +9000,11 @@ return VoxelRig
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="80">
+        <Item class="Folder" referent="81">
           <Properties>
             <string name="Name">Data</string>
           </Properties>
-          <Item class="ModuleScript" referent="81">
+          <Item class="ModuleScript" referent="82">
             <Properties>
               <string name="Name">ProfileSchema</string>
               <string name="Source"><![CDATA[--!strict
@@ -9332,7 +9397,7 @@ return ProfileSchema
             </Properties>
           </Item>
         </Item>
-        <Item class="Script" referent="82">
+        <Item class="Script" referent="83">
           <Properties>
             <string name="Name">Main</string>
             <token name="RunContext">0</token>
@@ -9391,7 +9456,7 @@ InventoryService.Start()
 LevelingService.Start()
 DeathDropService.Start()
 QuestService.Start() -- before CharacterService: both hear about kills, and rewards clear the list
-ProgressionService.Start() -- likewise: it records the Colossus kill from the contributor list
+ProgressionService.Start() -- build release seals before profiles load
 LoreService.Start()
 WardenService.Start()
 EndingService.Start()
@@ -9428,11 +9493,11 @@ script.Destroying:Connect(teardown)
 ]]></string>
           </Properties>
         </Item>
-        <Item class="Folder" referent="83">
+        <Item class="Folder" referent="84">
           <Properties>
             <string name="Name">Security</string>
           </Properties>
-          <Item class="ModuleScript" referent="84">
+          <Item class="ModuleScript" referent="85">
             <Properties>
               <string name="Name">AntiExploitGuard</string>
               <string name="Source"><![CDATA[--!strict
@@ -9681,11 +9746,11 @@ return Guard
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="85">
+        <Item class="Folder" referent="86">
           <Properties>
             <string name="Name">Services</string>
           </Properties>
-          <Item class="ModuleScript" referent="86">
+          <Item class="ModuleScript" referent="87">
             <Properties>
               <string name="Name">ArenaBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -9795,7 +9860,7 @@ return ArenaBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="87">
+          <Item class="ModuleScript" referent="88">
             <Properties>
               <string name="Name">BossAIService</string>
               <string name="Source"><![CDATA[--!strict
@@ -9806,6 +9871,7 @@ local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Boss = require(Shared.Config.BossConfig)
 local Geometry = require(Shared.Combat.Geometry)
 local Hitbox = require(Shared.Combat.HitboxService)
@@ -10339,12 +10405,18 @@ function spawnBoss()
 end
 
 function BossAIService.Init()
+	if not Release.legacyCourt then
+		return
+	end
 	local spawnPad = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
 	local origin = if spawnPad then Vector3.new(spawnPad.Position.X, 0, spawnPad.Position.Z) else Vector3.zero
 	arena = ArenaBuilder.Build(origin + Vector3.new(0, 0, -124), Boss.ArenaRadius)
 end
 
 function BossAIService.Start()
+	if not Release.legacyCourt then
+		return
+	end
 	spawnBoss()
 	janitor:Add(RunService.Heartbeat:Connect(function(dt)
 		local b = boss
@@ -10384,7 +10456,7 @@ return BossAIService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="88">
+          <Item class="ModuleScript" referent="89">
             <Properties>
               <string name="Name">BossRig</string>
               <string name="Source"><![CDATA[--!strict
@@ -10516,7 +10588,7 @@ return BossRig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="89">
+          <Item class="ModuleScript" referent="90">
             <Properties>
               <string name="Name">CharacterService</string>
               <string name="Source"><![CDATA[--!strict
@@ -10527,6 +10599,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Config = require(Shared.Config.CombatConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -10593,7 +10666,7 @@ local function spawnCharacter(player: Player)
 end
 
 local function spawnPoint(monolithId: string): Vector3
-	local monolith = Progression.monolith(monolithId)
+	local monolith = Release.spawn(monolithId)
 	return Vector3.new(monolith.x, 4, monolith.z + 6)
 end
 
@@ -10824,6 +10897,15 @@ local function step(dt: number)
 		local character, humanoid, root = ownedRoot(player)
 		local c = CombatService.combatantOf(player)
 		if character and humanoid and root and humanoid.Health > 0 and c and c.machine then
+			-- Physical gates can stream out. Reject out-of-bounds positions before recording safe ground.
+			if not Release.contains(root.Position.X, root.Position.Z) then
+				local back = state.safe or spawnPoint("Threshold")
+				Guard.allowTeleport(player)
+				character:PivotTo(CFrame.new(back))
+				root.AssemblyLinearVelocity = Vector3.zero
+				table.clear(c.history)
+				continue
+			end
 			if airDashed[player] and humanoid.FloorMaterial ~= Enum.Material.Air and Guard.groundBelow(character, humanoid, root) then
 				airDashed[player] = nil
 			end
@@ -10870,7 +10952,7 @@ return CharacterService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="90">
+          <Item class="ModuleScript" referent="91">
             <Properties>
               <string name="Name">CollisionService</string>
               <string name="Source"><![CDATA[--!strict
@@ -10921,11 +11003,11 @@ return CollisionService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="91">
+          <Item class="Folder" referent="92">
             <Properties>
               <string name="Name">Combat</string>
             </Properties>
-            <Item class="ModuleScript" referent="92">
+            <Item class="ModuleScript" referent="93">
               <Properties>
                 <string name="Name">ArenaService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -10939,6 +11021,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Bridge = require(Shared.Network.NetworkBridge)
 local BossDatabase = require(Shared.Data.BossDatabase)
 local Janitor = require(Shared.Util.Janitor)
@@ -11218,6 +11301,11 @@ local function gatePart(name: string, at: CFrame, color: Color3, material: Enum.
 end
 
 function ArenaService.register(definition: Definition)
+	local entry = BossDatabase.get(definition.script.id)
+	if not entry or not entry.implemented or entry.arenaId ~= definition.id
+		or records[definition.id] or not Release.boss(definition.script.id, definition.id) then
+		return
+	end
 	local folder = janitor:Add(Instance.new("Folder"))
 	folder.Name = definition.id
 	folder.Parent = workspace
@@ -11331,7 +11419,7 @@ return ArenaService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="93">
+            <Item class="ModuleScript" referent="94">
               <Properties>
                 <string name="Name">ArenaTypes</string>
                 <string name="Source"><![CDATA[--!strict
@@ -11359,11 +11447,11 @@ return nil
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="94">
+            <Item class="Folder" referent="95">
               <Properties>
                 <string name="Name">Arenas</string>
               </Properties>
-              <Item class="ModuleScript" referent="95">
+              <Item class="ModuleScript" referent="96">
                 <Properties>
                   <string name="Name">ArenaKit</string>
                   <string name="Source"><![CDATA[--!strict
@@ -11395,7 +11483,7 @@ return ArenaKit
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="96">
+              <Item class="ModuleScript" referent="97">
                 <Properties>
                   <string name="Name">BoneDunesArena</string>
                   <string name="Source"><![CDATA[--!strict
@@ -11514,7 +11602,7 @@ return definition
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="97">
+              <Item class="ModuleScript" referent="98">
                 <Properties>
                   <string name="Name">GatesOfDustArena</string>
                   <string name="Source"><![CDATA[--!strict
@@ -11646,7 +11734,7 @@ return definition
               </Item>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="98">
+          <Item class="ModuleScript" referent="99">
             <Properties>
               <string name="Name">CombatService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12124,7 +12212,7 @@ return CombatService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="99">
+          <Item class="ModuleScript" referent="100">
             <Properties>
               <string name="Name">DataService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12314,7 +12402,7 @@ return DataService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="100">
+          <Item class="ModuleScript" referent="101">
             <Properties>
               <string name="Name">DeathDropService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12324,6 +12412,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local ProfileSchema = require(script.Parent.Parent.Data.ProfileSchema)
@@ -12397,7 +12486,7 @@ function DeathDropService.refresh(player: Player)
 		return
 	end
 	local p = data.DeathMarker.Position
-	local at = Vector3.new(p[1], p[2], p[3])
+	local at = Release.recovery(p[1], p[2], p[3])
 	local trove = Janitor.new()
 	markers[player] = trove
 
@@ -12461,7 +12550,7 @@ return DeathDropService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="101">
+          <Item class="ModuleScript" referent="102">
             <Properties>
               <string name="Name">DiscoveryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12550,7 +12639,7 @@ return DiscoveryService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="102">
+          <Item class="ModuleScript" referent="103">
             <Properties>
               <string name="Name">DummyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12649,7 +12738,7 @@ return DummyService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="103">
+          <Item class="ModuleScript" referent="104">
             <Properties>
               <string name="Name">EndingService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12662,6 +12751,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Types = require(Shared.Types.GameTypes)
 local DialogueTypes = require(Shared.Types.DialogueTypes)
 local Endings = require(Shared.Data.EndingCutscenes)
@@ -12724,6 +12814,9 @@ end
 
 -- Can this ending be chosen, and if not, what is missing?
 function EndingService.evaluate(data: Types.ProfileData, id: string): (boolean, string?)
+	if not Release.endings then
+		return false, "Unavailable"
+	end
 	if not data.Quest.kills[StoryConfig.Colossus.id] then
 		return false, "The Colossus still holds the noon"
 	end
@@ -12837,6 +12930,9 @@ end
 
 -- Server side of the final choice. Returns true when the ending began.
 function EndingService.choose(player: Player, id: string): boolean
+	if not Release.endings then
+		return false
+	end
 	local data = DataService.peek(player)
 	local c = CombatService.combatantOf(player)
 	local ending = Endings.get(id)
@@ -12872,6 +12968,9 @@ end
 
 -- The credits were dismissed: wake at the Threshold in the next journey.
 function EndingService.continue(player: Player): boolean
+	if not Release.endings then
+		return false
+	end
 	if not pending[player] then
 		return false
 	end
@@ -12894,6 +12993,9 @@ function EndingService.continue(player: Player): boolean
 end
 
 function EndingService.approach(player: Player)
+	if not Release.endings then
+		return
+	end
 	local data = DataService.peek(player)
 	local c = CombatService.combatantOf(player)
 	local throne = InteractionService.part("Throne")
@@ -12962,6 +13064,9 @@ end
 function EndingService.Init() end
 
 function EndingService.Start()
+	if not Release.endings then
+		return
+	end
 	local folder = Instance.new("Folder")
 	folder.Name = "OzThrone"
 	folder.Parent = workspace
@@ -12984,7 +13089,7 @@ return EndingService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="104">
+          <Item class="ModuleScript" referent="105">
             <Properties>
               <string name="Name">EnemyBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -13352,7 +13457,7 @@ return EnemyBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="105">
+          <Item class="ModuleScript" referent="106">
             <Properties>
               <string name="Name">EnemyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13403,7 +13508,7 @@ return EnemyService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="106">
+          <Item class="ModuleScript" referent="107">
             <Properties>
               <string name="Name">InteractionService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13525,7 +13630,7 @@ return InteractionService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="107">
+          <Item class="ModuleScript" referent="108">
             <Properties>
               <string name="Name">InventoryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13756,7 +13861,7 @@ return InventoryService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="108">
+          <Item class="ModuleScript" referent="109">
             <Properties>
               <string name="Name">LevelingService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13802,7 +13907,7 @@ return LevelingService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="109">
+          <Item class="ModuleScript" referent="110">
             <Properties>
               <string name="Name">LoreService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13921,7 +14026,7 @@ return LoreService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="110">
+          <Item class="ModuleScript" referent="111">
             <Properties>
               <string name="Name">MonolithService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13931,6 +14036,7 @@ local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Config = require(Shared.Config.CombatConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -13960,7 +14066,7 @@ end
 local function destinations(data: Types.ProfileData): { { id: string, title: string } }
 	local list = {}
 	for _, monolith in Progression.Monoliths do
-		if data.DiscoveredLocations[flag(monolith.id)] then
+		if Release.monolith(monolith.id) and data.DiscoveredLocations[flag(monolith.id)] then
 			table.insert(list, { id = monolith.id, title = monolith.title })
 		end
 	end
@@ -13980,6 +14086,9 @@ function MonolithService.isResting(player: Player): boolean
 end
 
 function MonolithService.rest(player: Player, monolithId: string): boolean
+	if not Release.monolith(monolithId) then
+		return false
+	end
 	local c = CombatService.combatantOf(player)
 	local monolith = Progression.monolith(monolithId)
 	local data = DataService.peek(player)
@@ -14021,6 +14130,9 @@ end
 
 -- Fast travel between kindled monoliths, only from a monolith.
 function MonolithService.travel(player: Player, monolithId: string): Types.RequestResult
+	if not Release.monolith(monolithId) then
+		return { ok = false, error = "RegionSealed" }
+	end
 	local c = CombatService.combatantOf(player)
 	local data = DataService.peek(player)
 	if not resting[player] then
@@ -14044,6 +14156,9 @@ end
 -- Travel from the world map: no need to be resting, but never out of a fight or a joined world.
 -- Arrival runs the ordinary rest, so the world resets exactly as it would by hand.
 function MonolithService.mapTravel(player: Player, monolithId: string): Types.RequestResult
+	if not Release.monolith(monolithId) then
+		return { ok = false, error = "RegionSealed" }
+	end
 	local c = CombatService.combatantOf(player)
 	local data = DataService.peek(player)
 	local monolith = Progression.monolith(monolithId)
@@ -14054,7 +14169,7 @@ function MonolithService.mapTravel(player: Player, monolithId: string): Types.Re
 	if c.session then
 		return { ok = false, error = "Joined" }
 	end
-	if os.clock() - c.machine.lastCombat < Config.CombatTimeout or player:GetAttribute("OZ_PassedFog") then
+	if os.clock() - c.machine.lastCombat < Config.CombatTimeout or player:GetAttribute("OZ_Arena") then
 		return { ok = false, error = "InCombat" }
 	end
 	MonolithService.leave(player)
@@ -14062,7 +14177,8 @@ function MonolithService.mapTravel(player: Player, monolithId: string): Types.Re
 		player:RequestStreamAroundAsync(Vector3.new(monolith.x, 4, monolith.z), 5)
 	end)
 	-- the request yields: make sure nothing changed in the meantime
-	if CombatService.combatantOf(player) ~= c or c.humanoid.Health <= 0 or os.clock() - c.machine.lastCombat < Config.CombatTimeout then
+	if CombatService.combatantOf(player) ~= c or c.session or player:GetAttribute("OZ_Arena")
+		or c.humanoid.Health <= 0 or os.clock() - c.machine.lastCombat < Config.CombatTimeout then
 		return { ok = false, error = "InCombat" }
 	end
 	Guard.allowTeleport(player)
@@ -14139,7 +14255,9 @@ function MonolithService.Start()
 	folder.Parent = workspace
 	janitor:Add(folder)
 	for _, monolith in Progression.Monoliths do
-		build(folder, monolith)
+		if Release.monolith(monolith.id) then
+			build(folder, monolith)
+		end
 	end
 	janitor:Add(RunService.Heartbeat:Connect(step))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
@@ -14166,7 +14284,7 @@ return MonolithService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="111">
+          <Item class="ModuleScript" referent="112">
             <Properties>
               <string name="Name">MonumentBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -14328,7 +14446,7 @@ return MonumentBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="112">
+          <Item class="ModuleScript" referent="113">
             <Properties>
               <string name="Name">MultiplayerService</string>
               <string name="Source"><![CDATA[--!strict
@@ -14338,6 +14456,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Factions = require(Shared.Multiplayer.Factions)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Types = require(Shared.Types.GameTypes)
@@ -14464,6 +14583,9 @@ local function dress(player: Player, character: Model, role: Role, trove: Janito
 end
 
 local function move(player: Player, to: CFrame)
+	if not Release.contains(to.Position.X, to.Position.Z) then
+		return
+	end
 	local c = alive(player)
 	if c then
 		Guard.allowTeleport(player)
@@ -14538,6 +14660,13 @@ local function join(host: Player, guest: Player, role: Role, distance: number): 
 	if existing and not Factions.hasRoom(roles(existing), role) then
 		return false
 	end
+	local offset = hostC.root.CFrame.RightVector * distance
+	local spot = hostC.root.Position + Vector3.new(offset.X, 1, offset.Z)
+	if not Release.contains(hostC.root.Position.X, hostC.root.Position.Z)
+		or not Release.contains(guestC.root.Position.X, guestC.root.Position.Z)
+		or not Release.contains(spot.X, spot.Z) then
+		return false
+	end
 	local session = sessionFor(host)
 	removeSign(guest)
 	removeSign(host)
@@ -14546,8 +14675,6 @@ local function join(host: Player, guest: Player, role: Role, distance: number): 
 	local member: Member = { role = role, returnTo = guestC.root.CFrame, visuals = Janitor.new() }
 	session.members[guest] = member
 	sessions[guest] = session
-	local offset = hostC.root.CFrame.RightVector * distance
-	local spot = hostC.root.Position + Vector3.new(offset.X, 1, offset.Z)
 	move(guest, CFrame.lookAt(spot, Vector3.new(hostC.root.Position.X, spot.Y, hostC.root.Position.Z)))
 	dress(guest, guestC.model, role, member.visuals)
 	publishAll(session)
@@ -14620,6 +14747,9 @@ local function invadable(invader: Player): Player?
 end
 
 function MultiplayerService.invade(player: Player): Types.RequestResult
+	if not Release.invasions then
+		return { ok = false, error = "Unavailable" }
+	end
 	if not alive(player) or sessions[player] then
 		return { ok = false, error = "Unavailable" }
 	end
@@ -14696,6 +14826,7 @@ local ACTIONS: { [string]: (Player) -> Types.RequestResult } = {
 	end,
 	Invade = MultiplayerService.invade,
 	Open = function(player)
+		if not Release.invasions then return { ok = false, error = "Unavailable" } end
 		opened[player] = not opened[player] or nil
 		publish(player)
 		return { ok = true }
@@ -14730,11 +14861,11 @@ return MultiplayerService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="113">
+          <Item class="Folder" referent="114">
             <Properties>
               <string name="Name">OpenWorld</string>
             </Properties>
-            <Item class="ModuleScript" referent="114">
+            <Item class="ModuleScript" referent="115">
               <Properties>
                 <string name="Name">BiomeService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -14746,6 +14877,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Regions = require(Shared.Data.RegionDatabase)
 local DuneMath = require(Shared.World.DuneMath)
 local SpatialMath = require(Shared.World.SpatialMath)
@@ -14782,6 +14914,7 @@ end
 
 local function buildVolumes(folder: Folder)
 	for _, region in Regions.List do
+		if not Release.region(region.id) then continue end
 		local width, depth = region.maxX - region.minX, region.maxZ - region.minZ
 		local volume = part(folder, region.volumeName, Vector3.new(width, 400, depth),
 			CFrame.new(region.minX + width / 2, 100, region.minZ + depth / 2), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
@@ -14806,11 +14939,11 @@ end
 
 function BiomeService.regionAt(x: number, z: number, previous: string?): string
 	for _, region in Regions.List do
-		if region.id ~= previous and contains(region.id, x, z, if previous then BORDER else 0) then
+		if Release.region(region.id) and region.id ~= previous and contains(region.id, x, z, if previous then BORDER else 0) then
 			return region.id
 		end
 	end
-	return previous or Regions.Default
+	return if previous and Release.region(previous) then previous else Regions.Default
 end
 
 -- A handful of silhouettes so each region reads from a distance.
@@ -14926,7 +15059,7 @@ return BiomeService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="115">
+            <Item class="ModuleScript" referent="116">
               <Properties>
                 <string name="Name">SpatialGridService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -14937,6 +15070,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Regions = require(Shared.Data.RegionDatabase)
 local Bosses = require(Shared.Data.FieldBossDatabase)
 local SpatialMath = require(Shared.World.SpatialMath)
@@ -14988,6 +15122,7 @@ local function register()
 	table.clear(chunks)
 	local size = SpatialMath.ChunkSize
 	for _, region in Regions.List do
+		if not Release.region(region.id) then continue end
 		for x = region.minX, region.maxX - size, size do
 			for z = region.minZ, region.maxZ - size, size do
 				local cx, cz = SpatialMath.chunkOf(x, z)
@@ -15017,6 +15152,7 @@ local function clear(x: number, z: number): boolean
 		end
 	end
 	for _, boss in Bosses.List do
+		if not Release.fieldBosses then break end
 		if (x - boss.anchor[1]) ^ 2 + (z - boss.anchor[2]) ^ 2 < 70 * 70 then
 			return false
 		end
@@ -15162,6 +15298,7 @@ function SpatialGridService:SetRegionUnlocked(regionId: string, value: boolean)
 		warn(`[SpatialGridService] unknown region "{regionId}"`)
 		return
 	end
+	value = value and Release.region(regionId)
 	if unlocked[regionId] == value then
 		return
 	end
@@ -15241,7 +15378,7 @@ function SpatialGridService.update()
 					despawnBoss(def.id)
 				end
 			end
-		elseif unlocked[def.regionId] then
+		elseif Release.fieldBosses and unlocked[def.regionId] then
 			local tier = tierAt(Vector3.new(def.anchor[1], 0, def.anchor[2]))
 			if tier and tier ~= "Dormant" then
 				bosses[def.id] = { enemy = FieldBossBase.new(def), slainAt = nil }
@@ -15266,10 +15403,8 @@ function SpatialGridService.Start()
 	folder.Name = "OzHarvest"
 	folder.Parent = workspace
 	harvestFolder = folder
-	-- OZ_UnlockAllRegions is the playtest switch until ProgressionService (phase 11) drives unlocks.
-	local all = workspace:GetAttribute("OZ_UnlockAllRegions") == true
 	for _, region in Regions.List do
-		unlocked[region.id] = all or region.unlocked
+		unlocked[region.id] = Release.region(region.id)
 	end
 	janitor:Add(RunService.Heartbeat:Connect(function(dt: number)
 		elapsed += dt
@@ -15299,7 +15434,7 @@ return SpatialGridService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="116">
+            <Item class="ModuleScript" referent="117">
               <Properties>
                 <string name="Name">WeatherService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15558,25 +15693,24 @@ return WeatherService
               </Properties>
             </Item>
           </Item>
-          <Item class="Folder" referent="117">
+          <Item class="Folder" referent="118">
             <Properties>
               <string name="Name">Progression</string>
             </Properties>
-            <Item class="ModuleScript" referent="118">
+            <Item class="ModuleScript" referent="119">
               <Properties>
                 <string name="Name">ProgressionService</string>
                 <string name="Source"><![CDATA[--!strict
 -- Server-authoritative progression. Flags live inside the player's profile (ProfileData.Progression),
 -- so they persist through the same session-locked DataStore as everything else and are repaired by
--- ProfileSchema on load. Each client is told only about itself. The world's region locks follow the
--- union of what the players in this server have unlocked.
---
+-- ProfileSchema on load.
+-- Release availability is independent of all saved region flags.
 -- Every mutator takes an optional player; without one it applies to everyone loaded.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Flags = require(Shared.Data.ProgressionFlags)
 local BossDatabase = require(Shared.Data.BossDatabase)
 local RegionDatabase = require(Shared.Data.RegionDatabase)
@@ -15585,7 +15719,6 @@ local Janitor = require(Shared.Util.Janitor)
 local Types = require(Shared.Types.GameTypes)
 local Services = script.Parent.Parent
 local DataService = require(Services.DataService)
-local CombatService = require(Services.CombatService)
 local SpatialGridService = require(Services.OpenWorld.SpatialGridService)
 local RegionGates = require(script.Parent.RegionGates)
 
@@ -15593,9 +15726,7 @@ type BossListener = (player: Player, bossId: string) -> ()
 
 local janitor = Janitor.new()
 local sent: { [Player]: string } = {}
-local opened: { [string]: boolean } = {} -- regions this service opened
 local bossListeners: { BossListener } = {}
-local elapsed = 0
 
 local ProgressionService = {}
 
@@ -15640,54 +15771,12 @@ end
 
 ---------------------------------------------------------------- region gating
 
-local function occupied(region: RegionDatabase.Region): boolean
-	for _, c in CombatService.alivePlayers() do
-		local p = c.root.Position
-		if p.X >= region.minX and p.X < region.maxX and p.Z >= region.minZ and p.Z < region.maxZ then
-			return true
-		end
-	end
-	return false
-end
-
--- Opens every region somebody here has earned; closes it again once they have left and it is empty.
+-- The server has one physical release boundary, even with mixed generations of saves.
 function ProgressionService.refreshRegions()
-	local previewUnbuilt = workspace:GetAttribute("OZ_OpenUnbuiltRegions") == true
-	local players = loaded(nil)
-	for _, key in Flags.RegionKeys do
-		if key == "Region1" then
-			continue
-		end
-		local id = Flags.RegionIds[key]
-		local wanted = false
-		for _, player in players do
-			local progression = ProgressionService.get(player)
-			if progression and (progression.regionsUnlocked :: any)[key] then
-				wanted = true
-				break
-			end
-		end
-		-- A region whose gatekeeper is not in the world yet can be left open (Workspace attribute).
-		local keeper = BossDatabase.gatekeeper(key)
-		if previewUnbuilt and keeper and not keeper.implemented then
-			wanted = true
-		end
-		if wanted and not opened[id] then
-			opened[id] = true
-			SpatialGridService:SetRegionUnlocked(id, true)
-		elseif not wanted and opened[id] then
-			local region = RegionDatabase.get(id)
-			if region and not occupied(region) then
-				opened[id] = nil
-				if workspace:GetAttribute("OZ_UnlockAllRegions") ~= true then
-					SpatialGridService:SetRegionUnlocked(id, false)
-				end
-			end
-		end
+	for _, region in RegionDatabase.List do
+		SpatialGridService:SetRegionUnlocked(region.id, Release.region(region.id))
 	end
-	RegionGates.update(function(regionId: string): boolean
-		return SpatialGridService:IsRegionUnlocked(regionId)
-	end)
+	RegionGates.update(Release.region)
 end
 
 ---------------------------------------------------------------- mutators
@@ -15695,7 +15784,7 @@ end
 -- Records the kill and everything it opens. True if it was new for at least one player.
 function ProgressionService.DefeatBoss(_self: any, bossId: string, player: Player?): boolean
 	local entry = BossDatabase.get(bossId)
-	if not entry or not Flags.isBossId(bossId) then
+	if not entry or not entry.implemented or not Release.boss(bossId) or not Flags.isBossId(bossId) then
 		warn(`[ProgressionService] unknown boss "{bossId}"`)
 		return false
 	end
@@ -15715,7 +15804,7 @@ function ProgressionService.DefeatBoss(_self: any, bossId: string, player: Playe
 		for _, region in entry.unlocks.regions do
 			local info = RegionDatabase.get(Flags.RegionIds[region])
 			if info then
-				Bridge.notify(each, { kind = "Essence", message = `The way to {info.displayName} stands open` })
+				Bridge.notify(each, { kind = "Essence", message = `Eligibility for {info.displayName} recorded. The canal remains sealed.` })
 			end
 		end
 		for _, id in entry.unlocks.movement do
@@ -15730,6 +15819,9 @@ function ProgressionService.DefeatBoss(_self: any, bossId: string, player: Playe
 end
 
 function ProgressionService.UnlockRegion(_self: any, regionId: string, player: Player?): boolean
+	if not Release.region(regionId) then
+		return false
+	end
 	local key = Flags.regionKey(regionId)
 	if not key then
 		warn(`[ProgressionService] unknown region "{regionId}"`)
@@ -15773,6 +15865,9 @@ function ProgressionService.GrantMovementUnlock(_self: any, id: string, player: 
 end
 
 function ProgressionService.AttuneMonolith(_self: any, monolithId: string, player: Player?)
+	if not Release.monolith(monolithId) then
+		return
+	end
 	mutate(player, function(draft)
 		if draft.Progression.monolithsAttuned[monolithId] then
 			return false
@@ -15793,6 +15888,9 @@ function ProgressionService.CollectLoreFragment(_self: any, fragmentId: string, 
 end
 
 function ProgressionService.ChooseEnding(_self: any, endingId: string, player: Player?)
+	if not Release.endings then
+		return
+	end
 	mutate(player, function(draft)
 		if draft.Progression.endingChosen == endingId then
 			return false
@@ -15819,7 +15917,7 @@ local SHRINE_REGION: { [string]: Flags.RegionKey } = {
 	Aethelgard = "Region2", Forges = "Region3", Orrery = "Region4", Necropolis = "Region5",
 }
 
--- Flags that other systems already record (monoliths, lore, endings, the Colossus) are copied in.
+-- Flags that other systems already record (monoliths, lore, endings) are copied in.
 local function mirror(player: Player)
 	local data = DataService.peek(player)
 	if not data then
@@ -15830,7 +15928,7 @@ local function mirror(player: Player)
 		for key in source.DiscoveredLocations do
 			local monolith = string.match(key, "^Monolith:(.+)$")
 			local lore = string.match(key, "^Lore:(.+)$")
-			-- whoever has already kindled a shrine beyond a seal (older saves) is never shut out or in
+			-- Keep historical eligibility without opening the region.
 			local beyond = if monolith then SHRINE_REGION[monolith] else nil
 			if beyond and not (progression.regionsUnlocked :: any)[beyond] then
 				found = true
@@ -15848,12 +15946,6 @@ local function mirror(player: Player)
 				if apply then
 					progression.loreFragmentsCollected[lore] = true
 				end
-			end
-		end
-		if source.Quest.kills.colossus and not progression.bossesDefeated.ozymandias then
-			found = true
-			if apply then
-				progression.bossesDefeated.ozymandias = true
 			end
 		end
 		if progression.endingChosen == "" then
@@ -15907,55 +15999,27 @@ local function changed(player: Player)
 	replicate(player)
 end
 
--- The Colossus court is its own service; its kill is recorded here for everyone who fought.
-local function onDefeated(enemy: CombatService.Combatant, _reward: number)
-	if enemy.model:GetAttribute("OZ_BossId") ~= "colossus" then
-		return
-	end
-	local earners: { [Player]: boolean } = {}
-	for player in enemy.contributors do
-		for _, ally in CombatService.allies(player) do
-			earners[ally] = true
-		end
-	end
-	for player in earners do
-		ProgressionService:DefeatBoss("ozymandias", player)
-	end
-end
-
 function ProgressionService.Start()
 	RegionGates.build(janitor)
-	CombatService.onDefeated(onDefeated)
-	janitor:Add(DataService.onLoaded(function(player)
-		changed(player)
-		ProgressionService.refreshRegions()
-	end))
+	ProgressionService.refreshRegions()
+	janitor:Add(DataService.onLoaded(changed))
 	janitor:Add(DataService.onChanged(changed))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		sent[player] = nil
-	end))
-	janitor:Add(RunService.Heartbeat:Connect(function(dt)
-		elapsed += dt
-		if elapsed >= 1 then
-			elapsed = 0
-			ProgressionService.refreshRegions()
-		end
 	end))
 end
 
 function ProgressionService.Destroy()
 	janitor:Cleanup()
 	table.clear(sent)
-	table.clear(opened)
 	table.clear(bossListeners)
-	elapsed = 0
 end
 
 return ProgressionService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="119">
+            <Item class="ModuleScript" referent="120">
               <Properties>
                 <string name="Name">RegionGates</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15965,6 +16029,7 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Janitor = require(Shared.Util.Janitor)
 
 local SIDES = {
@@ -16037,7 +16102,7 @@ function RegionGates.update(isOpen: (regionId: string) -> boolean)
 		return
 	end
 	for region, list in seals do
-		local parent: Instance? = if isOpen(region) then nil else folder
+		local parent: Instance? = if Release.region(region) and isOpen(region) then nil else folder
 		for _, seal in list do
 			if seal.Parent ~= parent then
 				seal.Parent = parent
@@ -16051,7 +16116,7 @@ return RegionGates
               </Properties>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="120">
+          <Item class="ModuleScript" referent="121">
             <Properties>
               <string name="Name">QuestService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16061,6 +16126,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local DialogueTypes = require(Shared.Types.DialogueTypes)
 local Types = require(Shared.Types.GameTypes)
 local NPCs = require(Shared.Data.NPCDatabase)
@@ -16103,8 +16169,10 @@ local QuestService = {}
 
 function QuestService.bossCount(data: Types.ProfileData): number
 	local count = 0
-	for _ in data.Quest.kills do
-		count += 1
+	for id, defeated in data.Progression.bossesDefeated do
+		if defeated and Release.boss(id) then
+			count += 1
+		end
 	end
 	return count
 end
@@ -16155,7 +16223,7 @@ local function nearMonolith(player: Player): string?
 	end
 	for _, monolith in Progression.Monoliths do
 		local dx, dz = c.root.Position.X - monolith.x, c.root.Position.Z - monolith.z
-		if math.sqrt(dx * dx + dz * dz) <= MONOLITH_RANGE then
+		if Release.monolith(monolith.id) and math.sqrt(dx * dx + dz * dz) <= MONOLITH_RANGE then
 			return monolith.id
 		end
 	end
@@ -16247,6 +16315,9 @@ function QuestService.invade(player: Player)
 		return
 	end
 	local behind = c.root.Position - c.root.CFrame.LookVector * 18
+	if not Release.contains(behind.X, behind.Z) then
+		behind = c.root.Position:Lerp(Vector3.zero, 0.04)
+	end
 	local hunter = EnemyBase.new({
 		name = VAEL, position = Vector3.new(behind.X, 0, behind.Z), color = Color3.fromRGB(120, 24, 20),
 		mobile = true, aggressive = true, autoRespawn = false, reward = 1200, damage = 26, poise = 45,
@@ -16471,6 +16542,9 @@ local function onDefeated(enemy: CombatService.Combatant, _reward: number)
 	end
 	local model = enemy.model
 	local bossId = model:GetAttribute("OZ_BossId")
+	if type(bossId) == "string" and not Release.wardens then
+		return
+	end
 	local name = model.Name
 	for player in earners do
 		if type(bossId) == "string" then
@@ -16484,8 +16558,27 @@ local function onDefeated(enemy: CombatService.Combatant, _reward: number)
 		else
 			for index, brother in BRETHREN do
 				if name == brother then
-					QuestService.setFlag(player, "brethren_" .. index)
-					Bridge.notify(player, { kind = "Essence", message = "A sentinel's watch ends" })
+					local metal = false
+					local changed = DataService.update(player, function(draft)
+						local flags = draft.Quest.flags
+						local key = "brethren_" .. index
+						local first = not flags[key]
+						flags[key] = true
+						-- Resting restores the brothers. Replace crushed metal only up to Mika's cost.
+						if not flags.mika_paid then
+							local count = ProfileSchema.countItem(draft, "star_metal")
+							for _, item in draft.Storage do
+								if item.itemId == "star_metal" then count += 1 end
+							end
+							if count >= 3 then return first end
+							metal = ProfileSchema.addItem(draft, "star_metal") ~= nil
+						end
+						return first or metal
+					end)
+					if changed then
+						local message = if metal then "A sentinel's watch ends  +1 Star-Metal Remnant" else "A sentinel's watch ends"
+						Bridge.notify(player, { kind = "Essence", message = message })
+					end
 				end
 			end
 		end
@@ -16684,7 +16777,7 @@ return QuestService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="121">
+          <Item class="ModuleScript" referent="122">
             <Properties>
               <string name="Name">TerrainBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -16787,7 +16880,7 @@ return TerrainBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="122">
+          <Item class="ModuleScript" referent="123">
             <Properties>
               <string name="Name">ValidationService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16865,7 +16958,7 @@ return ValidationService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="123">
+          <Item class="ModuleScript" referent="124">
             <Properties>
               <string name="Name">WardenService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16877,6 +16970,7 @@ local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local StoryConfig = require(Shared.Config.StoryConfig)
 local World = require(Shared.Config.WorldConfig)
 local Geometry = require(Shared.Combat.Geometry)
@@ -17305,6 +17399,9 @@ end
 function WardenService.Init() end
 
 function WardenService.Start()
+	if not Release.wardens then
+		return
+	end
 	for _, spec in StoryConfig.Wardens do
 		local hit = workspace:Raycast(Vector3.new(spec.x, 60, spec.z), Vector3.new(0, -200, 0))
 		local boss: Boss = {
@@ -17342,7 +17439,7 @@ return WardenService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="124">
+          <Item class="ModuleScript" referent="125">
             <Properties>
               <string name="Name">WorldObjectService</string>
               <string name="Source"><![CDATA[--!strict
@@ -17353,6 +17450,7 @@ local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local World = require(Shared.Config.WorldConfig)
 local Objects = require(Shared.Config.WorldObjectConfig)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -17397,6 +17495,9 @@ end
 ---------------------------------------------------------------- fog gate
 
 function WorldObjectService.traverseFog(player: Player)
+	if not Release.legacyCourt then
+		return
+	end
 	local c = CombatService.combatantOf(player)
 	if not c or not fogUp then
 		return
@@ -17598,20 +17699,24 @@ function WorldObjectService.Start()
 	janitor:Add(folder)
 	table.clear(fog)
 	fogUp, doorOpen = true, false
-	buildFog(folder)
+	if Release.legacyCourt then
+		buildFog(folder)
+		janitor:Add(RunService.Heartbeat:Connect(function()
+			local up = BossAIService.isAlive()
+			-- A returning fog never seals in someone who is still standing around after the victory.
+			if up and not fogUp and occupied() then
+				return
+			end
+			setFog(up)
+		end))
+	end
 	buildShortcut(folder)
 	for _, loot in Objects.Loot do
-		buildLoot(folder, loot)
+		if Release.contains(loot.x, loot.z) then
+			buildLoot(folder, loot)
+		end
 	end
 	buildTraveller(folder)
-	janitor:Add(RunService.Heartbeat:Connect(function()
-		local up = BossAIService.isAlive()
-		-- A returning fog never seals in someone who is still standing around after the victory.
-		if up and not fogUp and occupied() then
-			return
-		end
-		setFog(up)
-	end))
 	janitor:Add(DataService.onLoaded(function(player)
 		local data = DataService.peek(player)
 		if data and data.DiscoveredLocations["Door:" .. Objects.Shortcut.id] then
@@ -17637,11 +17742,11 @@ return WorldObjectService
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="125">
+        <Item class="Folder" referent="126">
           <Properties>
             <string name="Name">Vendor</string>
           </Properties>
-          <Item class="StringValue" referent="126">
+          <Item class="StringValue" referent="127">
             <Properties>
               <string name="Name">ProfileService.LICENSE</string>
               <string name="Value"><![CDATA[                                 Apache License
@@ -17848,7 +17953,7 @@ return WorldObjectService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="127">
+          <Item class="ModuleScript" referent="128">
             <Properties>
               <string name="Name">ProfileService</string>
               <string name="Source">-- local Madwork = _G.Madwork
@@ -20271,28 +20376,28 @@ return ProfileService</string>
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="128">
+  <Item class="StarterPlayer" referent="129">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <token name="DevTouchMovementMode">6</token>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="129">
+    <Item class="StarterPlayerScripts" referent="130">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="130">
+      <Item class="Folder" referent="131">
         <Properties>
           <string name="Name">Ozymandian</string>
         </Properties>
-        <Item class="Folder" referent="131">
+        <Item class="Folder" referent="132">
           <Properties>
             <string name="Name">Client</string>
           </Properties>
-          <Item class="Folder" referent="132">
+          <Item class="Folder" referent="133">
             <Properties>
               <string name="Name">Controllers</string>
             </Properties>
-            <Item class="ModuleScript" referent="133">
+            <Item class="ModuleScript" referent="134">
               <Properties>
                 <string name="Name">AnimationController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -20634,7 +20739,7 @@ return AnimationController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="134">
+            <Item class="ModuleScript" referent="135">
               <Properties>
                 <string name="Name">AtmosphereController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -20764,7 +20869,7 @@ return AtmosphereController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="135">
+            <Item class="ModuleScript" referent="136">
               <Properties>
                 <string name="Name">BossAnimator</string>
                 <string name="Source"><![CDATA[--!strict
@@ -20906,7 +21011,7 @@ return BossAnimator
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="136">
+            <Item class="ModuleScript" referent="137">
               <Properties>
                 <string name="Name">CameraController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -21004,7 +21109,7 @@ return CameraController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="137">
+            <Item class="ModuleScript" referent="138">
               <Properties>
                 <string name="Name">CharacterController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -21416,7 +21521,7 @@ return CharacterController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="138">
+            <Item class="ModuleScript" referent="139">
               <Properties>
                 <string name="Name">CinematicController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -21756,7 +21861,7 @@ return CinematicController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="139">
+            <Item class="ModuleScript" referent="140">
               <Properties>
                 <string name="Name">CombatVFXController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -22162,7 +22267,7 @@ return CombatVFXController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="140">
+            <Item class="ModuleScript" referent="141">
               <Properties>
                 <string name="Name">DiscoveryController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -22322,7 +22427,7 @@ return DiscoveryController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="141">
+            <Item class="ModuleScript" referent="142">
               <Properties>
                 <string name="Name">EndingController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -22434,11 +22539,11 @@ return EndingController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="142">
+            <Item class="Folder" referent="143">
               <Properties>
                 <string name="Name">FX</string>
               </Properties>
-              <Item class="ModuleScript" referent="143">
+              <Item class="ModuleScript" referent="144">
                 <Properties>
                   <string name="Name">DesolationBossFX</string>
                   <string name="Source"><![CDATA[--!strict
@@ -22904,7 +23009,7 @@ return DesolationBossFX
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="144">
+            <Item class="ModuleScript" referent="145">
               <Properties>
                 <string name="Name">HudController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23147,7 +23252,7 @@ return HudController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="145">
+            <Item class="ModuleScript" referent="146">
               <Properties>
                 <string name="Name">InputController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23223,7 +23328,7 @@ return InputController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="146">
+            <Item class="ModuleScript" referent="147">
               <Properties>
                 <string name="Name">InteractionController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23513,7 +23618,7 @@ return InteractionController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="147">
+            <Item class="ModuleScript" referent="148">
               <Properties>
                 <string name="Name">InventoryController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23764,7 +23869,7 @@ return InventoryController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="148">
+            <Item class="ModuleScript" referent="149">
               <Properties>
                 <string name="Name">JournalGui</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23903,7 +24008,7 @@ return JournalGui
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="149">
+            <Item class="ModuleScript" referent="150">
               <Properties>
                 <string name="Name">LockOnController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23920,6 +24025,7 @@ local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Config = require(Shared.Config.WorldConfig)
 local LockMath = require(Shared.LockOn.LockMath)
 local Janitor = require(Shared.Util.Janitor)
@@ -23967,6 +24073,9 @@ local function body(): (Model?, BasePart?, Humanoid?)
 end
 
 local function inCourt(position: Vector3): boolean
+	if not Release.legacyCourt then
+		return false
+	end
 	return ((position - Vector3.new(Config.Arena.x, 0, Config.Arena.z)) * FLAT).Magnitude <= Config.Arena.radius
 end
 
@@ -24401,7 +24510,7 @@ return LockOnController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="150">
+            <Item class="ModuleScript" referent="151">
               <Properties>
                 <string name="Name">LockState</string>
                 <string name="Source"><![CDATA[--!strict
@@ -24410,6 +24519,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Release = require(ReplicatedStorage.Ozymandian.Shared.Config.ReleaseContent)
 local Config = require(ReplicatedStorage.Ozymandian.Shared.Config.WorldConfig)
 local Factions = require(ReplicatedStorage.Ozymandian.Shared.Multiplayer.Factions)
 
@@ -24459,7 +24569,7 @@ end
 
 function LockState.inCombatZone(position: Vector3): boolean
 	local flat = Vector3.new(position.X - Config.Arena.x, 0, position.Z - Config.Arena.z)
-	if flat.Magnitude <= Config.Arena.radius + Config.CombatZone.courtMargin then
+	if Release.legacyCourt and flat.Magnitude <= Config.Arena.radius + Config.CombatZone.courtMargin then
 		return true
 	end
 	for _, arena in Config.BossArenas do
@@ -24481,7 +24591,7 @@ return LockState
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="151">
+            <Item class="ModuleScript" referent="152">
               <Properties>
                 <string name="Name">LoreController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -24648,7 +24758,7 @@ return LoreController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="152">
+            <Item class="ModuleScript" referent="153">
               <Properties>
                 <string name="Name">MobileHUDController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -24898,11 +25008,11 @@ return MobileHUDController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="153">
+            <Item class="Folder" referent="154">
               <Properties>
                 <string name="Name">OpenWorld</string>
               </Properties>
-              <Item class="ModuleScript" referent="154">
+              <Item class="ModuleScript" referent="155">
                 <Properties>
                   <string name="Name">BiomeClientController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -25322,7 +25432,7 @@ return BiomeClientController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="155">
+              <Item class="ModuleScript" referent="156">
                 <Properties>
                   <string name="Name">FieldBossController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -25447,7 +25557,7 @@ return FieldBossController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="156">
+              <Item class="ModuleScript" referent="157">
                 <Properties>
                   <string name="Name">WeatherClientController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -25702,7 +25812,7 @@ return WeatherClientController
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="157">
+            <Item class="ModuleScript" referent="158">
               <Properties>
                 <string name="Name">ProfileController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25780,7 +25890,7 @@ return ProfileController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="158">
+            <Item class="ModuleScript" referent="159">
               <Properties>
                 <string name="Name">SoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25900,7 +26010,7 @@ return SoundController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="159">
+            <Item class="ModuleScript" referent="160">
               <Properties>
                 <string name="Name">TargetLockController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25915,6 +26025,7 @@ local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Config = require(Shared.Config.WorldConfig)
 local LockMath = require(Shared.LockOn.LockMath)
 local Maid = require(Shared.Util.Maid)
@@ -25998,6 +26109,9 @@ local function groundDistance(a: Vector3, b: Vector3): number
 end
 
 local function inCourt(position: Vector3): boolean
+	if not Release.legacyCourt then
+		return false
+	end
 	return groundDistance(position, Vector3.new(Config.Arena.x, 0, Config.Arena.z)) <= Config.Arena.radius
 end
 
@@ -26235,11 +26349,11 @@ return TargetLockController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="160">
+            <Item class="Folder" referent="161">
               <Properties>
                 <string name="Name">UI</string>
               </Properties>
-              <Item class="ModuleScript" referent="161">
+              <Item class="ModuleScript" referent="162">
                 <Properties>
                   <string name="Name">BossHUDController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -26550,7 +26664,7 @@ return BossHUDController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="162">
+              <Item class="ModuleScript" referent="163">
                 <Properties>
                   <string name="Name">CompassController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -26562,6 +26676,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Regions = require(Shared.Data.RegionDatabase)
 local NPCs = require(Shared.Data.NPCDatabase)
 local Progression = require(Shared.Config.ProgressionConfig)
@@ -26602,6 +26717,9 @@ function CompassController.guideTo(point: Vector3?)
 end
 
 function CompassController.discovered(regionId: string): boolean
+	if not Release.region(regionId) then
+		return false
+	end
 	local snapshot = ProfileController.get()
 	if regionId == player:GetAttribute("OZ_Region") or regionId == Regions.Default then
 		return true
@@ -26614,6 +26732,9 @@ function CompassController.beacons(): { { x: number, z: number, id: string } }
 end
 
 function CompassController.addBeacon(x: number, z: number)
+	if not Release.contains(x, z) then
+		return
+	end
 	beaconSerial += 1
 	table.insert(beacons, { x = x, z = z, id = tostring(beaconSerial) })
 	if #beacons > MAX_BEACONS then
@@ -26814,7 +26935,7 @@ return CompassController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="163">
+              <Item class="ModuleScript" referent="164">
                 <Properties>
                   <string name="Name">CreditsRollUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -26958,7 +27079,7 @@ return CreditsRollUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="164">
+              <Item class="ModuleScript" referent="165">
                 <Properties>
                   <string name="Name">DialogueUIController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27224,7 +27345,7 @@ return DialogueUIController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="165">
+              <Item class="ModuleScript" referent="166">
                 <Properties>
                   <string name="Name">FirstSteps</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27233,6 +27354,7 @@ local Players = game:GetService("Players")
 local Input = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Janitor = require(Shared.Util.Janitor)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Types = require(Shared.Types.GameTypes)
@@ -27295,7 +27417,12 @@ local function nextStep(data: Types.ProfileData): (string, string, Vector3?)
 	local marker = data.DeathMarker
 	if marker.Exists and marker.LostEssenceAmount > 0 and data.Quest.deaths == 1 then
 		return "Reclaim your essence", instruction("E", "Retrieve", "X") .. " before you die again",
-			Vector3.new(marker.Position[1], 0, marker.Position[3])
+			Release.recovery(marker.Position[1], 0, marker.Position[3])
+	end
+	if data.Progression.bossesDefeated.khem_ra then
+		return "Beyond the Bone Dunes", "Ankh-Vor guards the canal", dunes
+	elseif data.Progression.bossesDefeated.ankh_vor then
+		return "The Gates of Dust", "Defeat Khem-Ra to learn the air dash", gate
 	end
 	if not seen["Monolith:Threshold"] and not seen["Monolith:CourtGate"] and not seen["Monolith:Pilgrim"] then
 		return "Kindle the Threshold", "Follow ★ and hold " .. instruction("E", "REST", "X"), shrine
@@ -27320,9 +27447,9 @@ local function update()
 	local snapshot, l = Profile.get(), Character.get()
 	local camera = workspace.CurrentCamera
 	local data = snapshot and snapshot.data
-	if hidden or not camera or not l or not data or l.humanoid.Health <= 0 or data.Quest.cycle > 0
-		or ((data.Quest.bossesSlain > 0 or data.Progression.bossesDefeated.khem_ra) and os.clock() >= striderUntil)
-		or player:GetAttribute("OZ_Cinematic") or player:GetAttribute("OZ_Arena") or player:GetAttribute("OZ_PassedFog")
+	if hidden or not camera or not l or not data or l.humanoid.Health <= 0
+		or (data.Progression.bossesDefeated.ankh_vor and data.Progression.bossesDefeated.khem_ra and os.clock() >= striderUntil)
+		or player:GetAttribute("OZ_Cinematic") or player:GetAttribute("OZ_Arena")
 		or player:GetAttribute("OZ_Resting") then
 		gui.Enabled = false
 		Compass.guideTo(nil)
@@ -27403,7 +27530,7 @@ return FirstSteps
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="166">
+              <Item class="ModuleScript" referent="167">
                 <Properties>
                   <string name="Name">HUDController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27808,7 +27935,7 @@ return HudController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="167">
+              <Item class="ModuleScript" referent="168">
                 <Properties>
                   <string name="Name">HUDLayout</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27859,7 +27986,7 @@ return HUDLayout
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="168">
+              <Item class="ModuleScript" referent="169">
                 <Properties>
                   <string name="Name">ItemInspectUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -28050,7 +28177,7 @@ local function render()
 				end
 				status.Text = ""
 				pending = { uid = uid, option = spec.option }
-				warning.Text = `Trade this memory for {spec.reward}?\n\nThis consumes it permanently. The New Sovereign ending requires all four Remembrances in this journey.`
+				warning.Text = `Trade this memory for {spec.reward}?\n\nThis consumes it permanently. This memory cannot be reclaimed here.`
 				scroll.Visible = false
 				footer.Visible = false
 				switchButton.Visible = false
@@ -28179,7 +28306,7 @@ return ItemInspectUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="169">
+              <Item class="ModuleScript" referent="170">
                 <Properties>
                   <string name="Name">MenuController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -28190,6 +28317,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local Formulas = require(Shared.Stats.Formulas)
@@ -28367,8 +28495,10 @@ function render()
 		if role == "Solo" then
 			act(1, "Write a summon sign where you stand", "SIGN", "PlaceSign")
 			act(2, "Wipe your sign away", "ERASE", "RemoveSign")
-			act(3, "Invade another world", "INVADE", "Invade")
-			act(4, "Open your world to invaders", "TOGGLE", "Open")
+			if Release.invasions then
+				act(3, "Invade another world", "INVADE", "Invade")
+				act(4, "Open your world to invaders", "TOGGLE", "Open")
+			end
 		else
 			act(1, if role == "Host" then "Send everyone home" else "Return to your own world", "LEAVE", "Leave")
 		end
@@ -28505,7 +28635,7 @@ return MenuController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="170">
+              <Item class="ModuleScript" referent="171">
                 <Properties>
                   <string name="Name">StoryKit</string>
                   <string name="Source"><![CDATA[--!strict
@@ -28651,7 +28781,7 @@ return StoryKit
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="171">
+              <Item class="ModuleScript" referent="172">
                 <Properties>
                   <string name="Name">WorldMapController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -29088,7 +29218,7 @@ return WorldMapController
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="172">
+            <Item class="ModuleScript" referent="173">
               <Properties>
                 <string name="Name">VFXSoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -29633,7 +29763,7 @@ return VFXSoundController
               </Properties>
             </Item>
           </Item>
-          <Item class="LocalScript" referent="173">
+          <Item class="LocalScript" referent="174">
             <Properties>
               <string name="Name">Main</string>
               <string name="Source"><![CDATA[--!strict
@@ -29706,16 +29836,16 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="174">
+  <Item class="Workspace" referent="175">
     <Properties>
       <string name="Name">Workspace</string>
-      <BinaryString name="AttributesSerialize">AgAAABUAAABPWl9PcGVuVW5idWlsdFJlZ2lvbnMDARMAAABPWl9VbmxvY2tBbGxSZWdpb25zAwA=</BinaryString>
+      <BinaryString name="AttributesSerialize">AgAAABUAAABPWl9PcGVuVW5idWlsdFJlZ2lvbnMDABMAAABPWl9VbmxvY2tBbGxSZWdpb25zAwA=</BinaryString>
       <bool name="NeedsPivotMigration">false</bool>
       <bool name="StreamingEnabled">true</bool>
       <int name="StreamingMinRadius">192</int>
       <int name="StreamingTargetRadius">640</int>
     </Properties>
-    <Item class="SpawnLocation" referent="175">
+    <Item class="SpawnLocation" referent="176">
       <Properties>
         <string name="Name">SpawnLocation</string>
         <bool name="Anchored">true</bool>
