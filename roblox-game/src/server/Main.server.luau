@@ -29,6 +29,8 @@ local EndingService = require(Services.EndingService)
 local SpatialGridService = require(Services.OpenWorld.SpatialGridService)
 local BiomeService = require(Services.OpenWorld.BiomeService)
 local WeatherService = require(Services.OpenWorld.WeatherService)
+local ProgressionService = require(Services.Progression.ProgressionService)
+local ArenaService = require(Services.Combat.ArenaService)
 
 CombatService.Init() -- creates the remotes
 CharacterService.Init() -- disables automatic spawning before anyone can spawn
@@ -51,6 +53,7 @@ InventoryService.Start()
 LevelingService.Start()
 DeathDropService.Start()
 QuestService.Start() -- before CharacterService: both hear about kills, and rewards clear the list
+ProgressionService.Start() -- likewise: it records the Colossus kill from the contributor list
 LoreService.Start()
 WardenService.Start()
 EndingService.Start()
@@ -58,13 +61,15 @@ BiomeService.Start()
 WeatherService.Start()
 SpatialGridService.Start()
 CharacterService.Start()
+ArenaService.Start()
 MultiplayerService.Start()
 DataService.Start()
 
 local started = {
 	CombatService, AntiExploitGuard, InteractionService, DiscoveryService, MonolithService, BossAIService,
 	EnemyService, WorldObjectService, InventoryService, LevelingService, DeathDropService, CharacterService,
-	MultiplayerService, QuestService, LoreService, WardenService, EndingService, BiomeService, WeatherService, SpatialGridService, DataService,
+	MultiplayerService, QuestService, LoreService, WardenService, EndingService, BiomeService, WeatherService, SpatialGridService,
+	ProgressionService, ArenaService, DataService,
 }
 
 local torn = false

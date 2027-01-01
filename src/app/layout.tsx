@@ -3,16 +3,14 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Ozymandian · Phase 4 and 5 build",
-  description: "Download the Ozymandian Roblox place and log Studio playtest results.",
+  title: "Ozymandian build",
+  description: "Download the latest Ozymandian Roblox place.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-[radial-gradient(ellipse_at_top,#3a2716,#15100b_60%)] bg-fixed text-amber-50 antialiased">
-        {children}
-      </body>
+      <body className="bg-slate-100 text-slate-900 antialiased">{children}</body>
     </html>
   );
 }

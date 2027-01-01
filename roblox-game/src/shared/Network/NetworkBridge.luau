@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local Shared = script.Parent.Parent
 local Types = require(Shared.Types.GameTypes)
 local DialogueTypes = require(Shared.Types.DialogueTypes)
+local ProgressionFlags = require(Shared.Data.ProgressionFlags)
 local Guard = require(script.Parent.Guard)
 local RateLimiter = require(script.Parent.RateLimiter)
 
@@ -58,6 +59,34 @@ export type BossPayload = {
 	speed: number?,
 }
 
+-- Server -> client for story bosses: the bar, the title card and every telegraphed effect.
+export type EncounterPayload = {
+	kind: string, -- Bar | Intro | Phase | Death | Felled | Hide | Circle | Arc | Line | Geyser | Shadow | Feathers | Screech | Storm | Slam | Clear
+	boss: string?,
+	name: string?,
+	epithet: string?,
+	health: number?,
+	maxHealth: number?,
+	posture: number?,
+	maxPosture: number?,
+	phase: number?,
+	phaseName: string?,
+	thresholds: { number }?,
+	staggered: boolean?,
+	invulnerable: boolean?,
+	duration: number?,
+	cframe: CFrame?,
+	position: Vector3?,
+	points: { Vector3 }?,
+	target: Model?,
+	radius: number?,
+	angle: number?,
+	width: number?,
+	length: number?,
+	speed: number?,
+	music: string?,
+}
+
 export type NoticePayload = {
 	kind: string, -- Essence | EssenceLost | Recovered | Rested | Denied
 	message: string,
@@ -85,7 +114,7 @@ export type ActionPayload = { intent: IntentName, dir: Vector3? }
 type Connection = RBXScriptConnection
 
 local FOLDER = "Remotes"
-local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice", "WorldSync", "Interact", "Story" }
+local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice", "WorldSync", "Interact", "Story", "ProgressionSync", "BossEncounter" }
 local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer", "StoryAction", "MapTravel" }
 
 local KICK_AFTER = 150 -- violations inside one 10 s window
@@ -339,6 +368,27 @@ function NetworkBridge.syncBoss(payload: BossPayload, player: Player?)
 	else
 		event("BossStateSync"):FireAllClients(payload)
 	end
+end
+
+function NetworkBridge.syncProgression(player: Player, replica: ProgressionFlags.Replica)
+	event("ProgressionSync"):FireClient(player, replica)
+end
+
+function NetworkBridge.onProgression(handler: (ProgressionFlags.Replica) -> ()): Connection
+	return event("ProgressionSync").OnClientEvent:Connect(handler)
+end
+
+-- Without a player, everyone hears it (telegraphs must be seen by bystanders too).
+function NetworkBridge.encounter(payload: EncounterPayload, player: Player?)
+	if player then
+		event("BossEncounter"):FireClient(player, payload)
+	else
+		event("BossEncounter"):FireAllClients(payload)
+	end
+end
+
+function NetworkBridge.onEncounter(handler: (EncounterPayload) -> ()): Connection
+	return event("BossEncounter").OnClientEvent:Connect(handler)
 end
 
 function NetworkBridge.syncProfile(player: Player, snapshot: Types.ProfileSnapshot)

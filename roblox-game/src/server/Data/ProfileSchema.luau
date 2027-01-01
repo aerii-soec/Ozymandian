@@ -4,6 +4,7 @@ local Shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
 local Types = require(Shared.Types.GameTypes)
 local ItemDatabase = require(Shared.Data.ItemDatabase)
 local Formulas = require(Shared.Stats.Formulas)
+local ProgressionFlags = require(Shared.Data.ProgressionFlags)
 
 local VERSION = 3
 local FLASK_MAX = 3
@@ -21,6 +22,7 @@ function ProfileSchema.template(): Types.ProfileData
 	return {
 		Version = VERSION,
 		StarterGranted = false,
+		Progression = ProgressionFlags.template(),
 		NextUid = 1,
 		Stats = { Vigor = 0, Endurance = 0, Strength = 0, Dexterity = 0, Resonance = 0 },
 		Level = 1,
@@ -196,6 +198,8 @@ function ProfileSchema.sanitize(data: Types.ProfileData)
 	for key, value in table.clone(quest.counters) do
 		quest.counters[key] = if type(key) == "string" then whole(value, 0, 0, MAX_ESSENCE) else nil
 	end
+
+	data.Progression = ProgressionFlags.sanitize(raw.Progression)
 
 	local marker = data.DeathMarker :: any
 	local position = marker.Position

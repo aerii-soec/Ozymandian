@@ -56,6 +56,12 @@ function LockState.inCombatZone(position: Vector3): boolean
 	if flat.Magnitude <= Config.Arena.radius + Config.CombatZone.courtMargin then
 		return true
 	end
+	for _, arena in Config.BossArenas do
+		local away = Vector3.new(position.X - arena.x, 0, position.Z - arena.z)
+		if away.Magnitude <= arena.radius then
+			return true
+		end
+	end
 	for _, model in LockState.enemies() do
 		local root = model:FindFirstChild("HumanoidRootPart")
 		if root and root:IsA("BasePart") and (root.Position - position).Magnitude <= Config.CombatZone.enemyRange then

@@ -26,6 +26,8 @@ end
 V.__div = function(a, b) return Vector3.new(a.X/b, a.Y/b, a.Z/b) end
 function V.Dot(a, b) return a.X*b.X + a.Y*b.Y + a.Z*b.Z end
 function V.Cross(a, b) return Vector3.new(a.Y*b.Z-a.Z*b.Y, a.Z*b.X-a.X*b.Z, a.X*b.Y-a.Y*b.X) end
+function V.Min(a, b) return Vector3.new(math.min(a.X,b.X), math.min(a.Y,b.Y), math.min(a.Z,b.Z)) end
+function V.Max(a, b) return Vector3.new(math.max(a.X,b.X), math.max(a.Y,b.Y), math.max(a.Z,b.Z)) end
 function V.Lerp(a, b, t) return a + (b - a) * t end
 Vector3 = { new = function(x, y, z) return setmetatable({ X = x or 0, Y = y or 0, Z = z or 0 }, V) end }
 Vector3.zero, Vector3.one = Vector3.new(0,0,0), Vector3.new(1,1,1)
@@ -69,6 +71,7 @@ end
 CFrame.fromEulerAnglesYXZ = function(x, y, z) return CFrame.Angles(0, y, 0) * CFrame.Angles(x, 0, 0) * CFrame.Angles(0, 0, z) end
 CFrame.fromMatrix = function(p, r, u, b) return cf(p, { r.X, u.X, b.X, r.Y, u.Y, b.Y, r.Z, u.Z, b.Z }) end
 function C.Lerp(a, b, t) return cf(a.p + (b.p - a.p) * t, t < 0.1 and a.m or b.m) end
+function C.VectorToWorldSpace(c, v) return rot(c.m, v) end
 function C.VectorToObjectSpace(c, v) return rot(tr(c.m), v) end
 CFrame.lookAt = function(at, to)
 	local look = (to - at).Unit
@@ -289,6 +292,7 @@ end
 local tagged = {}
 service("CollectionService").AddTag = function(_, o, tag) tagged[tag] = tagged[tag] or {}; tagged[tag][o] = true end
 service("CollectionService").RemoveTag = function(_, o, tag) if tagged[tag] then tagged[tag][o] = nil end end
+service("CollectionService").GetInstanceAddedSignal = function() return signal() end
 service("CollectionService").HasTag = function(_, o, tag) return tagged[tag] ~= nil and tagged[tag][o] == true end
 service("CollectionService").GetTagged = function(_, tag) local out = {}; for o in tagged[tag] or {} do table.insert(out, o) end return out end
 local run = service("RunService")

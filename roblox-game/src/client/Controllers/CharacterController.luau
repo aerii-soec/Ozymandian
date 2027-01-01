@@ -47,6 +47,11 @@ local sequence = 0
 local attackListener: ((action: string?, duration: number) -> ())? = nil
 local pauseListener: ((duration: number) -> ())? = nil
 
+local SAND_STRIDER = 1.35 -- dodge distance once the Boundless Sentry has fallen
+local airDashed = false
+local SCREECH_LAG = 0.18
+local delayed = 0 -- presses still in flight
+
 local CharacterController = {}
 
 function CharacterController.get(): Local?
@@ -67,7 +72,7 @@ local function moveDirection(l: Local): Vector3
 	return Vector3.new(d.X, 0, d.Z)
 end
 
-function CharacterController.send(intent: SM.Intent)
+local function perform(intent: SM.Intent)
 	-- No fighting from inside a cinematic; releasing a held button is still allowed.
 	if game:GetService("Players").LocalPlayer:GetAttribute("OZ_Cinematic")
 		and intent ~= "BlockEnd" and intent ~= "SprintEnd" and intent ~= "HeavyRelease" then
@@ -81,7 +86,13 @@ function CharacterController.send(intent: SM.Intent)
 	-- nil means "no input": a dodge becomes a backstep
 	local dir: Vector3? = if move.Magnitude > 0.1 then move.Unit else nil
 	local airborne = l.humanoid.FloorMaterial == Enum.Material.Air
-	if (intent == "Dodge" or intent == "Slide") and airborne then
+	-- Sand-Strider: one dash per jump once Khem-Ra has fallen
+	local me = game:GetService("Players").LocalPlayer
+	if not airborne then
+		airDashed = false
+	end
+	local airDash = airborne and intent == "Dodge" and not airDashed and me:GetAttribute("OZ_Unlock_airDash") == true
+	if (intent == "Dodge" or intent == "Slide") and airborne and not airDash then
 		return
 	end
 	if intent == "Slide" and move.Magnitude < 0.5 then
@@ -90,10 +101,27 @@ function CharacterController.send(intent: SM.Intent)
 	if IntegrityRules.rejectReason(l.machine, intent, os.clock()) then
 		return -- the server would throw it away
 	end
+	if airDash then
+		airDashed = true
+	end
 	SM.send(l.machine, intent, dir, os.clock())
 	sequence += 1
 	l.sentSeq = sequence
 	Bridge.sendAction(intent, dir, sequence)
+end
+
+-- Ankh-Vor's screech: every press and release arrives a beat late, and stays in order.
+function CharacterController.send(intent: SM.Intent)
+	local lagUntil = game:GetService("Players").LocalPlayer:GetAttribute("OZ_InputLagUntil")
+	if delayed == 0 and (type(lagUntil) ~= "number" or workspace:GetServerTimeNow() >= lagUntil) then
+		perform(intent)
+		return
+	end
+	delayed += 1
+	task.delay(SCREECH_LAG, function()
+		delayed -= 1
+		perform(intent)
+	end)
 end
 
 local function hitStop(l: Local, duration: number)
@@ -209,6 +237,9 @@ local function preSimulation(dt: number)
 			speed = Config.Slide.startSpeed + (Config.Slide.endSpeed - Config.Slide.startSpeed) * t / Config.Slide.duration
 		else
 			speed = Locomotion.dodgeSpeed(m.tier, m.action == "Backstep", t)
+			if game:GetService("Players").LocalPlayer:GetAttribute("OZ_Unlock_dash") then
+				speed *= SAND_STRIDER
+			end
 		end
 	end
 	l.dash.Enabled = speed > 0

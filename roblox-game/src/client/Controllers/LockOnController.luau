@@ -67,7 +67,7 @@ local function enemies(): { Candidate }
 	for _, model in LockState.enemies() do
 		local root = model:FindFirstChild("HumanoidRootPart")
 		if root and root:IsA("BasePart") then
-			local isBoss = CollectionService:HasTag(model, "OZ_Boss")
+			local isBoss = CollectionService:HasTag(model, "OZ_Boss") or CollectionService:HasTag(model, "OZ_StoryBoss")
 			table.insert(list, {
 				part = root, model = model :: Instance, title = model.Name, enemy = true,
 				acquire = if isBoss then Config.Lock.bossAcquire else Config.Lock.acquire,

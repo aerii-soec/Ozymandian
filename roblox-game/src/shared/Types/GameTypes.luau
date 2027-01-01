@@ -3,6 +3,8 @@
 
 local DialogueTypes = require(script.Parent.DialogueTypes)
 
+local ProgressionFlags = require(script.Parent.Parent.Data.ProgressionFlags)
+
 export type StatName = "Vigor" | "Endurance" | "Strength" | "Dexterity" | "Resonance"
 
 -- Points invested in each attribute. A new character has zero in all of them.
@@ -99,6 +101,7 @@ export type DeathMarker = {
 }
 
 export type ProfileData = {
+	Progression: ProgressionFlags.Progression,
 	Version: number,
 	StarterGranted: boolean,
 	NextUid: number,

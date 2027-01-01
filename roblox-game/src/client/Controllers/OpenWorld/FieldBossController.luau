@@ -61,7 +61,9 @@ local function update(dt: number)
 	local def = if type(id) == "string" then Database.get(id) else nil
 	if not model or not humanoid or not def or humanoid.Health <= 0 then
 		panel.Visible = false
-		CameraController.setPull(0)
+		if not player:GetAttribute("OZ_Arena") then
+			CameraController.setPull(0) -- story arenas set their own framing
+		end
 		return
 	end
 	local retreating = model:GetAttribute("OZ_Retreating") == true

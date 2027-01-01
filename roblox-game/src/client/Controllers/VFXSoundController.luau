@@ -162,7 +162,7 @@ local function impact(attacker: Model?, target: Model?, position: Vector3, heavy
 	end
 	local root = attacker and attacker:FindFirstChild("HumanoidRootPart")
 	local away = if root and root:IsA("BasePart") then (position - root.Position) * Vector3.new(1, 0, 1) else Vector3.zero
-	local stone = CollectionService:HasTag(target, "OZ_Boss")
+	local stone = CollectionService:HasTag(target, "OZ_Boss") or CollectionService:HasTag(target, "OZ_StoryBoss")
 	VFXSoundController.splatter(position, away, if stone then STONE else BLOOD, if heavy then 26 else 14)
 end
 

@@ -24,6 +24,8 @@ export type Spec = {
 	maxHealth: number?,
 	patrol: number?, -- ambient wander radius around home
 	persistentDeath: boolean?, -- a monolith rest does not bring it back once slain
+	noReset: boolean?, -- a rest never touches it; its owner resets it (story bosses)
+	corpseDelay: number?, -- seconds the body stays before it is removed
 	-- Overrides used by subclasses (see Server/AI/FieldBossBase).
 	builder: ((spec: Spec, home: CFrame) -> Model)?,
 	controller: ((enemy: Enemy, now: number) -> ())?,
@@ -149,7 +151,7 @@ local function spawnInto(enemy: Enemy)
 		enemy.slain = true
 		CombatService.defeated(c, spec.reward)
 		enemy.target, enemy.strikeAt = nil, nil
-		janitor:Add(task.delay(3, function()
+		janitor:Add(task.delay(spec.corpseDelay or 3, function()
 			if spec.autoRespawn then
 				EnemyBase.reset(enemy)
 			else
@@ -185,7 +187,7 @@ end
 
 function EnemyBase.resetAll()
 	for _, enemy in enemies do
-		if not (enemy.spec.persistentDeath and enemy.slain) then
+		if not enemy.spec.noReset and not (enemy.spec.persistentDeath and enemy.slain) then
 			EnemyBase.reset(enemy)
 		end
 	end

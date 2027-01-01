@@ -9,7 +9,8 @@
           "StreamingTargetRadius": 640
         },
         "$attributes": {
-          "OZ_UnlockAllRegions": true
+          "OZ_UnlockAllRegions": false,
+        "OZ_OpenUnbuiltRegions": true
       },
       "SpawnLocation": {
         "$className": "SpawnLocation",

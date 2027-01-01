@@ -10,6 +10,7 @@ local Regions = require(Shared.Data.RegionDatabase)
 local Bosses = require(Shared.Data.FieldBossDatabase)
 local SpatialMath = require(Shared.World.SpatialMath)
 local DuneMath = require(Shared.World.DuneMath)
+local WorldConfig = require(Shared.Config.WorldConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
 local Janitor = require(Shared.Util.Janitor)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -76,6 +77,11 @@ local function clear(x: number, z: number): boolean
 	end
 	for _, monolith in Progression.Monoliths do
 		if (x - monolith.x) ^ 2 + (z - monolith.z) ^ 2 < 75 * 75 then
+			return false
+		end
+	end
+	for _, arena in WorldConfig.BossArenas do
+		if (x - arena.x) ^ 2 + (z - arena.z) ^ 2 < (arena.radius + 30) ^ 2 then
 			return false
 		end
 	end

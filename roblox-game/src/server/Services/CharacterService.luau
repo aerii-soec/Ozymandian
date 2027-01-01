@@ -34,6 +34,7 @@ local janitor = Janitor.new()
 local states: { [Player]: State } = {}
 local sinceGround = 0
 local deathListeners: { (Player) -> () } = {}
+local airDashed: { [Player]: boolean? } = setmetatable({}, { __mode = "k" }) :: any -- spent until they land
 local healed: { [SM.Machine]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 local CharacterService = {}
@@ -224,8 +225,12 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 
 	-- A roll or slide needs something to push off from.
 	if (intent == "Dodge" or intent == "Slide") and not Guard.groundBelow(c.model, c.humanoid, c.root) then
-		c.rejected, c.dirty = true, true
-		return
+		-- Sand-Strider allows a single dash per jump
+		if intent ~= "Dodge" or airDashed[player] or player:GetAttribute("OZ_Unlock_airDash") ~= true then
+			c.rejected, c.dirty = true, true
+			return
+		end
+		airDashed[player] = true
 	end
 	local now = os.clock()
 	-- Stun, stagger and recovery reject the packet outright (nothing is buffered).
@@ -291,6 +296,7 @@ local function step(dt: number)
 		if character and humanoid and root and humanoid.Health > 0 and c and c.machine then
 			if trackGround and Guard.groundBelow(character, humanoid, root) then
 				state.safe = root.Position
+				airDashed[player] = nil
 			end
 			drink(player, c, c.machine, now)
 		end

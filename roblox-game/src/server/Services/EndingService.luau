@@ -13,6 +13,7 @@ local DialogueTypes = require(Shared.Types.DialogueTypes)
 local Endings = require(Shared.Data.EndingCutscenes)
 local Lore = require(Shared.Data.ItemLoreDatabase)
 local ItemDatabase = require(Shared.Data.ItemDatabase)
+local ProgressionFlags = require(Shared.Data.ProgressionFlags)
 local Formulas = require(Shared.Stats.Formulas)
 local StoryConfig = require(Shared.Config.StoryConfig)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -103,6 +104,8 @@ local function rollOver(data: Types.ProfileData, id: string)
 	quest.endings[id] = true
 	quest.cycle = math.min(StoryConfig.MaxCycle, quest.cycle + 1)
 	quest.kills = {}
+	ProgressionFlags.newJourney(data.Progression)
+	data.Progression.endingChosen = id
 	quest.counters = {}
 	local flags = {}
 	for flag in quest.flags do

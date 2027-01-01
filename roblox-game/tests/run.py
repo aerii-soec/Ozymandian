@@ -9,6 +9,7 @@ modules = {
     "Formulas": "src/shared/Stats/Formulas.luau",
     "Guard": "src/shared/Network/Guard.luau",
     "RateLimiter": "src/shared/Network/RateLimiter.luau",
+    "ProgressionFlags": "src/shared/Data/ProgressionFlags.luau",
     "ProfileSchema": "src/server/Data/ProfileSchema.luau",
     "Janitor": "src/shared/Util/Janitor.luau",
     "CombatConfig": "src/shared/Config/CombatConfig.luau",

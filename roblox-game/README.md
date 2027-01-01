@@ -64,6 +64,23 @@ with real latency before trusting them on a live game.
 
 Saves move from version 2 to 3 automatically. Once saved by this build, older builds will refuse that save.
 
+## Progression and story bosses (phases 11-12)
+- **Progression:** `ProgressionService` stores flags in `profile.Progression` (same session-locked DataStore).
+  API: `DefeatBoss`, `UnlockRegion`, `GrantMovementUnlock`, `HasFlag` (call with `:`; the player is optional).
+- **Region gating:** Ankh-Vor opens Region 2. `OZ_UnlockAllRegions` is now **false**. `OZ_OpenUnbuiltRegions` is **true**,
+  which leaves Regions 3-5 open until their gatekeeper bosses exist. Set it to false to seal them.
+  Saves that already kindled a shrine in a gated region keep that region.
+- **Khem-Ra** (east-southeast of the spawn, `300, 150`): grants **Sand-Strider**: dodge travels 35% farther,
+  and you may dodge once per jump.
+- **Ankh-Vor** (west-southwest, `-330, 90`): opens the Inner Empire Canal.
+- **Arenas:** hold `E` at the fog gate. Dying resets the boss. A boss stands only while someone in the server has
+  not beaten it. New Game+ brings them back; Sand-Strider is kept.
+- **Adding a boss (phase 13+):** write `Server/AI/Bosses/X.luau` (a `BossTypes.Script`), an arena module under
+  `Server/Services/Combat/Arenas`, register it in `ArenaService.Start`, add its site to `WorldConfig.BossArenas`,
+  and set `implemented` in `Shared/Data/BossDatabase`. `BossBase` needs no changes.
+- **Music:** the per-phase ids in `BossDatabase` are empty (silent) until you add your own audio.
+- **Test:** `python3 tests/sim/run.py "$(which luau)" bosses.luau`
+
 ## Layout
 ```
 src/shared  -> ReplicatedStorage.Ozymandian.Shared
@@ -119,6 +136,7 @@ python3 tests/sim/run.py                        # server: combat, boss, data, de
 python3 tests/sim/run.py "$(which luau)" client.luau
 python3 tests/sim/run.py "$(which luau)" exploration.luau
 python3 tests/sim/run.py "$(which luau)" progression.luau   # phases 4 and 5, multiplayer, leak audit
+python3 tests/sim/run.py "$(which luau)" bosses.luau        # phases 11-12: progression, arenas, Khem-Ra, Ankh-Vor
 python3 tests/sim/run.py "$(which luau)" narrative.luau     # phases 6-8: lore, quests, bosses, endings, NG+
 python3 tests/sim/run.py "$(which luau)" openworld.luau     # phases 9-10: streaming, regions, weather, field bosses, map
 ```

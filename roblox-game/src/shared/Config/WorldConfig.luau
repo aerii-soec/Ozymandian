@@ -12,6 +12,13 @@ WorldConfig.Terrain = { half = 512, voxel = 4, floor = -16, ceiling = 40, height
 -- Where the Colossus' court sits (matches BossAIService: spawn + (0, 0, -124)).
 WorldConfig.Arena = { x = 0, z = -124, radius = 58 }
 
+-- The story boss arenas in the Wastes. Terrain is levelled under them.
+local bossArenas: { [string]: { x: number, z: number, radius: number } } = {
+	GatesOfDustArena = { x = 300, z = 150, radius = 56 },
+	BoneDunesArena = { x = -330, z = 90, radius = 64 },
+}
+WorldConfig.BossArenas = bossArenas
+
 export type Site = { id: string, x: number, z: number }
 
 -- All five stand on level ground; each front faces the spawn.
@@ -33,6 +40,9 @@ function WorldConfig.flats(): { { number } }
 	}
 	for _, site in sites do
 		table.insert(list, { site.x, site.z, 42 })
+	end
+	for _, arena in WorldConfig.BossArenas do
+		table.insert(list, { arena.x, arena.z, arena.radius + 16 })
 	end
 	-- The Sunken Throne and the three lesser boss courts.
 	table.insert(list, { 0, -212, 44 })
