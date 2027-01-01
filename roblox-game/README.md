@@ -2,9 +2,15 @@
 
 Start with [the Region 1 brief](../CODEX_REGION1.md) and [launch roadmap](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Implementation.md). This directory holds the canonical playable Rojo project.
 
+## Phase 15 | Characters and progression
+
+The local build awaits testing. See [Phase 15 notes](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Phase%2015%20Notes.md) for migration, balance and remaining checks.
+
+Pick one of three slots. For a new game choose a mantle, review a starting class and confirm. A returning v3 character appears in slot 1 as Legacy. Rest solo at a monolith and choose **Slots** to switch. **Level** previews purchases and reassigns points. **Mastery** shows progress by weapon family. The Hunter bow and Cleric catalyst are inventory alternates. Use Art to fire when equipped. The Wizard's staff also fires a bolt. Vials and resting restore mana.
+
 ## Phase 14 | Wastes release boundary
 
-The current local build is awaiting verification. Read the [audit and open checks](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Phase%2014%20Audit.md) before advancing to Phase 15.
+The [Phase 14 verification checks](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Phase%2014%20Audit.md) remain open.
 
 Only the Wastes are playable. Khem-Ra and Ankh-Vor are the two story bosses. The old court, wardens, field bosses, throne, endings and NG+ are inactive. Both victories belong to this chapter. The ending belongs to the later final boss. District construction is scheduled for Phase 18 and the personal canal conclusion for Phase 19.
 
@@ -47,7 +53,7 @@ Studio uses a separate profile store. Use mock data for local work. Publication 
 ## Progression
 - **Monoliths:** first use kindles it. Resting restores health, stamina and 3 vials, rebuilds every non-boss
   enemy, and opens Level Up, Storage and Fast Travel. Walking away or being hit ends the rest.
-- **Levelling:** cost is `50 * Level^1.5`. Attributes start at 10 and rise from there.
+- **Levelling:** cost is `50 * Level^1.5`. Each class has its own starting stats. Only invested and unspent points count toward level. The purchase cap is level 30.
 - **Requirements:** an unmet weapon swings at 60% speed and keeps 20% of its effect. The Colossus
   Greatsword needs 24 STR / 16 DEX. Unmet armour also keeps only 20%.
 - **Death:** essence drops where you fell (or the nearest ground). Retrieve it with E. Dying again first
@@ -74,7 +80,7 @@ with real latency before trusting them on a live game.
 - **Voice:** add audio ids to `NPCDatabase.VoiceAssets` and `EndingCutscenes.VoiceAssets`. Until then lines
   play a pitched murmur.
 
-Saves move from version 2 to 3 automatically. Once saved by this build, older builds will refuse that save.
+The account schema is v4. Use isolated saves for migration work. Avoid opening migrated profiles in older builds.
 
 ## Progression and story bosses (phases 11-12)
 - **Progression:** `ProgressionService` stores flags in `profile.Progression` (same session-locked DataStore).
@@ -133,6 +139,7 @@ envelope or schema is dropped; 150 failures inside 10 s removes the player.
 ## Tests (need the `luau` CLI)
 ```
 python3 tests/run.py                            # pure rules
+python3 tests/sim/run.py "$(which luau)" characters.luau    # Phase 15 selection and rejoin
 python3 tests/sim/run.py "$(which luau)" release.luau       # Phase 14 release policy
 python3 tests/sim/run.py                        # server: combat, boss, data, death, security
 python3 tests/sim/run.py "$(which luau)" client.luau
@@ -145,7 +152,7 @@ python3 tests/sim/run.py "$(which luau)" openworld.luau     # phases 9-10: strea
 Legacy scenarios still include retired encounters, endings, PvP or unlocked-region expectations. See the audit before interpreting results. These use a mock engine and a fake ProfileService. They are not a substitute for playing in Studio.
 
 ## Studio playtest checklist
-1. Output window: no errors on Play; the character appears beside the Threshold monolith.
+1. Confirm the slot screen opens before spawning. Create a character and check the Threshold spawn, then switch and rejoin.
 2. Rest (hold E). Level up, store an item, travel. Kill a husk, rest, confirm it returns.
 3. Loot the greatsword by the broken legs, equip it under-levelled, feel the slow swing.
 4. Die with essence, retrieve it; die twice and confirm it is gone.

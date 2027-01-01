@@ -6,13 +6,16 @@ Canonical project roblox-game/: src/shared Types/GameTypes, Stats/Formulas, Data
  
 ## Phase 14 — foundation (P0)
 
-> **In review, acceptance pending.** [Phase 14 audit](Phase%2014%20Audit.md) records the baseline and remaining checks. R1-001 has no runtime baseline. R1-002 has source changes, unrun regression scenarios and a local Rojo build. R1-003 updates project and vault guidance. Testing was deferred by owner request. Keep Phase 15 gated until verification and review.
+> **In review, acceptance pending.** [Phase 14 audit](Phase%2014%20Audit.md) records the baseline and remaining checks. R1-001 has no runtime baseline. R1-002 has source changes, unrun regression scenarios and a local Rojo build. R1-003 updates project and vault guidance. Testing was deferred by owner request. The owner directed Phase 15 work to begin with Phase 14 verification still outstanding.
 
 R1-001 Baseline audit: record commit, runnable Rojo paths, run existing test sets, reproduce Studio manual risks. Verify actual module dependencies and generated build; do not edit generated rbxlx as canonical. Exit: baseline report with pass/fail/unrun, no claims of Studio validation not performed.
 R1-002 Release gating: create explicit release content allowlist; enable only 1, seal 2–5 regardless of existing preview flags or saved unlocks. Disable legacy boss spawn, court fog, endings and quest blockers; preserve future IDs. Exit: two bosses, 0 extra and no travel bypass; all active quests completable.
 R1-003 Reconcile vault and release docs; retain historical proposals with superseded notice. Exit: Codex reads this package first.
  
 ## Phase 15 — characters and RPG (P0)
+
+> **Source changes packaged, acceptance pending.** See [Phase 15 notes](Phase%2015%20Notes.md) for R1-004 through R1-007, migration decisions and open checks. The owner deferred all test execution. Review the isolated migration and rejoin cases before exposing real data. No Phase 16 sign-off.
+
 R1-004 Add versioned account/slot schema & migration with isolated fixture tests; existing save in slot 1. R1-005 ClassDatabase, starting stat baseline vs investments, level cap, character select/create menu and profile lifecycle; beginner starter specs. R1-006 Extend pure formulas with CRT, INT, mana and existing RES; server validation, respec, UI preview. R1-007 Family mastery persistence and unlock gates; anti-farm. Exit: three independent slots, creation atomic, cap enforced, existing progression retained; mock + Studio rejoin test. Never grant starter while account loading before selected slot.
  
 ## Phase 16 — gear and combat (P0)
