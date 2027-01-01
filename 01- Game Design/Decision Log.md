@@ -1,5 +1,22 @@
 # Decision Log
 
+> **Region 1 launch update (2027-01-02):** the [Region 1 launch specification](../09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md) is the canonical implementation plan for `roblox-game/`. Historical M0/slice material below is retained for reference; conflicting class, world, progression, equipment, population, session and boss assumptions are superseded. No legacy code or data is deleted by this planning change.
+
+## Confirmed — Region 1 release (2027-01-02)
+| ID | Decision | Supersedes / clarifies |
+|---|---|---|
+| R1-C01 | Latest playable roblox-game/ is canonical release project; first release Wastes of Desolation | legacy slice order and scope |
+| R1-C02 | Exactly 20 unique hostile mob types across eight AI families and 2 bosses Khem-Ra and Ankh-Vor | old enemy/Surveyor slice and other legacy boss spawns |
+| R1-C03 | Knight, Hunter, Cleric, Wizard; initial stats and mastery preserved, unrestricted future builds | C3 classless start |
+| R1-C04 | Level cap 30 in Region 1; 3 independent character slots | old cap and single-character assumptions |
+| R1-C05 | Shared public server, players see each other; parties max 4 including leader; only cutscenes and boss fights isolate unrelated players; party members share boss fight | C1 clarified; P2/P3 private expedition rejected |
+| R1-C06 | One connected open world, public underground dungeons, Region 2–5 inaccessible at launch | private dungeons/Ankle Fields topology proposals |
+| R1-C07 | Weapon (shield as compatible loadout), Body, Accessories ×2, Talisman; cosmetic Avatar Weapon/Body/Accessories | old armor and dual talisman model |
+| R1-C08 | STR, VIG, DEX, CRT (chance/damage), END, INT (magic/mana), retain existing other stats including Resonance | legacy AGI/CRT/INT proposal |
+| R1-C09 | New-game opening cinematic after class/character creation | new onboarding |
+
+The current game uses Essence and Monoliths, not the older Renown/Shade Obelisk vocabulary. Exact numbers, gear names not yet approved, 18–24 weapon target and proposed implementation architecture require testing; see linked specification. Legacy IDs and design history are preserved below.
+
 ## Confirmed
 | ID | Decision | Date |
 |---|---|---|

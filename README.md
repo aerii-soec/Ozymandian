@@ -1,5 +1,7 @@
 # Ozymandian — combat slice with the Colossus
 
+> **Region 1 release planning update (2027-01-02):** Start with [CODEX_REGION1.md](CODEX_REGION1.md) and the [canonical release plan](09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md). This older file is retained for reference and does not define current release scope.
+
 Continues `build/Ozymandian FIX.rbxlx`. Strict Luau, Roblox primitives, and Roblox-owned asset IDs only.
 
 ## Open it

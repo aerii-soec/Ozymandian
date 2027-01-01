@@ -1,5 +1,9 @@
 # Ozymandian
 
+> **Region 1 launch update (2027-01-02):** the [Region 1 launch specification](09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md) is the canonical implementation plan for `roblox-game/`. Historical M0/slice material below is retained for reference; conflicting class, world, progression, equipment, population, session and boss assumptions are superseded. No legacy code or data is deleted by this planning change.
+
+**Current release goal:** publish The Wastes of Desolation as a standalone public MMORPG chapter. Four starting classes, three save slots, level 30, twenty hostile types, two bosses, shared public overworld and private party boss instances. Start with the [Codex roadmap](09-%20Production%20and%20Roadmap/Region%201%20Launch/Implementation.md). Older status/navigation follows for historical context.
+
 A four-player cooperative action RPG for Roblox, set in a fallen desert empire. Original world, names, art, levels and music.
 
 **Stage:** M0 technical validation prototype implemented (`roblox/`, `build/Ozymandian_M0.rbxl`); static review complete; awaiting manual Roblox Studio, latency, security, and reference-phone testing. M1 has not started.

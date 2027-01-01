@@ -1,5 +1,7 @@
 # Roadmap
 
+> **Region 1 launch update (2027-01-02):** the [Region 1 launch specification](../09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md) is the canonical implementation plan for `roblox-game/`. Historical M0/slice material below is retained for reference; conflicting class, world, progression, equipment, population, session and boss assumptions are superseded. No legacy code or data is deleted by this planning change.
+
 Status: Proposed. No dates. **M0 is the immediate development priority.** Server authority is a preferred experiment, not a proven implementation. Do not start M1 production until M0 passes or the fallback is selected and its validation spike passes. Preserve the existing game identity and concepts in [[Vision and Pillars]] and [[Vertical Slice]].
 
 | # | Milestone | Contents | Passes when |

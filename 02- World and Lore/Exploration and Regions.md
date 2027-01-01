@@ -1,5 +1,7 @@
 # Exploration and Regions
 
+> **Region 1 launch update (2027-01-02):** the [Region 1 launch specification](../09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md) is the canonical implementation plan for `roblox-game/`. Historical M0/slice material below is retained for reference; conflicting class, world, progression, equipment, population, session and boss assumptions are superseded. No legacy code or data is deleted by this planning change.
+
 Status: region names Confirmed; order and rules Proposed.
 
 ## Purpose
