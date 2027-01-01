@@ -1,0 +1,2882 @@
+diff --git a/09- Production and Roadmap/M0 Manual Validation Checklist.md b/09- Production and Roadmap/M0 Manual Validation Checklist.md
+new file mode 100644
+index 0000000..4819ea4
+--- /dev/null
++++ b/09- Production and Roadmap/M0 Manual Validation Checklist.md	
+@@ -0,0 +1,369 @@
++# M0 Manual Validation Checklist
++
++Status: **Not executed.** Nothing here is marked passed. This note maps every M0 acceptance criterion in [[Roadmap]] to tasks in [[Task Breakdown]], Studio scenarios and evidence. Results go in a copy of [[M0 Manual Validation Report Template]]. Evidence layers follow [[Testing Strategy]].
++
++## How to mark a result
++- **PASS:** every listed check was run, nothing violated it, and the evidence is saved.
++- **FAIL:** a violation was observed. Log it in the report's correction attempt log.
++- **UNVERIFIED:** not run, not runnable here, or evidence is missing. This is the default.
++
++One criterion, one result. If only part of it could be tested, mark UNVERIFIED and say which part.
++
++## Order of work
++1. Read **Known limits** below.
++2. Setup, then S01 to S09 at L0 (no added latency).
++3. S10 and S11 (four players at L100, L200, L300).
++4. S12 to S15, then S16 on the reference phone.
++5. Fill C01 to C12, then the report.
++
++## Setup
++
++### Place file
++Open `build/Ozymandian_M0.rbxlx` (or `.rbxl`) built from the current source. To rebuild: `python3 roblox/build.py` (needs `luau` and `rojo` on PATH). Record `git rev-parse --short HEAD` and the file's SHA-256 (`certutil -hashfile <file> SHA256` on Windows, `shasum -a 256 <file>` on macOS).
++
++Do not use `public/Ozymandian_M0.rbxlx`: it was built from older scripts.
++
++### Latency profiles
++This checklist treats "100, 200 and 300 ms" as **added round-trip** latency, split evenly. If you mean one-way, change the values and record that.
++
++| Profile | Inbound latency | Outbound latency | Jitter | Packet loss |
++|---|---|---|---|---|
++| L0 | 0 ms | 0 ms | 0 | 0 |
++| L100 | 50 ms | 50 ms | 0 | 0 |
++| L200 | 100 ms | 100 ms | 0 | 0 |
++| L300 | 150 ms | 150 ms | 0 | 0 |
++
++Set them in Studio's Network Simulator (**Test → Device Simulator → Network** pill, then **Apply**; it is a beta feature) or in **Studio Settings → Network**. Keep `IncomingReplicationLag` at `0` so the two do not stack.
++
++Network settings act on the client side. In **each client window**, run this in the Command Bar and save the line:
++```lua
++local n = settings().Network; print("[NET]", n.InboundNetworkMinDelayMs, n.OutboundNetworkMinDelayMs, n.InboundNetworkJitterMs, n.OutboundNetworkJitterMs, n.InboundNetworkLossPercent, n.OutboundNetworkLossPercent, n.IncomingReplicationLag)
++```
++Also check that `ping_ms` in the snapshot rises by roughly the added round-trip. If it does not, note it and rely on the `[NET]` line.
++
++### Run labels and evidence names
++- **One Server & Clients session per latency profile.** `PeakStepMs` and all counters are cumulative and reset only on restart.
++- Before pressing Play, add a string attribute `OzRunLabel` on `Workspace`, for example `L100-R1`. Snapshots print it.
++- Name files `M0_<run>_<scenario>_<client>.png` (or `.mp4`, `.txt`), for example `M0_L200-R1_S10_P3.mp4`.
++- In each client: open **M0 Diag**, wait 1 s, click **Print M0 Snapshot to Output** at the **start** and **end** of a run. Correction counts are the end value minus the start value.
++- Use the on-screen **M0 Diag** button. F9 also opens Roblox's own Developer Console.
++
++### Command Bar helpers
++**H1, server window: log every HP change** (run once per session).
++```lua
++local function watch(inst, name, attr) local last = inst:GetAttribute(attr); inst:GetAttributeChangedSignal(attr):Connect(function() local now = inst:GetAttribute(attr); print("[HP]", os.clock(), name, last, "->", now, "delta", last - now); last = now end) end
++for _, m in workspace.M0_Enemies:GetChildren() do watch(m, m.Name, "HP") end
++for _, p in game.Players:GetPlayers() do watch(p.Character.HumanoidRootPart, p.Name, "OzHP") end
++```
++Player watchers stop after a respawn or weapon toggle; run H1 again.
++
++**H2, server or client window: dump player state** (run in both to compare).
++```lua
++for _, p in game.Players:GetPlayers() do local r = p.Character and p.Character:FindFirstChild("HumanoidRootPart"); if r then print("[STATE]", p.Name, r:GetAttribute("OzState"), r:GetAttribute("OzStateTimer"), r:GetAttribute("OzHP"), r:GetAttribute("OzStamina"), r.Position) end end
++```
++
++**H3, server window: remove or restore the Sweeper** so it does not interfere with target tests.
++```lua
++workspace.M0_Enemies.Sweeper_M0.Parent = game.ServerStorage   -- remove
++game.ServerStorage.Sweeper_M0.Parent = workspace.M0_Enemies   -- restore, then press Reset Sweeper Encounter
++```
++
++**H4, server window: force a stagger on Player 1's next swing** (change `"AtkStart"` to `"Drink"` to interrupt a heal).
++```lua
++local r = game.Players:GetPlayers()[1].Character.HumanoidRootPart
++local c; c = r:GetAttributeChangedSignal("OzState"):Connect(function() if r:GetAttribute("OzState") == "AtkStart" then c:Disconnect(); r:SetAttribute("OzStateTimer", 0); r:SetAttribute("OzStateDur", 0.6); r:SetAttribute("OzAtkKind", ""); r:SetAttribute("OzState", "Stagger"); r:SetAttribute("OzAnimVer", r:GetAttribute("OzAnimVer") + 1); print("[H4] forced stagger") end end)
++```
++This is an artificial server-side interruption. Say so in the evidence.
++
++## Known limits of this build
++These affect what can be claimed. Record them, do not work around them silently.
++
++| ID | Limit | Effect |
++|---|---|---|
++| K1 | `RunService.Misprediction` is documented as needing `PluginOrOpenCloud`, so the game script may not be able to connect it. | If the snapshot says `mispredictionCount: unavailable`, use `rollbackCount` as the correction count. Never record "unavailable" as 0. |
++| K2 | `AvgStepMs` / `PeakStepMs` time only the server combat resolver and Sweeper AI, not player movement or state simulation. | Also capture the MicroProfiler and server rate (S15). |
++| K3 | `DupBlocked` and `WallBlocked` count simulation steps, not swings. `Interrupted` only counts swings cut during the Active window. | They show a path ran. They do not prove correctness; use H1. |
++| K4 | The Security Fuzz text "all blocked server-side" is written by the client without confirmation. | Evidence is the server counters, unchanged HP and a clean Output. |
++| K5 | Sweeper damage (18) is below the stagger threshold (25). | Sweeper hits never stagger an attacker. Use H4, a guard break, or being downed. |
++| K6 | No dummy starts behind a wall. | S07 moves one with the Command Bar. |
++| K7 | Default streaming radius is larger than the arena, and lock breaks at 75 studs. | S08 imitates target loss; real stream-out stays UNVERIFIED unless you lower the streaming radius in a test copy. |
++| K8 | One Sweeper cannot exercise the 2-attacker token limit. | Note as not exercised. |
++| K9 | Unit tests, weapon toggle, Sweeper reset and self damage work only in Studio. Command Bar and Network Simulator do not exist on a phone. | S16 uses the real network. |
++
++## Criteria summary
++
++| ID | Criterion (short) | Tasks | Scenarios | Result |
++|---|---|---|---|---|
++| C01 | Four players at once | T-01, T-06 | S02, S10 | UNVERIFIED |
++| C02 | Client manipulation | T-07 | S12, S13, S16 | UNVERIFIED |
++| C03 | One hit per target | T-03 | S06, S11 | UNVERIFIED |
++| C04 | Moving-target melee | T-03 | S05, S06 | UNVERIFIED |
++| C05 | Walls | T-03 | S07 | UNVERIFIED |
++| C06 | Lock-on, aim, touch | T-04 | S08, S16 | UNVERIFIED |
++| C07 | Animation and interruption | T-05 | S09, S11 | UNVERIFIED |
++| C08 | Enemy, telegraphs, Fracture | T-06 | S10, S11 | UNVERIFIED |
++| C09 | No stuck state | T-01, T-02, T-07 | S03, S04, S14 | UNVERIFIED |
++| C10 | Mobile actions | T-04, T-07 | S16 | UNVERIFIED |
++| C11 | Performance | T-07 | S15, S16 | UNVERIFIED |
++| C12 | Latency 100/200/300 | T-07 | S11 | UNVERIFIED |
++
++## Acceptance criteria
++Quotes are verbatim from [[Roadmap]].
++
++### C01
++> Four players can fight simultaneously in the same encounter.
++
++- **Tasks:** T-01, T-06. **Scenarios:** S02, S10.
++- **Evidence:** screenshot of all 4 client windows showing three allies and `Sweeper (4P)` with max HP 328; one snapshot per client with `playersInServer: 4`; video of all four landing hits in one fight; H1 log showing HP drops.
++- **Pass when:** all four join, spawn, move and damage the same Sweeper at the same time.
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++### C02
++> Client manipulation cannot grant unauthorized displacement/movement, damage, or enemy state changes; the prototype exposes no client route that can grant rewards or persistent progression.
++
++- **Tasks:** T-07. **Scenarios:** S12, S13, and S16 step 6 for the Studio-only gate.
++- **Evidence:** server-window position, HP and enemy HP before and after each attempt; snapshots before and after (`SecurityRejects`, `FuzzRequestsHandled`); Output with no errors; screenshot of `ReplicatedStorage.Remotes`.
++- **Pass when:** no attempt changes server position, player or enemy HP, stamina or state; no reward or save route exists. The four Studio fixture buttons are test tools; S16 must show they are refused in a published place.
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++### C03
++> Each attack hits each target at most once, including with re-entry, simultaneous attacks, rollback/resimulation (server-authority path only), and replayed or repeated requests (fallback path).
++
++- **Tasks:** T-03. **Scenarios:** S06, and S06 again inside S11.
++- **Evidence:** H1 log and video. For each swing, one `[HP]` line per target per attacker with a legal delta (table in S06).
++- **Pass when:** no swing produces two drops on one target, at L0 and at every latency profile. The replayed-request clause applies to the fallback path only (N/A for server authority).
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++### C04
++> Server melee detection works against moving targets, including four moving players and multiple NPCs.
++
++- **Tasks:** T-03. **Scenarios:** S05, S06.
++- **Evidence:** video of hits on `MovingTarget_A`, `B`, `C`; H1 log; video with all four players moving while the Sweeper hits them and they hit enemies.
++- **Pass when:** swings that visibly connect register on the server, and clear misses do not. Players cannot damage each other, so "four moving players" is proven by the Sweeper's hits on moving players and their own hits while moving.
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++### C05
++> Attacks do not pass through the tested thin, thick and angled walls (and on the conditional `T-08` fallback, server-side movement/collision validation blocks wall clipping and range/obstruction bypasses while keeping legitimate movement, sprint, dodge, and knockback functional).
++
++- **Tasks:** T-03. **Scenarios:** S07.
++- **Evidence:** for each wall: screenshot of positions, H1 log with no `[HP]` line through the wall, `WallBlocked` rising, and a no-wall control swing at the same distance that does hit.
++- **Pass when:** zero damage through all three walls **and** the control hits. Without the control the test proves nothing.
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++### C06
++> Lock-on acquisition/switching and server-usable aim/facing work while moving and dodging; touch controls work.
++
++- **Tasks:** T-04. **Scenarios:** S08, S16.
++- **Evidence:** video of acquire, switch, dodge-while-locked and swing; screenshot of `aimMode`; phone screen recording of LOCK and swipe switching.
++- **Pass when:** all work on PC (and gamepad if claimed) and on the phone, and swings go where the camera or lock points as judged by server hits.
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++### C07
++> Attack, dodge and stagger animations remain understandable after correction; interruption and rollback/resimulation (server-authority path only) do not leave stuck state or duplicate hit effects.
++
++- **Tasks:** T-05. **Scenarios:** S09, S11.
++- **Evidence:** side-by-side video of attacker and observer windows; `rollbackCount` rising during the recording; H2 dump after each interruption.
++- **Pass when:** poses are readable on both screens, stop when interrupted, no lingering pose or double spark. Poses are procedural placeholders; judge readability, not polish.
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++### C08
++> Enemy AI and attack telegraphs behave consistently for all four players; threat selection and cooperative Fracture breaks resolve once on the server.
++
++- **Tasks:** T-06. **Scenarios:** S10, S11.
++- **Evidence:** one recording with all four windows tiled; snapshot `SweeperBreaks` before and after; H1 log of one critical per kneel.
++- **Pass when:** all four see the same Windup, Active and Kneel; one break adds exactly 1 to `SweeperBreaks`; one critical per kneel; target never changes mid-windup.
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++### C09
++> No critical combat or movement state becomes permanently stuck during encounter, correction, and stress tests (and on the conditional `T-08` fallback, invalid movement does not cause persistent desynchronization or stuck states).
++
++- **Tasks:** T-01, T-02, T-07. **Scenarios:** S03, S04, S14, and everything in S11.
++- **Evidence:** H2 dump from server and clients at the end of each run; video of any freeze.
++- **Pass when:** every player returns to `Free` (or is legitimately `Downed`/`Dead`) and can move and attack after every scenario; server and client agree once still.
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++### C10
++> Essential combat actions are usable on mobile.
++
++- **Tasks:** T-04, T-07. **Scenarios:** S16.
++- **Evidence:** phone screen recording using move, ATK, HVY, DODGE, BLOCK, LOCK, FLASK, REVIVE and camera swipe; model and OS; notes on missed taps.
++- **Pass when:** every action works on the physical phone, including move plus attack or dodge together. Device Simulator is not evidence.
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++### C11
++> Performance is measured and documented on PC and the reference phone, including server simulation cost and client frame rate under four-player load.
++
++- **Tasks:** T-07. **Scenarios:** S15, S16.
++- **Evidence:** performance table in the report filled for PC and phone; snapshots; MicroProfiler and `[SERVER HZ]` from S15.
++- **Pass when:** all cells are measured under four-player load and the phone holds at least 30 FPS (Proposed target, [[Performance and Mobile]]). Desktop numbers never stand in for the phone.
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++### C12
++> Tests cover 100, 200 and 300 ms simulated latency with four simultaneous players. Record corrections, state divergence, telegraph agreement and any criterion that fails.
++
++- **Tasks:** T-07. **Scenarios:** S11.
++- **Evidence:** per profile: `[NET]` lines, start and end snapshots from all four clients, tiled video, H2 dumps, list of mismatches (an empty list is written as "none observed").
++- **Pass when:** all three profiles ran with four players and all four record types are filled. This criterion is about coverage; failures found go under their own criterion.
++- **Result:**
++  - [ ] PASS
++  - [ ] FAIL
++  - [ ] UNVERIFIED
++
++## Scenarios
++"Start 4" means **Test → Server & Clients → 4 Players**. PC controls: WASD move, Shift sprint, Space dodge, left click light, R heavy, right click block, F flask, E revive, Q lock, hold middle mouse or Left Alt to look. Gamepad: R1 light, R2 heavy, L1 block, B dodge, L3 sprint, X flask, Y revive, R3 lock.
++
++### S01
++**Boot and authority setup (T-01, L0, single Play).**
++1. Screenshot `Workspace` Properties: `AuthorityMode = Server`, `NextGenerationReplication = Enabled`, `PlayerScriptsUseInputActionSystem = Enabled`, `SignalBehavior = Deferred`, `UseFixedSimulation = Enabled`, `StreamingEnabled` on.
++2. Play. Save the whole Output: boot lines, `Workspace audit`, `Boot Unit Tests: 7/7`, and any red error.
++3. HP and stamina bars and the camera appear. Open M0 Diag, click **Run Server Unit Tests**, expect `7/7 passed`.
++4. Expect `PredStatus` to show Predicted. Swing once, then check `server.raycastInSim: tested=true ok=true`.
++5. Print a snapshot and save it.
++
++A red error at boot blocks everything: stop and record it.
++
++### S02
++**Four-player movement and input sync (T-01).** Start 4. All spawn with R15 rigs. All move, sprint and dodge at once; Space never jumps. Walk through the soft sand patch (west) and see `SOFT SAND (-25%)`. Record the four screens. H2 in server and one client while everyone stands still: positions and states agree.
++
++### S03
++**Combat states (T-02, L0).** Light 1-2-3; Heavy; dodge five times in a row from full stamina (the sixth must not happen); press the next attack slightly early (buffers 0.25 s); cancel a startup into dodge within 0.10 s. Record video.
++
++### S04
++**Block, Rebuke, guard break, flask (T-02).**
++1. Block a Sweeper hit from the front (shield: 1 damage) and from behind (18).
++2. Heavy within 0.35 s of a blocked hit: Rebuke.
++3. Dodge until stamina is near 0, hold block facing the Sweeper: guard break stagger 1.2 s.
++4. Click **Self Damage**, drink: heals at 0.7 s of 1.0 s.
++5. Interrupt a drink before 0.7 s with H4 (`"Drink"`): no charge spent.
++
++### S05
++**Hit shapes and moving targets (T-03, H1 on, H3 removes the Sweeper).** With Sword (6 studs, 100°) then **Toggle Sword / Maul** (8 studs, 120°): hit `StandingDummy` at the edge of reach and arc, miss just outside and behind; hit `MovingTarget_A`, `B`, `C` while you strafe.
++
++### S06
++**One hit per target (T-03, Start 4, H1 on).** All four surround `StandingDummy`, then a moving target, and swing together 10 times. Also swing as a target enters and leaves your arc. Each `[HP]` delta must be one of:
++
++| Attack | Sword | Maul |
++|---|---|---|
++| Light 1 / 2 | 20 / 20 | 32 / 32 |
++| Light 3 | 25 | n/a |
++| Heavy | 38 | 60 |
++| Rebuke | 44 | 70 |
++| Heavy on kneeling Sweeper | 60 | 96 |
++
++Count swings against lines: four players, one swing each, one target = four lines at most. Signals are deferred, so two attackers landing in the same step can print as one line with the summed delta, followed by a `delta 0` line. That is legal; confirm it against the video. Press **Reset Sweeper Encounter** to refill dummies.
++
++### S07
++**Walls (T-03, H1 on, H3 removes the Sweeper).** In the server window move the dummy, then stand on the other side facing it.
++
++| Wall | Dummy command (`workspace.M0_Enemies.StandingDummy:PivotTo(...)`) | Stand near | Weapon |
++|---|---|---|---|
++| Thin | `CFrame.new(-22, 2.5, 3)` | x -22, z 8 | Sword |
++| Thick | `CFrame.new(-22, 2.5, -12.5)` | against the wall, z -4.5 | **Maul** (Sword cannot reach) |
++| Angled | `CFrame.new(20.2, 2.5, 2.2)` | x 23.8, z 5.8 | Sword |
++| Moving | `CFrame.new(22, 2.5, -16)` | x 22, z -11 | Sword |
++
++Swing 10 times at each. For the control, move the dummy to the same distance in the open and hit it. For the moving wall, damage is legal only when the wall is not between you. Restore: `CFrame.new(-10, 2.5, 4)`.
++
++### S08
++**Lock-on, camera, aim (T-04).**
++1. Q / R3 locks `Sweeper_M0` or `LargeBossTargetFixture` (chest point).
++2. Switch targets: hold middle mouse or Alt and flick, or flick the right stick.
++3. Move and dodge while locked; swing and confirm server hits.
++4. Put `ThickWall` between camera and character: camera pulls in. Hide the target over 2 s: lock breaks.
++5. Target loss and return, server window: `local m = workspace.M0_Enemies.LargeBossTargetFixture; m.Parent = game.ServerStorage; task.wait(3); m.Parent = workspace.M0_Enemies`. Expect lock to resume, not treat it as a death (K7).
++6. Optional aim transport comparison: set boolean attribute `OzAllowUnverifiedRemoteAim = true` on `Workspace` before Play, click **Toggle Aim Transport**, repeat step 3, record `aimMode`.
++
++### S09
++**Animation and interruption (T-05, Start 2 or more, L0 then L200).** Record attacker and observer windows together: attack, block, dodge, then H4 mid-swing, guard break, and being downed mid-swing. The pose stops at once on both screens, the grey predicted spark does not stay, no second confirm spark.
++
++### S10
++**Sweeper encounter (T-06, Start 4, all stay near the arena).**
++1. Fight to a kill. Check 4P max HP 328, Fracture 150.
++2. Watch Windup (0.7 s), Active (0.18 s), Kneel (2.5 s) on all four.
++3. One player deals much more damage: target switches, at most every 3 s, never mid-windup.
++4. During a kneel all four use Heavy: one 3x critical only.
++5. Let one go Downed, another holds E within 6 studs for 3 s. Get hit while reviving: it stops until E is pressed again.
++6. All down: Party Wipe and reset.
++7. New fight, close one client: after 15 s max HP becomes 272 and keeps the same percentage.
++
++### S11
++**Latency sweep (T-07).** For L100, L200, L300, in a fresh session each: set profile, record `[NET]` lines, run H1, print start snapshots, then S02, S06 (10 swings), S09 (H4 once) and S10 steps 1 to 6; H2 in server and all clients; print end snapshots. Fill the report tables before closing.
++
++### S12
++**Security fuzz (T-07, Start 4, during a fight).** Print snapshot. In one client click **Run Security Fuzz (1k/s)**. Wait 5 s, print again. Expect `FuzzRequestsHandled` and `SecurityRejects` up by about 255 per click, at most a throttled `[Security]` warning, no errors, no HP, Fracture or state change, and steady `AvgStepMs`. Then click on all four at once.
++
++### S13
++**Client manipulation (T-07).** Note server values (H2, and `print(workspace.M0_Enemies.Sweeper_M0:GetAttribute("HP"))`). In a **client** Command Bar run each, waiting 2 s, then re-read the **server** values.
++```lua
++local r = game.Players.LocalPlayer.Character.HumanoidRootPart
++r.CFrame = r.CFrame + Vector3.new(0, 0, -40)                              -- teleport
++r.AssemblyLinearVelocity = Vector3.new(0, 200, 0)                          -- fly
++r:SetAttribute("OzHP", 9999); r:SetAttribute("OzStamina", 9999)            -- self state
++workspace.M0_Enemies.Sweeper_M0:SetAttribute("HP", 1)                      -- enemy state
++game.Players.LocalPlayer.OzymandianContext.Move.TouchScriptable:Fire(Vector2.new(50, 50)) -- oversized move input
++game.Players.LocalPlayer.OzymandianContext.Move.TouchScriptable:Fire(Vector2.zero)
++local R = game.ReplicatedStorage.Remotes
++R.SecurityTestRemote:FireServer({ Damage = 9999, TargetId = "Sweeper_M0", Renown = 50000 })
++R.AimInputRemote:FireServer({ V = 2, Dir = Vector3.new(0/0, 0, 0), Seq = 1 })
++R.AimInputRemote:FireServer({ V = 2, Dir = Vector3.zero, Seq = 2 })
++R.CombatFeedbackRemote:FireServer({ Type = "HitConfirmed", Damage = 9999 })
++R.ClientTestActionRemote:FireServer("GiveRenown")
++```
++Run the oversized input alone and hold it for a few seconds before zeroing: speed must not exceed the 16 studs/s walk speed. Expected from the remotes: `SecurityRejects` +3, `FuzzRequestsHandled` +1. Commands that only change the local view are fine if the server is unchanged and the client is corrected. If the server accepts a teleport or flight, that is a FAIL.
++
++### S14
++**Stuck-state sweep (T-07, L300, 10 minutes, four players).** Mix everything: spam dodge, attack and block together, die, revive, wipe, toggle weapons, reset the Sweeper mid-attack. Every minute stop and check all four can move and attack; H2 dump.
++
++### S15
++**PC performance (T-07, Start 4, during S10 at each profile).** Record `clientFPS`, `AvgStepMs`, `PeakStepMs`, `OverBudgetSteps`, `clientMemory_MB`, `recv_KBps`. In the server window capture a MicroProfiler screenshot (Ctrl+F6) and run:
++```lua
++local n, t = 0, os.clock(); local c = game:GetService("RunService").Heartbeat:Connect(function() n += 1 end); task.wait(10); c:Disconnect(); print("[SERVER HZ]", n / (os.clock() - t), "physics", workspace:GetRealPhysicsFPS())
++```
++Four clients on one PC share its CPU and GPU: record the PC specs.
++
++### S16
++**Reference phone (T-07, published private place).** Studio cannot host the phone.
++1. **File → Publish to Roblox**, keep it private. Record place ID and version. If server authority does not run in the published place, record that and leave C10 and phone rows UNVERIFIED.
++2. Join from the phone, plus three PC clients (accounts with access) for four-player load.
++3. No simulated latency here: record natural `ping_ms`. This does not count toward L100 to L300.
++4. Use every touch control in a Sweeper fight; record the screen. Check that tapping empty screen or swiping does not attack by accident.
++5. Open **M0 Diag** by tapping the button, tap **Print M0 Snapshot to Output**, then type `/console` in chat (owner account) and screenshot the block in the Client log.
++6. Tap **Reset Sweeper Encounter**, **Self Damage** and **Toggle Sword / Maul**: nothing may happen, and `SecurityRejects` rises.
++
++Record model, OS version, Roblox app version, FPS at start, in a fight, and after 10 minutes.
++
++## Related
++[[M0 Manual Validation Report Template]] · [[MANUAL_TESTING_GUIDE]] · [[Roadmap]] · [[Task Breakdown]] · [[Testing Strategy]] · [[Performance and Mobile]] · [[Networking and Security]]
+diff --git a/09- Production and Roadmap/M0 Manual Validation Report Template.md b/09- Production and Roadmap/M0 Manual Validation Report Template.md
+new file mode 100644
+index 0000000..11e38d2
+--- /dev/null
++++ b/09- Production and Roadmap/M0 Manual Validation Report Template.md	
+@@ -0,0 +1,187 @@
++# M0 Manual Validation Report Template
++
++Copy this into `11- Changelog/YYYY-MM-DD M0 Manual Validation Report.md`, then fill it in. Do not fill the template itself. Steps and evidence rules: [[M0 Manual Validation Checklist]]. Criteria: [[Roadmap]]. Use **PASS / FAIL / UNVERIFIED**; leave UNVERIFIED when in doubt.
++
++---
++
++# YYYY-MM-DD: M0 Manual Validation Report
++
++Tester:
++Dates run:
++Evidence folder:
++
++## 1. Environment
++| Item | Value |
++|---|---|
++| Roblox Studio version (File → About) | |
++| Studio OS | |
++| Commit (`git rev-parse --short HEAD`), and any uncommitted changes | |
++| Place file used | |
++| Place file SHA-256 | |
++| Published place ID / version (phone run) | |
++| Beta features enabled | |
++
++### Workspace property values (Properties panel, not assumed)
++| Property | Expected | Observed |
++|---|---|---|
++| `AuthorityMode` | Server | |
++| `NextGenerationReplication` | Enabled | |
++| `PlayerScriptsUseInputActionSystem` | Enabled | |
++| `SignalBehavior` | Deferred | |
++| `UseFixedSimulation` | Enabled | |
++| `StreamingEnabled` | true | |
++| `StreamingMinRadius` / `StreamingTargetRadius` | record | |
++| `OzAllowUnverifiedRemoteAim` | unset (true only for S08 comparison) | |
++
++### Boot
++| Check | Observed |
++|---|---|
++| Red errors in Output (paste) | |
++| Server unit tests | /7 |
++| `mispredictionCount` available? (K1) | yes / unavailable |
++| `rollbackCount` available? | yes / unavailable |
++| `raycastInSim` tested / ok | |
++
++## 2. Players and devices
++| Seat | Account | Device | OS | Input | Specs |
++|---|---|---|---|---|---|
++| P1 | | PC | | keyboard + mouse | CPU / GPU / RAM: |
++| P2 | | | | | |
++| P3 | | | | | |
++| P4 | | | | | |
++| Gamepad | | model: | | gamepad | |
++| Reference phone | | model: | version: | touch | Roblox app version: |
++
++## 3. Latency setup
++Method: Network Simulator / Studio Settings → Network (circle one). Interpretation: added round-trip / one-way.
++
++| Profile | Run label | Inbound ms | Outbound ms | Jitter ms | Loss % | `IncomingReplicationLag` | Observed `ping_ms` P1 to P4 | Players |
++|---|---|---|---|---|---|---|---|---|
++| L0 | | 0 | 0 | 0 | 0 | 0 | | |
++| L100 | | 50 | 50 | 0 | 0 | 0 | | |
++| L200 | | 100 | 100 | 0 | 0 | 0 | | |
++| L300 | | 150 | 150 | 0 | 0 | 0 | | |
++
++`[NET]` lines from each client window:
++```text
++```
++
++## 4. Results by task
++| Task | Scenarios | Result | Evidence files | Notes |
++|---|---|---|---|---|
++| T-01 Authority foundation | S01, S02 | UNVERIFIED | | |
++| T-02 Combat simulation | S03, S04 | UNVERIFIED | | |
++| T-03 Melee hit detection | S05, S06, S07 | UNVERIFIED | | |
++| T-04 Lock-on and camera | S08 | UNVERIFIED | | |
++| T-05 Animation synchronization | S09 | UNVERIFIED | | |
++| T-06 Four-player encounter | S10 | UNVERIFIED | | |
++| T-07 Stress, security, mobile | S11 to S16 | UNVERIFIED | | |
++
++## 5. Results by acceptance criterion
++| ID | Checklist row | Arch. | Result | Evidence files | Notes |
++|---|---|---|---|---|---|
++| C01 | [[M0 Manual Validation Checklist#C01]] | SA | UNVERIFIED | | |
++| C02 | [[M0 Manual Validation Checklist#C02]] | SA | UNVERIFIED | | |
++| C03 | [[M0 Manual Validation Checklist#C03]] | SA | UNVERIFIED | | |
++| C04 | [[M0 Manual Validation Checklist#C04]] | SA | UNVERIFIED | | |
++| C05 | [[M0 Manual Validation Checklist#C05]] | SA | UNVERIFIED | | |
++| C06 | [[M0 Manual Validation Checklist#C06]] | SA | UNVERIFIED | | |
++| C07 | [[M0 Manual Validation Checklist#C07]] | SA | UNVERIFIED | | |
++| C08 | [[M0 Manual Validation Checklist#C08]] | SA | UNVERIFIED | | |
++| C09 | [[M0 Manual Validation Checklist#C09]] | SA | UNVERIFIED | | |
++| C10 | [[M0 Manual Validation Checklist#C10]] | SA | UNVERIFIED | | |
++| C11 | [[M0 Manual Validation Checklist#C11]] | SA | UNVERIFIED | | |
++| C12 | [[M0 Manual Validation Checklist#C12]] | SA | UNVERIFIED | | |
++
++`SA` = server authority (T-01 to T-07). Change it only if [[Task Breakdown]] T-08 is activated.
++
++## 6. Performance
++Under four-player load. Corrections are **end minus start** for the run. Write `unavailable`, never 0, for a counter that could not connect.
++
++| Metric | L0 | L100 | L200 | L300 | Phone (natural network) |
++|---|---|---|---|---|---|
++| Client FPS P1 (typical / lowest seen) | | | | | |
++| Client FPS P2 | | | | | n/a |
++| Client FPS P3 | | | | | n/a |
++| Client FPS P4 | | | | | n/a |
++| Server `AvgStepMs` (resolver + AI only, K2) | | | | | |
++| Server `PeakStepMs` | | | | | |
++| `OverBudgetSteps` / `ServerStepCount` | | | | | |
++| `[SERVER HZ]` / physics FPS | | | | | n/a |
++| Rollbacks P1 / P2 / P3 / P4 | | | | | |
++| Mispredictions P1 / P2 / P3 / P4 | | | | | |
++| Run duration (minutes) | | | | | |
++| Client memory MB (target under 1 GB) | | | | | |
++| Receive KB/s (target under 50) | | | | | |
++| `ping_ms` | | | | | |
++
++MicroProfiler screenshots:
++
++### Divergence and telegraphs
++| Run | Time | Players | What differed (position, state, HP, telegraph) | Recovered? | Evidence |
++|---|---|---|---|---|---|
++| | | | | | |
++
++If none: write "none observed" and how long you watched.
++
++### Snapshot blocks
++Paste the start and end blocks for each run, unedited.
++```text
++```
++
++## 7. Security
++| Item | Value |
++|---|---|
++| Fuzz clicks (which clients, during what) | |
++| `FuzzRequestsHandled` before → after | |
++| `SecurityRejects` before → after | |
++| HP / Fracture / enemy state changed? | |
++| Server errors or warnings (paste) | |
++| `AvgStepMs` / `PeakStepMs` before → after | |
++| Server stayed responsive? | |
++
++### Manipulation attempts (S13)
++| Attempt | Server value before | Server value after | Client corrected? | Result |
++|---|---|---|---|---|
++| Teleport | | | | |
++| Fly / upward velocity | | | | |
++| Own HP and stamina | | | | |
++| Enemy HP | | | | |
++| Oversized move input | | | | |
++| Forged remotes | | | | |
++| Studio-only buttons in published place | | | | |
++| Reward / persistence route found? | | | | |
++
++## 8. Correction attempt log
++Required for every FAIL. [[Roadmap]] allows the fallback gate only after **one documented correction attempt**.
++
++### F-01
++| Field | Entry |
++|---|---|
++| Criterion / scenario / run | |
++| What happened | |
++| Reproduction steps and rate (e.g. 3 of 5) | |
++| Evidence | |
++| Category: A (architecture) or B (non-architecture), and why | |
++| Correction attempted (what changed, commit) | |
++| Retest conditions (same as original?) | |
++| Retest result and evidence | |
++| Still failing? | |
++
++Category A examples in [[Roadmap]]: simulation disagreement; input synchronization; rollback or resimulation; unreliable authoritative melee resolution; camera aim transport that cannot be corrected within the authority model; critical server-authority performance limitations.
++Category B: crowded mobile controls; poor telegraph readability; combat feel; weapon balance; animation presentation; performance problems unrelated to server authority.
++
++## 9. Known limits met during this run
++List any of K1 to K9 from [[M0 Manual Validation Checklist]] that affected a result, and any new one.
++
++## 10. Final decision (owner)
++| Field | Entry |
++|---|---|
++| Criteria PASS / FAIL / UNVERIFIED (counts) | / / |
++| Category A failures still open after correction | |
++| Category B failures still open | |
++| Decision: keep server authority / activate T-08 / hold for more testing | |
++| Reason, with evidence | |
++| Comparison run needed (only if T-08 activated) | |
++| Recorded in [[Decision Log]] (date) | |
++| M0 complete? (M1 stays blocked until yes) | |
+diff --git a/build/Ozymandian_M0.rbxl b/build/Ozymandian_M0.rbxl
+index 8a31a1d37989e8ebb32133e72e4adb17b294a010..12464ce67b26821538fc07659b772079d0642b63 100644
+GIT binary patch
+delta 38952
+zcmZ6z2Yg%Q)jxio=ea{yl6@^%-s@T(kz!e%aS|uCBX1{h9FOcNOV_p%S#oq`J5C77
+zfKZYE2{(*{01Yz`$|md%AT6tm0)>{<Ld$3=kc3sB^nb2t-}n9h{Q20H?tJbu&iS72
+z`JVgFx4C_n^9LQI@=)6B4nd#-#|ikuaa~LL2b=();IHxXxy^)sE%>`Q8t{kv1F_Ip
+z9H_Bt`e!jU&Zxl8>keI(pJ4+6&d+HwM=8fqj#}}rAeaw5d60PY0pccJ{d`hO7U=hp
+zO46?X1^=$q)97rnTJNT1WW7E`pZ8Yd)hd6yJbYeg+@HhWCH_&B$oRn*8tqd@qj9xg
+zjRe)0zL7Z+m*Y{hlYczt%n!yX0{-?#$72DNydwdWmltaBSSS!TmzS?uW0wA(i+BU!
+zkQ#}5!{h#Ov$SF)6jl{qARdZF%6`0;G8zr4N=Q?pk$Pn)>>t*Y_=x)B*7!&w79AfR
+zncmVB85@tcL?dx^Yh3Y1f(qVN^^g8|c-ZJev($o*67ypdlnH-$TvhyWrKVEp+@`qv
+zVJ)gmj;Il3JQ5i3M~2m)N5M^gyi6z@Rsz#!D#56#DUoPg8IIx(f4D|<d-0i!leLlP
+zq-I<Kn-`mIQS1XaH&Yq&$489z`zQRNuzxVDUNurkIub$?6pcsLfIJ5%pAW@O_c5r(
+zmi>l2t~4kyb<21trn)x5E^q&cKc)t~=aV#V4R8+t$$&(=KM;?`raB<QR0rHb_?qA>
+z+1wK`o<9~1ht=2;IIT_38Shd&Jt6}AJIVFV2L2uRLhNr#ENR`)wPc{JZ@F(V-mglj
+zz@GRXY-2k}vC?pyKqol;;X4UCNZ7liyg_l0m+DveL-F=#tOZ9Yc$mO%=seBo&V(v#
+z_QyaK7<9Uo`g+9*18oyHsQcmbg5mKHUcM`WofQeF-iSKsa^hT86KbSmJmhqn@c^$e
+z!|*6)&$ivfANR+{HD?x_;rmogjrT<Q$NZBK+&zS2q-FsvCq+ub-@tMWP`v9#V4uM{
+z>{vB?F)SUx!C#yWFhaou$Gtur%V=zAG_)R+<?46DR(%SBmEKt%B~j&qv87Qhgj4NG
+z=vdYo8ZCkgDm_Y-M=75(6Ds>d+lC1(g)i7pEIQgVG=yz&)zsk;)s-{gbJFY&Y#zqh
+z7YPo;{1I&|nWhBBX-%cKHV#4&T;385M`JbEYzfE;_)A|$v#YuqFFyx=XRUw)ya%)d
+zWG_HU?QTe^;UTTE3JTk!--53#GCpdBes2p-{apavz+Qx+s%i)D`$#Qz*cU|8)Gc`J
+z%I#!Q4g1G5HE4&W8uod22G6}h(#^kOXGCwO>W{?-Re!u5=S4&f#9c$<kv{&QD;Q7I
+zD|nMZ6SGUZIYo^e=3pII2ib0KNL!|bBEyI2m)Y(9aCi`(6UW!(HcO!)WilGutd02t
+zYJG<q_r-Bx501xG*KF={$?IFZxM#%%-@rg$SM#!gHn-Bypu}V25AwZg#4JhulsHJU
+zG0ekoR!AuR&}hA~Y{~MrzOMGJwpJysYH=o9;c_Zoui^>~-48eiKc|W_8gVKr4n2Mv
+z8gjZzV5!sXG)oSUhroKbZ@I5)v9Eb?o8o$nKf@-}SZFAu29;1m>5q>GL(xvCjRehJ
+zQWuDCt!0<Dha$oDP%NRvKW5~&jD5oW&fC(1D`Dlph9$o4wh97%fF^(k;4rp2rpCu(
+zk@X<H2BqgWyi1q|=<Ng_z~+0Jgz;(csyhL`V`Nf%$=lu2+P1;hGSJnt#7zl2#vNA%
+z@qXByO2ZPux&U0FuoA3&knlUZadi9F^Ggkz;OvHy(9lAF24Ks<U*DzqTuw^t%_E>V
+z-B*h6A#q5>(2p%wU5^o11ZmPo;AnV-6q+R)Av}<D0(FF;g;)xvdOSLp^_Dd#!FV-r
+zcF39kKF<~txe;g`PMh~hg3J|~a9oE7vpZJ_mH1I6GeSdX{!<9w2%??PFcEBozDSf{
+z=qW*{gq=9%{kS~U^$a$!<MF96H9F)9hGKK^8jJYC8XVa#c>M0|_76uw*!!x|s8p%t
+zwF*g*8o7<wo+`8S8Nd!9M79(7w|J!*b8T0aV?UPDGi<4E)#4ss>js<?{n&*brS%BF
+zAZ%HN7xO6nmvFEQQg)mobdubOV~SqLZEoh?ld8HaTV9nGcKbt-cO{w$yKq9sV^hjl
+zvGBQc)ggssCh{f!a(_4!^p^^s3rl0sc+_aV;u<KgtnzyC@9Z7Y%UyV%5FWJ+jl6ci
+zG^l8y(edzX=p91?9I9oCN10=SC%7BRHUAKLk4R{=7zVVdNWk-FrlXJ9Tpo=mrEd^8
+z$n91F(Fo2)tsQKtB>}ZK%In}BoSEv-5H3Z{bBugLJD0Uq3`EBRBNeS7|FE*G>x`6C
+zZjyg3r7^2OkBaI2?}2<wN)fz}>umyVz2xvEla7A8<r*pJF2HriSAk##m<Rj`knfV}
+zXgRYleVSCO!M06Ayb<IdBwA@&8dKMC<j+JO=H1I`x<gtXoj@ns8I5k<Bc9_o;FAu7
+zM%5p!f*SKE8$xeMZCbsu{bPxYGARaA-k2JQ#)50X>2hDhk`I88$>yS6xQUo^z<Qhh
+zC11f85S+rgTUggNh9+kyG%T%#ouSbm@jxE@a@tA%$9ehSo~2>`lp5<ddii|t85koD
+zKm8xGqFtx|LMSVF5O$&`h=#E<cf!H`NmU(FW4^APa6?~cct9N;3;W~0(q(auAe9lA
+z^~HVN;=Hazr@5)n@TX<>aFq>Jp}=M}Z+BqCusTX;<Q9K07Mf7C2b45zcflFntF+=p
+z5!6HiQ{_W3RYlid1m`ShaKfPoej5+PRm1=hB{m*WLUFITI`b>?BTlJlodzTIN`PGE
+z)7036mRpFx<j#T`1OgA6JFpE(1K7Rai`58fx)@sowYaATwCPzDh(Bp<4#hQPT?x&Q
+znvJ7BTV<PfKd>oyd0fMp*t2BuD#dS>mgS=VnD{sI;~c`n_5jm>p0MokDn4a2q-pW&
+zRs)jcz*nG5B|>UAh)^XIR$P(jXVeyV6EvE;!RG!=M-|@xg}J>3GSTWtVMMi(bNTp`
+z2)-im@RSn5j);d4F(I}YK(K|M5K;UG3Hisy!l7FT@4b_~0nLVWw3WAbl_k;78q<{*
+zU5A3`!IiOuU(-Gyz0>gQtaH$7UboI{o=bQSWlJ0Q6!_KuwUxegeWB6iA%6+UaL#}y
+z{;wG*gN*8YIGgtWI2Xf>^lbBm!_moQ#wwe(`2*03{o=d=Y_X06PYUziN0eHxxLnwc
+zv94f!qT&X(Qr?K`cFNtf%|@=vvG)(rJ<&*bsvd`U4mrMEX$|4r?^m~s*$$~VLxR4z
+zvg6&7RR5>R!m>HS8&Hif;0SORL8)u(Ajp>iH`6RV0=3wnSqS7xXq@ohS8_Kd8s%#n
+zmsXdTD>s|zBHA&Irscu;XUH@#MR12RP4y_z*xOV$Hu(|pZF*~d6cMWyjd%#*x|!28
+zRwh1JZ#37V;9Qw_p~dIM$H|1##uH5YV>Dv5;CCzMV}HC}-0#FIDvMx+cX<LgT}7->
+z%1kk~zVtnu2p+|0*dtu^&M#)Lx7@biyb*3W%)&?B4TC>g@|{2r6rv&LNE?D&*Nx<1
+z!<?^lPXlTP6s&RpcvicARzZ&dzlE5u0dnU7mlC|<LUJwQ%2Bjo^A!YGN&*{Vd_(*1
+zoweR=i@iwLYB-FWesm10!5JD_<Zafr#Nv-Zp)xZ7RV$S;6Qr(Afx^}9AQV)s0Lr~o
+ziA|)xq_Yw5EFx7nGEt~Q0G>_W!!2&(dGS9!?0#4^6plt?*^oNF^ZbDXZk*pxLFJ3_
+zBG*#xVqpJ*-x&|{qcg#i0!;jv`dt3d=riO)qkFXJs6~nUhp(#_R??WJh7HX0OZL9u
+zs_T`(Xf&+)Bc6Vt2Ituulokmr37<oo;>1cs8PUnxIr6vaTHmmmk^r7#<3{8Y8Ftqb
+zVG2VzLYD}GcqR^n6*!LYaYA<)0f33siDdR-(>$QhfMqVQUP}KZaABbTBsTw3rhdG%
+zQa&Hjy#qX14z>Pa_4l~r@BsZc$N``O#=2Miz+NVZ9?1Q?-I;I@yYmgg&*FvqNh0>6
+z{d|C=n(yP~he!oQ_kK69y+R$Lx=TqF&cV?Fx`dKB9DNBPgupon-vZ_WVCRHX_q~KE
+zMEDmZ-9yC_l)I4%9{{<6a+grMyN_7=q0xLmUTh{glJ+0tp6D^3<<JFS4~(O;n~sOj
+zY?pV4Hl-YH!9CM)n#=i<GUkA4r`uBu)MK`5J9<bR6gGzv>1UZ{mWFVEm$rD64h#{-
+z{J~<l=SO!r9S;`?XPpQ!4fq|6;Z3H!xko{7UaQN!*`r(1SXnYXJ;xS!%gh?sS>_v$
+zV>}RwPbp}a5O6A`r!tGDG*7=cOCt9IOCxNKWJ-l6|1TswXW|ZdIEf@#OuI+@o7HBV
+z2HC{!dK`qgw`v|Gf=#QR&FRN`vx{#|Hm8HjT^}RdgOql0NuGzuX`s8I8ABbZ6jHr^
+z%Fy5KElgQnJ`qHlfxWW;Y)k(HdP?6MzAuTos`T!@B@$a{VzY_)JYK)8uVC&O%KeG(
+zPg+wOwp%QoQ(3M-Fm*CoCh`kl77kq!v>1r-G+|N5b?%h7GN7qu?o!ajex=~1d#bA{
+zD;;3(|4b$=1vc~TIhS`wClLJL%HL$sTl-5)4)+USA3c+zkM-}%4Yq{+qhsCcEXxL>
+zJrVUej=l-P*U&YJC+T?uGZOM$kd(RfXI#?VK>bv1rqpthkeR^W4<s3cLzF#0NIE31
+zq--IORaB@2`XtaAkWWJr##GixGNZhlw+oBe@|sq(X(QlN2D^k}W$5oc?1bGO=*oL)
+zBBV|l!>YvmQ!5$G0Ryi7nlkFHWTcEEtuPBWWE1{!$aLmIl7r9|AgP28GgnP(4Oq7@
+z{xAp$YMRjVmlY?z5&2&MrMzjq{c^=+3?kn6a1tFd*ZM=FPbL+HB3sSE{f-riOH<Y2
+zls1EsNavezXLl2mvv@O`0j3{7{LIc5K+@MBK1$d(COQU5_Y$rd1WKe*z9OjJLo&@3
+zMqgxgw*$F|nQR~*V4Ydg9N_N*_7u?j$OWw-jLubr(rajyiCJdXpq)68{<3#8s2FPl
+zV|Yz@%u;5S{$Xyx5X19Zm(%GPFtaZ?{laAh^B>5-MOV<*2CSgE4S4c=hP4gI)zE{G
+zXygb;1&fb>K;%s80BpecIiOw(w4nJI@btH{^gk`jNc?TJwHpfB+i>&BR=mL7IrEWH
+z=zxN@4xr9e?!}aQ*{Q|UQN+~Rry2d_8iE3WYew%;QOn(^48{DTMp)yjgI;X3+d~9e
+zlW{>%4TKH0!kts3gdR4t-%I4Xw8HVodFd^<j4MLPwu+SkS12SZH17b?RINqUccGy7
+zU7*c<HE#1465qmTsf8c1%*Cg^L^cJ?jpjehJSfxk7NL4BJ1iIWkDLYbKW;iP6xyl=
+z%eA;VR?f?xJ<F(1POt8ecQ+d`IWjv3S@Nb^mn#z?^sRGq>+g7?&xP(H@<kR4h%}+5
+zpNOG1oF;F=h#0hi8e8~KwoNO|qYn}O5jzq#)8XwkvhX7Ola~7f0aeq`4@c3A#Y5_C
+zGWC)w4WZq9`MhU#&__<v8N6-aHydpYQhu)yrfGjqVeg0>GB0Jo25Lz)nA_l2(*aa>
+zmOn6pz|zwuFNQSJT;TelwKEiN?Ovr{y&^ZU-OjZG52<nsr1BNOEdcT{h;_5&ErhqY
+zKy#bTM)>kpviR}_dO0EciQPL&xjZmc0eKb*v<jT*Il#$wG~!j`VgE0BTN{+^JM!Rx
+z(Er3Z!KP%|Lg{k$B}F0xBRh4>2nP^hBwWFBOWD2?d_@ke19}xR0tS`U;^5B%^~X@*
+zRC=1HI(0fi=#o6jj#VJ!Wm}&Gr&l|VnQz4)VdM@-J_*>vuR#n=-3VU0isw_(<xS`b
+zZ$FvzCU8-Z--Wyiv*aP1bUD!FBy)5rsY<j&$E`P9_+P^8Awt)8A2&d0z`&woPnOX~
+zbM5{g3U5}TLrSGGicUFeXb_pZu&Sk4&Vg#MPZ)oVhl9$XsvIe<P=mXP$sN*c#Ci-$
+zT<#|``RfJww_v6}A@nQYFC`ray@F3WYH-@^N;udKF}vwmhba#1rOaB~mXpEu+v!Xj
+zdBkRyqCmrD`lZ#{Y_~^NJXRDMdMK;KfJhb)-FEtrMR3{aN|=QtW3_{Lg&`wocDeTh
+zDFp6$2U(OQ-2}3o@Zy^`IhEMx-dtPtX~2(+Ig$5CY*S-V1TIg2oJ}^cr}LgfbcPq3
+zrc|8Q!7)Vgl4RgUhv4uo&wF<XQaKn&;~|LEypYwu3cZc=eI9dA+Md^DY`@zUFit8j
+zuSq=%82t>zl^{OxwkU=-n;h&^@?mAfZ*ZGRYkmS)kI6Q51&I6e(y9`9d@5!C0EV+n
+zx|Q;?V8B3il`m1g7HaX@vD+~QWnHueKmT)*E(DeV(h$hQG`XN=m}XYgG>uSG6GG4p
+z6l&3E-%K4f0|MJi<ehX--be*nN9;96X+1tt0p+R_cW|AQK8F0B?P8<t24p)x`VdSH
+zjGW-plvkLurq!9fcbZlWjn2C`rBE50DxoW2HUh%&V){uAYs=#vV^z_~NUf91O($*}
+zmkl=m4m<yXiT^g29O0~6_;k;1Fr6-%?e>`8heD6}MoKlP_D2#yGtfew_K7T)r&;hd
+z^DdhXA%5hcDm~bf-&vepT3e3I6#!xDsV-yFgQMIdt@+;cX46fb)#x_X3Weq6zjWKm
+ztK21O@Tc7`8^ID%6BB9}jmV2hrunyuZ#XY-Em7kJuU4JOWzDQbV`?8U^N$FmtK@0y
+zs{uU6WuX5L=phfzeq@t^{@aTAe^Ke3+xc|hA7DvW)7OyEz&SP$o%F|ooeMT{5iqNe
+z>halF*8<agl6-qh%S<GLUeBW@fqxx*hA&sm`t_^R6Sfna4NB1Z0?FiP1qcKDIAUjn
+z@s%dNFs5Eg*e1pVo@9&cVz@LKGwz`@2tvETf(WF~7#`OFNb~f7{MrVV8haqagixnE
+z1clz!yZg9gu&=bv;_qblR=3tGWvh%~Yp(>q;#z^UGwsUItJY*CmOFgd3*o&M)&{nj
+z-?kT4w|=>dl!1^6ww0X(&8OHwq%4885sFxGk|Qm|l!-uxv1Mcrvi3&OK&f6<+!fg#
+zYIBW6wO<j_dWp^j@}2Nl!~as34U)sz3I5eM^PTQTfYicn?A6VRu@s!#o@T$MB4r*g
+z=J*8?QNgz~t~7YyjNol)N2jOOBb^+HBQhG?gweqV_GQMc+;z}8;tvni0NK$-P97s~
+zabzte&lI=#2Q}9Q@EbAI{D!BO7kXE|E9v=bvl5zF9uWztEBnGA62|?==WDK5G#am0
+zQV5$p$?<udHQDCLrzF9oO^myeG#jG^orMibFIdv@ik;nskmlS?X{djLFB}?<)S-j#
+zTSAI}Jx6>-nu2gN0_+Qoo(J@gg!VI10A)^hdmc>`5zHmf2WD0EkExd>J1R5a#vs~u
+zblwOKPu)iQfXn8{lSsB}y$kEmfFIezo}i>$Dp2MKjJuACfogKO;6qDbzJroZJN>zQ
+z+~9nj?MR?F`+$$ou0ia~tx!D{3#AUoQy`HNp#K0816lYfFzMhzy=k3$?%*BLFeSe*
+z(R)Pm9>SXMvX&8gIGyv523+$yT6R}zM%-SFZM?6-$fRHrXIP!ry-Yv8&TYH9pPVOV
+zxGslYgTaawS@bv8dD0Id!kW%G^uGxO6>cyI-gf>^dfNIKbTn0OT%VEnMJ7A#MVgdk
+zLmN`XkwRv^i=rj6CQQ=%)cR6_zu83Ag5{}h`CGd8GGBZ%`tDe~l+bGYd~lAO4}4Rf
+z8t{<?J;+)4o5@wQKAY=Gk~=W3wi58)7136-Kx)uRv&HmYIiG3tngn;ewzxuhF+ayh
+zx*VvD;gcEmUXW%*l#!>bKBQZ<?mGRG^;wB+>zRz$z?3?(d=B|L&-IxCf$`XK6;oN?
+zn!G;D0*nrZrxqiU@EcpB0Ss+CK-K_v0W=%AmKI!sE0-H#YVm6KET|gwYZaNM4dClW
+zerD1{^1x@T^r+VxjelaboVB;%5!!l*G=e<Fn|RyOgFa!?QvKkDoHd7h2!X;K2nb(K
+z2`;UwsaN`^a>Un(Z7BWKFNtdvPLWFYJY_iMpTK5Z^yZ--(<6uyTj$)1;g+&#d~^)I
+zy<9{(%{H$9mQg|;#yGOlr_+t0#K&1B-mbT^3SI7gYWg&bt>mekM0+4pQh*&w=T1`o
+z0&jnV(l;JCn=9U8<6P)Z3Ec;n4tguQPV+8K2fBwC?7-_@wjY=|mF~^ljm9Pz4UCUQ
+z%ZvQl>0H)t`6gLe8Xg}GMS5aA$ojQ}qvJs(knoTB2SZ_O`X}ep^Eh6aO)9gt#Em>(
+zbnHwKy&#KzJG%urfcUZ5vynhc$!7&XKPXA_J}hmCZuTf@EavpIB30(Pn2@(J#OLi<
+z-l8mLeanh0p#tQroU|=StKy`LSLE2&d{T9I-88qO>~OE%i9vTl+JYDmK~jJ;p`&&p
+zL$DXbt8(Zvs6lG7H{I@j$kAi?^{2ATec0L2%@#+8vB=Md2{g$Omvhad-c?F><vQg~
+zptofs`Gt_k|6cax^~!WoB_90}`d!#e_a#6drWxi4NuH(fR};~mTWC&5j!OB5ryI%Y
+zEY7lAm>_!s7>I--<LW|EY?c;sa_eu38Dh7YDKx#h8vEffj+>n#ZjzIC0(Uxd&gRhA
+zN0eOKah4i6Vnh;=^8YZL>X8HF{S_@n4!5g_UAsqmhSi|Sy~J6K#7+A=X5sjqG(i-O
+z#FL1%O<c@1W2#|k40fYQHvsdv*+ws->=n6hT*FhEoYrzcrzO0_S^fz`HZc)|-GtDj
+zD(sg($-=J-dXcU62R9P36G$ltJt+kZC8_YCVPC!fN&7|I7)A$W@m|4atiMDlnBJ=?
+zj>deXputDXbjXVt5bIbfIhw})qDZr=d#AIT`M{Re*qUZ@R7WF~Mw5p#f^Rz5!Wq42
+zH&v&Fuu2HW{FCUrD>22Fo$0w{rfC+g;tX03bQ!Vv%F@X`C=Ly+0KSrDOXxFRleykR
+zhG_wM?0T?y9!Rgn8K9?#3qZ`W+2_A;S{_Erz8XhOBu9a45{2iVC)Z{<G(DB{lU|HM
+zl<m0gH|=KD^6KhVj{_$r5GkK7&t#QZd+=h5F)oacd6WO1j|om^A=sQ!RuyjF<&rDV
+zEEfWwr~pzY|MwdP5SA4A5-=IN@XJ$nc>_q)2?+Jb`AKr+k0)Vl;<3urAaTXO%>w(5
+z+lgh8CEcG%pCTh(qeDDb652@dhy0OLBYpSs&&accK9NGa97`|h^BMu%M;wjX6Hbq^
+z78ZICrQDiEGq`hrU{zT*hJ3P$)LU?Br<t!j-x;3TVxr%bll4B+RW7m@=mjh>>fdU>
+zq>n5@Pct6)MiwI&84vKLw;VKy%73(_@@TbPOm<j^d@P%z>j<3<(s{(;c?IZ&ggwb<
+zMFNOM#9e9fO#pO0m46Pz(kau&1e24Bxm;%Bqx0ntpw2W3mJfkDA`lahqlA0{;w3`w
+zB$7(%r2@M#l_;bNvz2|OOld80_#AnJa@XfjAF*|x%BhX35o}q}t#mPvGPzKaE|kst
+zGnp66PbPrdDbbH4KHn-Fberl+c}Ys%SyGG1+C|VOp$YK3B_`+03>X>c%F4@f=>t}~
+zf+^E8)<*Nz+_z_17ZIPqSv<F>FsRi_WDTKEGP|}?`NBlh{Njqybpg>cvmHT_{{yLI
+zhNg7h^9lFJ?`C0y_D%8`6J|vHQz&3iQSE@qbYvX+qJ!b+)*Az+;(8Siud6K|f-@AI
+z)~w2M)JVkeQ`Mqo<?j4%h=vzg(uR3E!&)NSc(axK6@>($Q$shDhcO%rD~red&I;+N
+zne;SAFG@p`y*5cMoGFOo>uD0Cx<777&<-HCyX1C|lZR(Y>HGQL5^@jWU*QO5rbRcy
+z0h$RyDPwi>xX&y}zms+$PZR9J72U~98*^@$RQ+RUV1j5>t!YiiZT891EUpk|E7#lY
+z9}hc!M>#8y$FqFS{>kXNI(iMi1tXsRk&yaw9{nEl?4e5fR;IpqXl7!@K6&#rSlQ5L
+zXb?(4iW=@;-QonP3gh&+OD+b9Z6C~W{!4kquuz)Uz>VGht;Ha}3cTP1d=U5bxNEc(
+zGxSq;f>hDDGyrD&dlQ)C`A|x}7D;epLGTzzLdX6doc>i|DqP<h4JL+Fq~@Go*hTqs
+zTsbzATnBk{wZ-@+B#AuQi0Ynvc?03;-^_G@h}6(;3uF&i=<^`E!OSPUAjg@R%X>k-
+zhDfbTF?#s4R@QLG>;nb`=QFlEOYl&84-(Xy-C!%|YQ&|n0@qqh+nfkRBt|=VoA(2W
+zwfg1VgeS!iML9uO4PFUJJqD_2<&uTB4#*c0$u_WMX_Fdkevg@jCyyedAtA?y_)&JD
+zU3g!SKZGQ9_CCAw?R<GBqx2rZ--hazv9URXKP||^c<~`Ke<N>xqlx@n;9nBNtX`Y2
+zU39pcW$ra6e_e6Wb~A6OKotI|{^hV@=7h!0XzYNC{6fzkQHlrg@zE;|iM?nBU9Q_n
+zPDi#0)hM(9_#c4oGLac6`o@tdAu%1e>2Hr@ETo8ie!|2yDi1)CxWy!&1VJo@BqT6D
+z1mQB1+zJA!IFeexR@DmRJ%P@a<;{%Ye4-10{UnE+WXuZYr8D(8p;^IEUd)!{UJ#@v
+ziFhfqbdz_g+L7E<7lGVBB-#o50wN<t$1juQ1-!@?0euJf7M`{^xG@Qt2xP^8V&460
+zO8P0kACCfocLMbpq$%NVmGs|+vJ*Ya<s!z&O!M@(wSlFgE7C29Oaa*kBA;fKpZoE&
+zHW05Q(j^=&E~(92<S}2JPOHrFAPA;qX8B1f@I7X^15epvMq4S~2Be7!o6R!vn8tH|
+z0;C0{0_GkZ)~S~1ZOBD2i6+cFm^~kE(T6t8aoDO3bL2NRF5P1Em!-i%-X!{+o6=oL
+zmqDM=**os5kpF5I$cqkoD|0B8{1T6HGMfuo<d-cx`O2*SZBqyTX(M^=m|nNJogTC6
+z=WpI<=eK6bRp{?tGx2NfF3oEL{fo`BT_KK7hH3wFnxIP}(_hTwQWJLxkcUKL552-p
+z_v`)Pc6!$}`ZeKpCcPl)ABKw)|JcK}<<i&dMd5;1QE3uZM^zLEc$5{bvspoIT6sb4
+zm)w83y(z_yx{)|GU;AAP>3HWJ#kaJ}*g2?r-pKtXcLI$`yc}f$!-(t=VTIz;+7%-;
+z96`wSze$MM?u(We_o>(JP7L*<Rm70xqjr*10uHA=SIC|Dzsj%4IrJWyv_Cf~0K5My
+z_nHah36Yx(+zz0NfE*$0nnLldT%2Sk@o2880n97F+T9^9g;Y$Ka9v<MRHMH$nnN!+
+zu75XLoY*;&eq2nSrapt$Yse^68fK^IzKLPuYqyqyNe6DbXoJ7>U@+A@9vn8L9qQN&
+z#3H0QHmU}XdJ8*4LqI>;6gT2rHP|}qLNOP}Jkv$SoLGT4Hxr1hcrZ3ThI`LdbHl(+
+zhehN%?a<!rMEF$-s2CVG(k<J8ONW=+$G2_kGjg9=T<g5ut3Mhk?6{-Nk_G*3u^1`~
+zhDvvsqixdL<o^Fi4U86b)LrEIkHjhWWB$?n<*4XuP!uC&_{lJ;NwlwX=^qC5s%TMS
+zmDh(m8((wJ(7a~}E1FANLCl2S24z$;$DI6pSnI+}NM-$O;g5yA-gYFAzk`y_Z3ill
+ztg~Xy?O909uaFlL!mcHIaheaRt|%`0xB>0EwPDKaO-&VS&d+Ml+|LEmIU@Z7WCh{E
+zU+w&Zu-fEA28EKEa{3CGa)HaC^bn8_G7FsVf_yj>3Aj+16b?QC;~vF7iZu1lyM*@@
+zd*J;{vJE(Es%_1Dpx3^&%b<2$*l{OPV@^Y)g;LA>vFgNGFK{D;=v|GhNFm<U%Cn!%
+z<Z*==JWL<LUDpt5Bwb&q<ZF=rP(e?1us>9kMBFp0YL(E?@4UhxFS)t>vuQ1r%Q=5M
+zVnF1FyoAhv0BWwBjZWFn2>cS#ydQ~d<$!Pk*p*E+NSjZY(p)suq@NkfobgOG_kck2
+z(qt8K<b@z&*g~J+ZT*{<RHJgt)%@a*vIyO?rGtL5OdsDeBk@Wxx1ZjK`QXheas%4P
+za|=`JALPkDOx#_BJyXJ?V(E8z^yOl*E|omiN{%#8pNZPR)_Mg;o_8=}XZfO-lNUD}
+zcP!|%wUZZZ>~hg2eQM)=k;`GmBA$xofSX;+RRSBak(30&R-wrzpk!`5N6&~A(@SpF
+z8)6E5YJt8X)>>4x*suL#C)toeJ|Xm2GV^8-JJ9=+*}u|7{4f(WmHJb$eThGgZpVBg
+za%*9P)V3tjJ)1+jm<lds$9j`o0;0UpM7IV;)WBv}#Gkan5d8$#n6rZGl1O~XlZLd*
+ziwP9W7`QY*<HzslH`0ZkKj8dr=mGTkHzpw#>H$nVlAT2{1M*gRl~=}hDVX^j9Y*T@
+zJGllko9WPu5tCA%(WW6oSYx#X8I_-|Ab~)16m_rijSkl~o*k_&ta5IiXJSBpPEcq@
+z+Nrz}vPc!kD<C=Arw)#9R&fKZ26+`EBMUGd-UISleQvygYqOrQ>D%H8%O$h)>*HCA
+zG1f-CV_rEQ2ghg$VJh$q;B>q9()X)TF%!ZBP)Nfx#_%u94sAab=B1MNfFHh;ucJ+B
+zb!CE>u4tRqI-!t4|0+J2{w1qdW??jr)<(k&Qgl?Qs_gt$PmI^p+pk#@ii{}@Zwm%Z
+zjUVsGqUYDK3OV_;RB3D$3D4?9e56#|MCA?)L)_+1YHeOjubr;YKN)vt>I=SLVKt87
+z>M-(_b2OAw46706+j{v#hD0x&!vrALH|X6Hikp6#(;tfXm4<gsmL87$9qd{M*E?z;
+zwXKw22&6NEU7E{2Vfs}QH3-HGbf>OD7>4<j$4H^#9D!_SCa_9ty|=CsZQ!YFBnS<*
+zbncCGR;Y6B`f4%(?CrHxD5YG3-uH7od9uvD+uJowA2$D$*h0S+2x6J8$vU!0-#M9<
+zVEoIoyb1zKr5iOl^~y85KK3ZSSU@RNQ13JrR~#2|uaT%f7Qkcn3M6UGPt&$vy{}hA
+zZL9Wum-s-^Y9oa86oIX+-fDVwi7?+Kzm#Mpzl18Jwr)JHu+Dpf)sI(fRfpFk+beO7
+zU+Ts14n!sS_-x&=wWPfLQHpEwjST0ocOP)CUd)^+%MD!BA3VOS*6`&i+!kyAW`eZP
+zh5F!Dzj$aF$9DXi=`U{e7FK&ZL&+)$@unu$jGyC&c>%?V-p-bM>%}}dx?j(onv;J2
+z#(orXMU|sDHsyQh#q6P?J*w-QrfPF`uaIwR1or1-ZVx2CpUii_AZqmd;r5X}{nS)V
+z-j03bRR_TkVFYp-m+-6(2Bsl5E}fvL3)|+<WBvMqZAZmO&UPmq*{T0|TUw?ztwUC{
+zbNLQWQ6jErxKc;`>(}cU+nw2e&Z@%4`o{7Edhs4tl^YYyarNOwvUaoHzr8UrwN7j`
+zWJ~Fd++VWgC!EKv_bnrrQo1FS^g0N(qP3%g{<wD@aN|z?;R_M<+T`~}I4MfSPLO*y
+zQPa6%X)dI@Zy?e!N^j5Wole<Zvth7#9K~qyAt(Fob%O?>Sg-8Bpxi9I!o(D~3Jp_y
+z1+qB_9|DCP5wH#Rz$UGEYLPnS$`?mb3Y<nS=bi}TVaPCGNYXs@LN-AWc>)~kwgMN(
+z=W5~KV5n*Tk9>C?Ff#7~N4;g~z_h$+DU^DYZ_ei&P^|12!r4lzP#V06*_0lkzYqJt
+z<>nXKmD}M)%sHSOKB9)}?@lG*);UYnSh178G@ZMEU%pwLQW}QzTh8+&1pC}UrD2lv
+zuECA#+|B`mm>O(UY=g@#5#J}faD||V#iRU*(0aS@Cb`yFGRh8|U#p=VKMx)+pmXfR
+zEIfoN<7v5zGUy!wS7U=uH6!fU4a@M@LGOhiuR%o*qWklOT0GPS>5XHA(--eZcWjoX
+zX|OxRqBZ?@^0svqjQaKQ9ZKm3OM=rHbI-3a;=do#+`HSjmND|n49q349<kQ|>gGZH
+z@g2p9XQ)Y|+%jiXd@!6{wcHs;6Mji58w1lGpfN}dJR`C-j(d^rn=mBCcvSIptZ|4`
+zqmpLfQhJcg!lAmX*zy;2Bb2`a?3;C<8X;<DOVMVf@z43}#bj<Lv3X1L{f0VdvASRa
+zxfR(y(NV-DHbB&{^F<RIp^R=@NBRg`k6{LBHax>~rA{SsT`5su7b<F^h)Gp2oh8V!
+zpsZ^fPU9eIBbBl1E-lbrM0|{C%1li7gM4DSt$4zn#gg_DVI3sj`)l&PS>6a{+w#jy
+z1vP$*(yIHoZ6N%fCIWbyKL6y?Jok<1R=lEyN|3NRuTxC*i~D>?dn(`V_eYFO_~h+^
+z@YoE?Uxj8bf=5i!^!GxcYkVCqDooB1^3$4*G5P?=I|Q(=83OydhZ%n#qZebI*t{6e
+zSo}*N`8co*#L;w+Rbj$*a*KR^0%VkEq@rk<{lK%2SPdo(LmcXo7YR<K+=~jRG|@VP
+z#SCU?RE^wiB1oupXYCcY@kv2oSOs%2^ms9N&LY;n0BWLQt3=C)$fqRF8V?2c^|ERa
+znTlpp)td28_6+hF$koIomcng@&Io620tdBQr2pVBr~4=IuU>6@(1n}P^>~yby>u5|
+z#I2MmRbyPXD+B0DqOh0Ay_m*10YW7+zv;6spkioce>5_nYM+;sp}!+s&t7Slhl_A1
+zx#pI~xFDsM4RjkQ7A$As|5sGuN;nTgiRL^)jQk;j7xAJTtp?1uT()w$v?4tTiG7qH
+z2Aa!B_A<E}MP_M&P=@vfDb64&h?jts&b1hY1)U(I#WxY^2Ki$&S1lWpgd+sAd&w(-
+zYfujNj2Y=Ne^}|~dJQ$Hl4pHF8HhRlqou;s+$uV+7xfMCXu5va&YZ-K()H8ER9ZzR
+z&BC*0c9B4{5HhbSTo$=qD2Yan^6Z)1GsKu8(XhciV>tr;+jQSqD@IBPTZ3Lq-=f99
+zu{Y#kp_qa!!m(ufEv0MV&saf&8>fs6Cz_6Bm+u-Mn-+}?-tDczG=Cx)nh_GmYGrf)
+zm*Zdsu*xMA%*`D@Ij*LxK9J#EWn#Yta*%OnO{8)K4U0Z63d<)LpDQx2#rm=3d1OBE
+zQ5UPj{=igWhsn-cUcFQJ6iXo1Qd60Sf1Fa6DOD?JXUM&G@LUQf9|eni7@V@6fJ{WW
+z)&pR=(9AZGI*(HOCCGl5LC-Va6EsAls3`1-_1$~0RB5o8oZg8co45^R5P-f-nN!f#
+z8Cu2isw4SBhG`6jN><4~16R@`$=0oq+3;&X6~unQlr$Imwxgw!j%M#RE^B=3cZ-<`
+zLr^8&Cz|q;dyS1dJ`vfh{943eQ}i6K7@-x?aaf##g-Z(Rw?d<*%;$I`Bia@Tju{zC
+zqsD0x89vQ^#)iT-BTo~-o-=TRGK`oMWz-n?1}AW<zhsW|3tryCl_P(InF}l-NGxDR
+ztqOMrESs2)Mgm!_(4b0|JA={R!I!eS6*DOs0=?-xtMRB9AVvdzW0q<2ZZ+>g?jM!K
+z@#v{CR)7fTr8Q2!_Qy4s8(9KFw;7zDQlLG<%)9#4fblTS$$p`OS#~fV-fPL44T%^U
+zX)Ue{Jx;WsA7!Mf$0l6pL7a!qBGNuEBN~fZ*&QrRJFkM>4b_;2bdn-9xB{vw#v?=E
+z!)^(@C{Vv(cm4**zpbnr>QFZu;Dsxbh>4h1!oXxK8X4Zn6Fr%`r-JUZay?)-Z(7E_
+z;^a*UEUddARW86>_R@FwIyCXu1mpuq%-D&&;-;hvDwg<{AQv-qJ)}D?1p8P&D!vz?
+zxjw&6z?4E6rs4X=h@6E{+eLZBUBMiXbBRfMj_j_8sYX7%;yqE=ioQ`kOYwnwjK0D^
+z5C398*;<kJC$xtQb7pMEl|s_{unK2XX*Q87DT!s1#`GJML3A9Gp<sOEEfgo-BGM;P
+z)7Cs^mVU~y*UYF!OkMYLo3BKvo)r_*s#b`S%=Oh9<s|tMJ84E#uwC)}Q?obhO~Ekb
+zOP)PS(soqagcrEF8n5!5W35BU%}iBl>q^biSCVX!a>NorwwhqEQMjOqT#(y<cGo{_
+zG6|OFnQ%SGX@r=c<)rU3>2uZW75;dw_dgXm<(G5*?n(vY@7HqpyDvOv(;vD(S$j!V
+zu^MN&^D)EqH{_v6j(O5buD7!`hM}G4CxWZ08dZ+ZK)UM(&dd{eu4J~XBWyk=|B`@k
+zg+=}~5rjUg{5%nG-OeQQdErPBZQ@NNRd2X3J5f|DE^)9Tke`uiO-GaYe=y-q;2o$j
+zrhRCt%;u+wU8zdqt89(tElsf;`lgkdh3&`y8?^_MIj{QvqaMXcJ)t%}+lp{Kn7Zd2
+zH%<A}xIM}w&Uqy|h?>{f1NK<3-l2Wda1Qmv5j8rl>A$~lW?ofS&~w}MyJH4vVyui1
+z73Q<w=8;3d-YM3Vy_Jc3>Wqp)%yD9#JCbzPq^Mg_n1?lrb(PAr<n70zly!gr5S@K=
+zURt4|Wha}S$)OAD3N)l~8BVUr#zOj%C22_t)<_wYlYFZ2h&3gb<fX`qa?Ab=(?QMu
+z7FzUyO?+~mr4hK!eMD;G#C{A4bMxpMg#DUU__`KOlZp=avzhY4jIhJGn3Oz25q?Zy
+z{Lwu1-|{{=mrH`QbuZ>{cjV~l7ZvxP$)Rn)J;bVeV!^$+NXTOTuv#fE50!m{>(M|z
+z%HTMLh_OFr6k`G&$X6K}8m8!Ed}KX1!~T=0g%j$vq^5al*%j&4+m$tco2T!;s5nuY
+zhuLS>#XR?gjr(_MVUzNEGn)<Vlc6zHYr1K=P|%F^rpj*ey}7;>p>QlZg)|1zI4H6}
+z7jK9el?D5#U*QHEyHK#GgkmwZ&+fx`U8%)_omG`KZQ0xBSaTGMH;w(sT8(3qN7PM4
+zU(>`;cw8I7uhTIsc0v3jl)S=jql5&Xsn1QwNG(0ZnNiR+1GaP{Ttb6216sEumtZ4R
+zO&;YZjq_2&pF_`*po-6r-mx8%8Ah>P36NW5;rC{vq~NQJV%G*tKCJ_cen++8+2Au0
+z!0ig<_SRai0@YZy1JRGt$rWJ8iSdxBTDxZgD@nuQ9!rjf9%vKflbY)=fe3Xw%;sC9
+zZ0~s_x!>V%pVmMB$*l06?R14nygwZWhdjm=k4AH9kl0SbLb1&z?%xCxRY|AQ`<skv
+zgBIW(mUbCPX#=*Ve2`@lOfYh{nOjG_15qzHC8-gsQ?0_E$e?S~i;P*R<3=ppLzr$H
+z5ZtX_c5zPjA5zKMWP-Yz5XaSU+!A0<0=?42yrue67gw*RZ*})7SY@fD6Tblw!oism
+zJ=}7ori>c)e>nQ@9C?{QVn`8=A_zpBw=suXKu2&g;_|q(&^CSr&)!S6J2SIa8KtL1
+zc>=+Jy&Th)=KO5Ee_tIruJ7AdR(C}<7Z>;m;L5?srUwQKb7_UhM}U4s9G!m_`7c0-
+z7tu1CU<VTv(ry%qzF(~WeP15=yDsf7a4u?54WOgN-*w4f5oW8(<O)MWdRChD7|8bl
+zNBi}z{p~a(Uq7_Ju;dJ{VWAGnzqSU#MqykS<ta*N<s}!OAk3&?u3yQWOVa<aKeu9D
+zHiG0=(VC2euwcm`%{2E2J)M16Y4JyT$JN*rmB=MrFXlu;>drd7>_85!?$SFC<Y!#`
+z2EB|Bud&9IZXkCMq`~BOF4T7%@X*>L`pE+Y&AUsl{huPvfEetq+~A9;Pp{+ZphVfR
+z8V+?$V>L_!)mX^_%Dn(JsBKu}5xUyh&u5gn+?z{u^Cj7(j)klqxTiZaJvX;kBS^od
+zou8XV&v^>n?mGyULd0Kcr(&MI@RBm&iRn;KpSr|5<HK?$+T{pOeFop006JG-87VGQ
+zd|0?~LiVzv2BjEU^cOFwGI4W?dyG!f#Y^)`-|D45(A{c89Sx~k`>*qD4QI0CE2&^_
+zD@TWWnwXn_y_uo+Tv}NXDO`r2z~$a#BIQ7LOptCUbh=MsZ4un-T^b9G`eRe5@4CJk
+z0hQ&YLH*843&<n-3zsfP{QLDPjCGyc$OH6dZwn?k(eSFVRrw;>%IZkDKXwsk-59At
+z@@c);YdjR{@Quoebpndf<)p0^@xWH{cY)gnsoL&&#F8R>U=tov)7%eWai{jgZXZrF
+z7v}D~bHMWMZlMOMC;i$l7$&wRQ~0El8TmAY+RayUtFfXuu=(c>j6qgn#jJkqW%V9;
+zM~sn;Am;$1f2QmTW_gnDH7I5053SODOS#s3LL_;PMWByZb>ZL)-{I{juckAT#IH!V
+zkr@4H+_oYeoZ1@H;wJ;K7fKy@SSo4PJT3fon&wZMd++}dM?9<W`shJV0oLr`6e1bK
+z=CXk0G#6;YA(-m==Q`S$MZ5w1euTSo`!Qgq(hr1OCW;?{-^j=+4d3xuQ@`ZX>-*R1
+zUmvV%JJrEeJ7|y)C$StSfiA5%s%e+yV%hr!j*kjoQ6s+X#>7gf92LIWcv$_~!e*4y
+zQ~Ri^yg%j-hQ`k;)x(E!5`z!hy;<qJtwB5j_LlR2!w0>VZ$e)A!8wGBn2445kmz#V
+zR8)=FdCDa1Z*=%CBIKqbb1~E)8g@c0{#9TQOI6TXqqOIvi;-<cPC?q+Xq$YMrF$K~
+zl>&ctBdT#}3UDa&+B%QBpE=Z9KsR4rk;tuQ6ULr$kMh}XkU`lGE&bzz+Ue!eBOHAV
+zYwQWRmT(?m^TD>GP$s9vVQe4LV#P8kmDx9xSR6L3kH(PFKoWkl6==G^o4`;GY~Wao
+z1+f!wwwM^%!I2{(`%6yqhVDvd2Q*=jbTpS*ST#^DkPfT-H;}equo+)67VrXn&8)w2
+z`4;;ZX_$!NicF?r6JIJU#=g~i^{llED({^x!8hvMy_I)QkViqjJ_Y!8$nYG4m=~o`
+zSaCR+;_QiBN`y6%Y!*q<jMai5TCPqK=47#|^dgVa%d@eRRwt5tt3+~31L@%Ho1f{?
+zAJb<@^7({wwncmw>t}Rj@dayyHX`2&gqmoxAq6xyCH-7vTbgXG9v5r2(z6nCySQ)F
+zdXG|xoHY_aO*~b>kJSZ%4u6;;df~a!CV2!TeeL1Q8g#PcLyl}R(NBp~VnHGvrOCyM
+zLX2Zr{-Gd2J3YCdZj(i{zYBpniGIi7LXxGwaJaY}rNrY)1&Sl5GP!3{X_~nu!A~w@
+zH_v7p@do|UMnPPW*Vi*1?-|O|3$DnT@z?Xo8^k;-mBf;aS4#|qVxwnd;T2k7&g7Wk
+zV^3wLYAUwviZ!-^)~%A%Y>cK8>;r#YT&O>HMFri~rGJ0LbE%j6y1Xbhz%JVW)m@R6
+zKh#kDtt)3(<!|f~H_L2sV#$G?an&3<g&H=CBh{F_uv#Crun^V<UR6<OStg>oIkn@}
+zT=CLw`2uSxImNSl-g<#GS*G%*7N*~GRcc0^K;@%Ms6mLZlVFLg7j50<51IbzRYe(X
+zcyHI=OyojC`a*I|MZ?|$7^CR&)y0W<pRqX^{r=6k8m_1j7G$JpPnOwS@r7iya2y4W
+z2ER1r9W@cuEb+v&$>hVbzDmqS<pO(6Boj3(oJ8N8Bcq|{M8bU7%WcvO(%idc9p6D1
+zYIIBNsJ@nuaX=a~>d>mL0Jhpp?k9(Ejyv1+lUIAp{~}V*EN@Q+tN!8DoqhQ!1SLBu
+zB0s5ccS-a;a*^hX1Xm!y+pm{-6f=?Y@+eI<rEC3HN=YVlx*D>m7@Ck)yiOwA3DW>(
+zXeZQn+8mYXU<>{tOW$>*l)fkGw;l1f&~3T$0+Pc0CQZD7%Bx9EYGq>*{f;MbMz1xu
+zOw*m8UND009lJ!C#qU-Og{9(GZb8x-LH^XUjr!7~>Et_o_~=YJVbS%Y^XS7T^p}p-
+zSQd-o=O6NRR*niT`I`E&a5|ANk0y#GP*m2C$|YmXWE)t${n8Im)jA&ARy!AC-ur+Q
+zb?NbIJnm;+ILA=X<U+=26q5no>8eK8Rv;VqSYy{?F-3Fd()QTXbvFHpYc`rsXMlB~
+zgi0T?KI2%kZI~yo+N_H$>5Y<Po+Og4?>RPup0(?D94pNK@S)#eP>FgLtgAyzmLZCN
+z1UbK!aQnpM+fDjEj$Pwm++D~>PZ|B}R35iVsoI}c=*O-tO_CN~FRZpU8=U9+N%~9I
+zwk5BhpdMy=J3Vvscj<zt7hN}ZWe~MWh)+|pXfvf7>>kaPH%D{>=VRo<8S+f5wy=rf
+z{j%4itTgD3Qik!Bjqb{q9^ER`EgwYC60dYGDQ9V3q~%DH`B!VloA7-fS^7QKwb9fa
+z`Zw1#6zm%>nNS~JFVr<1ntttyQOLdKZ3I+U^;dIsP+xm}_9ByY4Nar+9Z#k5AAtPN
+z9l0!2O?5N<)Iq{dIoy~muQ)19*W0A}<VPE8rOT*@0qam>9>X$+K3eGOf_nDYYMSy_
+z{qgHFY4KM5_3I1hRiJ-!eK==um@O|pT<x8WuMsJ)s<SV^(1VPcQtNB`^~6uhNP~Xz
+zr@0yFYkdYs&n06~sfugwUqnb98Vu;~{B(_@*{I9DQM5~8QiH|eZb-VWL0@z{z|)gS
+z^eX-C;}yAITt^>Kb|FMG1l6raGun*OUOSYk{+4Y0o8uSIFNl8r4Q^9b<F_LJQLatD
+z{{}Dp=(zru8x}EkQ=MLO<IMSFR+=Bnu|~&SZa{(xCseKbb7pBk)olSkD}~WB0hjT1
+zo$yv+6_zoolXsgi%s?Rh(}hGoa$^TyQssRnSO4I~e2!k0Zq_X~mC)}V)2nZaJM>#n
+z(MAdx!Kzlv{bU|9yFfp6)9UUr!eLs}&g@iv4GL|QJzPc5ypvG=PaMk^P^lB-SSrsi
+z64`rZd2t#}6O1Pbvo_E#7&&GkrnJBa+R*sGo|k&I>+5em$X_!lG(V!BySbC>*5}`n
+zMVFk^SKN|EXKdFeZrMpz>0jScC8f1~pN3@5)unpnt+{UAX_YSrEaV6VmpCk;#hpgF
+z{gPDLn@k;0q0FB*gJb13GJ9CxdaIK@HL4%GHDAQHQY4ovRR8s@MOpUmkb0KOC@-(8
+zrlv1#tRh`_GKoE(q|*~KvP?e{lF@#pF<B(zCWOJPUnC##<fPtwVsVPuAKv9NO5`!c
+zxj4BtreA-eIM?Q>Tekuov`2YwL806HTJdh96hy<|Ei_ku`$UnIN@l08OQ>M~<cMy*
+zt(5fWRkx+luQa{$w)O%<=3nL0^II*CCzCq`hx-)e{JbqToN7kh&cFfvXSaFi8=vWK
+z-nN@=(DV(r=jR+|h7#6Z!{uVh?^QmlkY~AYKX*69l1Tlk+iPg|9s2XP*U@XK&YkR|
+zPh0erCw&}OuyKoi<H=d{;`8-Co~-AxXI|*gGwx8Z&a{rpLNCtK&u3Lnh9WO@@&!DK
+zG7V>U(0?J4hssDOK5yoG?S4IYheEe5*7x4=8**4*^0O1!rV6JpCX!AMeVdUEmZmJB
+zQZ7jUWEMT`&eD10K799)hcNmMkt?}m{$GrY13A%;TDLUrJO}qWkz<&!-tS<S$u(#$
+z=Y#ZBDZ6JAJw){Aokiwh0SRy0NXmFnzwXXnCeX0{)twy~HP^9|>4hF8V{aWAya3oD
+zzi5!(Pu5r6HN$FXK;9;#fRLmlecxSG^uR&=@w+l;+r9el?^-@*141LEoLN}28t_j&
+zeu0(ErnjI%!YHHaIv-}CwGKn`AVRM1(q>^VUzR-mWv(8$drpnaN=4dX7x!kcpJb$Y
+zzXdWVkrPz@X$zP1Oom<R1^L+wFq!hn^&mW*LDG{f`tR?aL#;$lxo3=?<L=vi&pcA%
+zRT}2Zb~aC)0{I?F_&lKw$?pR{<LrbDKpZh(1bw{z-o0fx-&>}MRkY_AyWndY@Xb{*
+zBgjNHK`*}VY5LjC`lt7;q<`V`&inV|6>6cMy>o^`oEO-v%tR1aJIjs#(MB{Rar(RW
+zJH@&{RQsASoqu55v>Zdjh(G6Iedh!Hy!jn-Pq+U10}F%_d{Gx3k#{PW7S`(XPGt+i
+zpGt+d=Ig6Zxy&v2DwnG2#f54_-*?KWGuIzI<r0iA>54b>k50{2$m4`_^MVOqR+7)i
+zEm%>KMNsGb=ZvHfFSjNUz5T%lC6YzS5uUp?TW1eN%JCgHOQ9;L%&%T*{uH=XkR|;E
+z#b|`uZBjNE?-Uwa;jpAg6``T^pdWi^mE{lV*vP-N(L(f#<l#td8&_0b&K1>EDE%Mi
+z9yc@-s1`s1?j<T+$)`2&1zZXhjtKN(uDG$`<<yea@yqP`O%J;g^dObLDG<$P;X%cT
+z>pB+2%1!56MOekc4rH<_5I!%WnVkG3DmZZJ{zVW%UVK@aJXq^sqafFSjh>%Q7SzhW
+zw}VhU!6i}Qc|z6$xg?FHQ~uJl|F5g}0FSCn!-n5-%A9E@Gm}X#CzCb<lSyV$fIxsW
+zAdrxdgbrdF5L3w{(is7}D~hAWUT{?wb+N6Az2ag)u>zJAdsjg0;&;D;yZ`t7T$kxi
+zIpuwy=WdSzFB7Nw_mrD%C3-bIe3YVEuj>R51!Ks}N(65Vqkfpm^ft=14`u6Ah5l~R
+z)+_W1#X2E{&tr~2n5Zp^G$83GDH&r_>{58Yq|-#3OM{Aac}N4zR!5@eKRl6rlp1~R
+z;rtX9kfc|kU*-C0{2`Dtp$Up|v@6ly9}cpI7eosmnP{Sa$n0B9%Zv^@;?7xTGEc5i
+zZ%>DiL}7~%`BKAA1nBk*{SK8t8JVNk${Eo+9`VV^6>Hoq`u-yYTFfR`y2`|(@sG|-
+z{fS$LUHVG5n$_9;dY-fEb7sGtaxD3O%F(rtt~Qs1%cqwTeQLTn`op7FW-_0WxaopS
+z+a`O)rVBImXKgm=pp~{K>Ce$7hc*!1_1HL*e!oif_^hPpSC36jv28K2j|u(BsvlG&
+zy4Eg%6L(l8H(}A*$FuX<3yNf`SAd6n0?O<fmbJY1Xr^huLT3>EvcjMYeo5h)6g}_p
+zx|st7P9ww$4e!TuDLu@jO9}g)E8p=%^PK_h1}X&!d&#cHsf>*fUaLcNM8{UhNo5eZ
+z34umS*YN4J3RU?M8cly<5fTrEGuj7+qMM!=&$>57A9`X;HQEaH7NdKqo}ft-TCoo)
+z^EWBGxqd#S3ap2W>MP^86eaQpj2*MF`y~DzWmAbXDseZ_KVYV)>&bB|^cxY>uu0)N
+zXik6UUZ=j=l?gSzNwNpAXwj7n-&m+wR^D-mixS_k-!+P({GFLVf^4BT0UcIyJ^q$b
+z<xM;N9bSGCSB6y<<>;1T+L^+hRb9}J-}ls$Haf@c`DU@{S@r+Ur-P2@@Dj81H==%p
+zH>C1pBIkL2hyxXbss|Bh0B~@ZO-I_oU|2+m4T>lkua_(m-)K?x^g`D5OLXbe9(MTN
+z=;o)hrYx#GB6dz-U$_DAw*$JB{;SDRxG9%@c84SUR<dO+rN|!nC)IZmRhmrYU4-UH
+z>^3GHqHh|}H=YieQN(~n93{D(QT>@mN{3>J5k^H^9eW1Ec^D>Pkgtz1rJ2sbD*`4Y
+z0_E0YqrAddXbiqd8F$y;ck-DMnt9H_tcHOqPOsqh6mm-d+J`U@sjmJB+0z8d5p8;I
+z1L78=`=3j9{30u-(VQ@>74WDG5A+q@_xp1*xMgdsfP>Cz<Cy!J_USbJW}yiKuMS_)
+zWVb03pv!6$0(}E@1uV}M-S|Qi%S?^F^1@oS?S<&f7a?O<{)=&1^v@SpEA*~?vnq_}
+z`j<{he7tInZhZMRR<kdfyMKjbI*_SFFWo<64eiz@WU=;C{{3_sb-prH)*nk|mC;47
+zyp?k_4lS8LQU5QD1vDTOF{m=Z7aD6{E{x85brUQ2;=Z?D)u{3C@yv>!A8|U&vzJ0r
+z!qXQ>HN;b1bLf&FPTtg@bl=GX+aYnd$As?8_9$^w{zCP~APFrQp_#!E%Ge-f3$pMd
+zNf{*e$4PY08^P2YXd}RfaYqn2u#?A!Zco(bGO7#^J0dXTH&55907%wWBE{mq?l)^F
+zO^yEZt&6my9DR#OB8XPJ-6QL-O|sKlo_m`{;)`|>M_+I1zp4<?*baFVwEq@Tj$pwv
+z$#%g`)MJ~g3`?_xULEzz2zh!)_+T19$8^;UU0fl0l9yT#b<|UjT76n?cimNTdWQ8J
+zmK6wpRd2hTdc0ll=gLD!P5MzemOHoqe<6<0{SHUEdkwV4|G&Jsi7_=Wt`uVc!maN9
+zc)6qvI%DUKzXAo2J5uaq@KHIZ$hT^~^65LXF8^PY5hNS;kmo>BgYHMB4>-@uTb_=o
+zT0D#K)1^i}`at<8fvIio?8yJJ@5*;h0+6meM%o3(*0wf&ox^yZvz;_pTobr{m?u)@
+z{4vV}$)#b{LBQi-VtFCYwv`V3mG*Zhgt8pI_)S#)(IpJ}kcZf&36;h&DaY$;ljONX
+z-6(+#U}wPr&V*jLGSc0*A)B?VgJIY0o4_4YUZ&FNFUPNaL*=G;zE7o&Mp{f+2jL{2
+z28XrsJi0M;3h={Q+MIk1ad>CP;M31W*&TbTgni=bDGpyooerNopwC`n9%f|#3cok0
+z{%-ynVNXGbpXf0vhKTh}qJ5hf$@ZE5(M<zs9=tJv8qH+Om2M}}F`;Pf49tg{7`A^D
+z4>fKk6LvmXCd!^BC{S3K(ZpQ7)6I*BaH3fVa)MNFo-ChOFThqnf&5v!>v*#)y=<1Q
+z&ZN(4VQkBSmn8|(4JP(uRaQ7+*bdNKDssMxwctc!5OS16Lhq(?41vvWPw&8;1)TV8
+zS$>egNvdVNUXE;-(Cg9^>KL5*I=1Qz0w%=aYn-wZNu^LE_X2S48OxUvB^jRKx_)p4
+zKTS225WVU3R;ie={X~C}vttBUQhj&y%fq%vwkk;$Q#>)94-*x$9(n_6(SqA)5Uf-)
+zryim_KO2P;;F{8R84oh{c!8;!DMaCmsj`DO{VjwqPK1*Yg?0$}0s)OKW$f=nHsKrt
+ze&`ySzwkBi4#IVg<-=>%2o07S)sI_3kRfz3b-Gvx=T}8HzvGVRCLnT^GvI?xbCy79
+zI5v04jF6S}#`?E4sggL2W;womxBGlZ&=7vo)xU<$6JHLjGWq?+B2sN^G&WvO=o=dQ
+zV>Y6Vw4OK<aoAd9b+Ut{cS+C5a<{|s5Dmdhx=}(rQW&YM)liRd#=U+uJwifw*BK<Y
+zdfJ5zY9^_zhnvzMRpL{*<TiiVp?AHW62ck52F?_ECQa}Z_FER2q+haa(@oZs2l(T%
+zy^8S5Ur(tx*JKCwFp8L^I+aDYA$Nuz7{mVP=Q&DN|3H%`ziD9JQY(y<vx&2FYM0A9
+zkIZuw<j6_Q7s_h)BDPh*KASVyc#28yQN5GMp5cMjR&6C9S_*-J1SipVyb<Au#fyoJ
+zu5kx(yt3S@0Qhuvt?+7)`=Ssx6Molq(Qn?ZpMP4JUVxflu1PchF_+!1&It$rU6I&A
+zB5&<rgayML1AlX9JIA6Sr3KQh^Si`KhuYqoOfw7dv{{uMhwY{y9S}ROHWpa1)L$CC
+z=)Dy7!Mf<}?`3KCzgLL^>whFQdf>f@F86M&<PbfNNM|YYylsA?opwYs-%qXnqMyCx
+zV?`4Zyt`$~X1nw?V|lEgy}dY9zQZ2G(tF67+upuB6Y*>SfqID3lMY|N%ww8}SPcaP
+zV;Wukz9;fw%#jGi1af%$JGv(5()A>W=f6oYqbNBegiW3rM81x+K~>N<(63*BAO_o2
+zq@@KVMAvKX(!e+$prtcp?Kwf=IfD5U^Ma*?B)fTFGPaab-cNSm82**f+M5$Xmw;>6
+zMSr3qi#3}1ALq(*%gc%ap=CtAD=DwNJ&X1UqPVB)X&Rhc*Mf#OS0oKMfRjQ4L`5@M
+zEr@zQ0`^+L&Gp1&a1}-<P>QnW972zidNYpgQiifhgQldNS@TIsx$1~+`%j7|)1}SY
+z<{cPHCAPyR+w4-e@1HVjm_V12Ik>$H@4(-q`~Ook_aZ;_5qW^J{+UCtG($quYa^Be
+z1ei2rJ>l@}P3j}uRa@hbMmX<VhW>{wc2PG`t|#(#oldaGHAU<-qE1ePcX`E%-mdy{
+z@0Ox-Kk(*XxhjQaF!qGS^q$!hsD5r4J7A$<rvLU%5{)u2`ttWG+nN;J{ee4juUk$g
+z)_k{ge%KUo(`>m=(~irWe}*oRNERx+Z3S(0%&PI@)>T4}1n#Klxnl}?(3obadO)aS
+zW03iZ03xXqP0FJx{AO0uR1+))Hz|qP*AbPiGtHoRg7T|e99$ZBT-9soOzz=r5v;WU
+zp65>Dzt9%A5m$C!#OR&OV=O<?;qVrv%p2&33Vyo8(}=60QnEe}&k`op3W?koHW@#@
+zDARP*3Of3Df)r<gthcQ{<SpnTHGu_w6bPP0z87d~Q}=Mk$^a~43G`Z7KftZ*qZD@7
+z;`IJz3dv9qno^^W9P!C@VP$es^ot`is@*<_PY0z1)5e#YwI6b71p@G#gEu<jr<^7;
+z4{Z@YsJX>So9t}K@I!y`<Q*sho+Pw0zX~mSboj%3?4i-?Kb*iepA$X!VP=}NRT)Rn
+zDyoR;+p|^9CgnJqfizU4Q=?JWN0km{Q`H7Tn=Gqgk`q|avm)C5(Q;J%^V6b#ev}xw
+zM2#Q1z_uz6+1R)wCuY$)1?MB*U~4mfB-N*qtp6MTt1UqqE!+a-Z>O$06<^{1&A0+a
+zmkyM~U7dreyuqoZ6WPwBTA8j;X)U7*;Re}8*v#qNHctbR9{7^{SADt8YX7u5UG66O
+zztF-$3I7AF5^)#n2|dR7gG_GI^gYaOo<t}D1%Kx8+GC7vVf+b@eMH`jo0LeGWJ(v9
+zl&9dZCCLR<M0$n=i^uz6yVDN9_{P%o-;iYXJd!k6^v{ny)egx5&+Uzy&6iPWAdX!@
+zD~kf-LMLS<O@lu4H)?(`Q)JHKuJ$G4lFb3>-=XOU&sDb*s5G;X^ATPC$r#IdI-NgY
+zTbiZZ>x^FeNv`P^-2_qhaBlS9pJb|&l~84WCyRdjNoM5dc<sThe2T{3loKkxOts#t
+zvtn!f@HQLY1%-f}-N*P|J6}iGpv<mCcp_NAWmm>>w?&=b;G$>5>6aqU<0hhSkIR!D
+zMAg$yq;m`kxU<BmZ!=``A;K=RH#ebKGKMI-OJQew<{Dk7uy&DBJEDgcIxJqN!@I}B
+zABbN1sV8!I4$KQ8clZ%92_KhWiN#vEI-d1g!lJ-Iv0F6<B6R6AgFPX@1&SBuApC11
+z&+rzLTSatpO#kDZlj`&ZUD9)muaoIutQdPf+uo8ZSF7wUqCTvd_c{4&25TX4R2;Wg
+zi!%C(EK1M+=gp!uTMa2^|1iyEE#@qv?+H^gTBEKZWpi}FXZewf<84)O$d{mfG_QNP
+zpP0XXL`x(S;5bU}MtwmSdF2F}q`8T7k5j+TY0@urDtszsX|7UG!B1=SK?NbaqBJ+^
+z(y`-*Wy+D6Xr;;oZo(RLg7bT9St|w=S}RD20=c;b*{j{&JYHs|ShXGAn<P1pP?H36
+zq$_yv-Kg<-qW%68%f;0Z9KVE0&pM*DpHGYYZOj&Q7i}G|q<)>@GM?qRxDyI!A@Ou|
+zp7v2;cYgxo4Pu3!=a$AYc9G=lQbH^<WJ*e~?Ul?Y45V|thzA%P1Vx0-uA+g693v+|
+zLYoy_PZmX(bt^b@Mee|Pkm+WfuTOwz*MgVUX-v0#>7@@4b!~z&h0yD$bvu!A9GTjA
+z;PpP{iOzYnFup6eTKYs{FH`m?)%OD~KLk4zu^dmPe<*As<G1>cCP$}zVMHK86{%)f
+zy;OfvqOhu0ifDCY*13rqPxZb;96+0VFVb3M{d%D8)YBlCpsy1XCXvKU&630%MLP(u
+zh|{wnZG37iokMMHq;PV@A~&Ni+~#TSx`ob<`I%31^O=l4u&zqfhVCMLT&}{3BZNUX
+zj_iy^D1(U9Dn9C0#ZhfLF)xdKQ$p<KGm;RwgUl!E2Xq>qJo_M#HYXu_6;>R1Fo|`W
+zs56x|65A5W|B<X$az(FUDoc}96OoTl`XS>{!=8|%?qcjc!fQCs$SH;<$()rHF$%6t
+zlW$Vg6WN8vWG6tBgFBS9RDBXQbE0N){WOjQTB^V8g2$X{a0gGp+h3hcl$t#GRboFc
+z8+K*|5_$6|Q73SAmqq!uNH61XKhulq8(XG>mhK92y+)ICAGPXZsjL@JlQN0%eoc0e
+zY_?HVHX?4h*J)e@1b+FzUFK#$hHKVdA&at8C#FSF{*^!S{KXRkMZvNrw#CAC*_yEe
+zuUUILsTBD&1(~KT#O<{bHJI96Uf(q|=snHv^lu|_pPN5!yKy<POv0jBnuT@xN`E*M
+zKq_#N?-L7lTj2!jy2`}<#!L;X<sQOndl1%x()Ap>t0k?BjmdVHALFJa5iVug_&mjG
+zQ`wo+IXuayf0b;e(0ZVvdOwcGQE6;G8m&x{P~f5TV+lRnroY00)}%?ePS>T$HbOU~
+zNs~|tAyISP&o0JTLeMm^3_Q~Ae3taQIvt1A!rqm%ZG^5*0BUQR6HnJOmYnXE>xpNf
+z{{j;4yOy;>+yQClR|(PTug_&KB}HHSdRA`2`XRA@!vC|ooWH;w;fVyH*k=72pNOV$
+zYsWde(I1`oO;#eiSLXkg`5u}5#DYk{ss?>%(Ee!uH=fg<8Ur!*3GOk*t|ZR#r%6`p
+zz!G13EDzE91d%nF{VF{l6KxKT^!65X_rF#?7kEfV&j2YwYtff(UPsIW61$E}0KajS
+zjqfXTd#{%0F+!V&{#9Z0`)}Nl28M5>Tdu7y3Y3*bXcffFJ+>?sGV42KogKKf5i=#c
+z*U6@7LKOWDl+;u`o;3%Bd8p_OxS6avidTnuB3E)WrE4kQbgc&H*8dJMgQBQQHJ?3c
+z6+DH);ql&fX>hE|$jJT}z_5tQf`YOQj)l&#9>tuUedgdrK31y62d0v77+&zNc#4DE
+z+;%LxRm{97_rl?w-`+aV+_u&`i}2+s#h@?a2rEfRC=HWy0RW-qF)HR`yMNY0zd=L~
+z>X1h!gp9EjYaP|NPrZ-?Uh6qeNQOHBMO>lKi;~wC1#3&i`>G|&Ckqc;@!yk?Vj^no
+z1q9)h>j^(GrdmjQp7!c6pBJN}yvfb7-EQMmQikO0R}+Fr$e&pqo&8-(WQ>W=L095Y
+zkRTU_FhyehA#R#b?2i&QM+Bza2v>RnBuP)7%Eym|iB~;F_@8dNM3!<%wRmw?QyP?6
+zk<5LvezVT$&SZ4K5Lm{-*H)R8<L)iyy}7Z$B$KB6V)|<=Nz+hQbiwyFni*aGeZ#c7
+z%8qGuaC&@r*5$_P?%|c4$aCq3f*l*h8AG|D!l41Z;zv<u8R8%AaFKY^i9hJ*`XbI{
+zXiu<f2px_7@_lM#LDjtggnGLmw;x<-?D3y%bie=&56O<%Sw_d1%jGfM2S8oJPyloh
+z*L>e1^>VS>Gz=h&=+X`GE$2?X8oNs;lI45XhNx$vanuxq68TE)DLl+6DLl@=VCL?a
+zfIlX@xMb=!-a6j2E$$duj#Kg9VIs{Clt(t|hc-AERrUK0mGc{kbw4xp9?EL!8Y{gv
+zZ}}ShHQWax{_Mqd&*J@6<Ein^Du<8dSK`~s2N^u$^atk~B4z{K666tn^TstKYC4t`
+zIZ61F?2N8Xh~r^eVFlw5gIX&{@b^e1jA|{9tmk70ZI+>Akw0O|`@}Wn(Kt&MSybPK
+zz>%v1(irGTNF|JD9l!8>5V)@vvp<G<yo0;OS(-Pn!42#RA%yK58M=W>PU7_SQR&(|
+zef);FHnf`&K<{hGxo9s2g^B)}?*EAQ(F!v)jDo$rlQ)=0W_JyMI2&{qVaLT?+X~Z^
+zQE};*%VMG^VWHZGjfu<_Ky_Z{-oXGiw-|`s*~O+nF1R?RzKkdI+FWzI5MbkJI`hUT
+zlZj=oX;lO(pU8sSO5|m&a$&~DxPyk<!aZo{VXg4?QMdmA>hc<97||t{o;0|%nJrZ4
+zM1^lo*SBquq}?)qm32%T7{b9iEX$w-7I~|M`{=^Eeck=3oUKWrD<)SVxFFER!FoX%
+zpveC=BPF6<ywhAg&Z$AgdxV)@AnZlr)nLtTiTUveXH!&)YA8>Q?mO<8@><oo=+yBx
+zyO%dA^o71t1&j0m(a`k{bLmsUZ&T$_g>@5IC)AI3OykYP+&Of$$qdfV_d`+Axh)E7
+z;1ncRSFs|^?8+%Cy$Zn*#nJUY<SyJ{VJB@IcwXR_##UV0!LkR5ekQ^{#xs3ZS)4kv
+zOum3tR*!UfQV8EdY}3o=X&XYtAx!r`q<m+%%w^drRRbw5yT_#umPyh-NJVdZZ*ggq
+zp72D*Ii}znxy;E|mAcBh38a)Z7jqWR#TJSIFpHR@xHVqew}>ugj?hk;U0T#kY7l%g
+z{DbF5B0dMEL)YEbR|SF390C#Cxk5ZGT!4u&EwIO<6ZtDjhsxN;lx3CKCR5X@G6r{T
+z05cZuMpDn2!SMpdE-fJVMJXcAlK{hzF1#w7bhAX;q!qaDaCamSdWVSGc4<c~^a@kR
+zXm2l@ARm_G@h0gbi+<gh44!6#YOHTyL9y+7?HK)k{a~JE+%e0r!=!Fm{+B*HnM7#0
+z8H>9G1lKZi@-*xpo;$OVb9iCQpoJIENJ4?e{#WX0Cb9oL|7NJdV@YE^^I~OtEL;FT
+z@m=vKP0Ce#9yW_g$?6tS2ja(pg}KeRu4Z&6m3W8xZaB^g*%n-a;_wV)n7h5=Ppp-D
+zUs&f8V_H1ryQ0HC=49pHpWQifwM8i-L1W&u>kH|xs!!7{FasRZ9u6ss_2`}-v)R7H
+z==(o<BFZzVG}XkCQ`^LA8Cd>r%AWa|zLVkdlqyOw;~z0P-^@x~Pl@NMMtnp!Fp#%(
+zmgS;(lFc)*5*ycqmz~mYP911?TQGz(QF`1VO{2xQh38E$4G<cDZniiOdM-T}42<7Q
+z)MqTptAsygariHrdLDaa5$$9=h4J56l~C;c`%2wG6Ld(w?co%fkuasm=Rby8Jv4Pe
+z+jx9!l$?3GGcbJ;eM)1|)ac_sO)d5XJf13F0;AjY?-=t0gR{F!5X`iX(XZTmFEuqF
+zSAU>$C$Xk8+Ne^^R2YmF{Ty&l@xKxfZj-Jd5pFT)f{$;R5)J?C>F9COP!+q7+B?SU
+z8*NTDAuEK?_Z>EO;Fmc1sat*7t)FAF>gU=NeiLXyn+7Wj?~&yPi2Ns+hdBk^{r4zU
+zV(l%rg9$MCNpP}J`lCd@kbvcw;C+fjfB!jYYESE^fiNSH(s1TWiTXPgvQvZIV^+bK
+z5YU@&KAi?3X1<QgN(N;zMCgSLncnGRwH%{-uallNE;{R%%&GU~(q%2wugQCFqx0rd
+z7wHzgp_oFX-99!`TM?(Rt(@%&@g^c)OdXz%ME)SjoLuN)at`IAG<y3lIgulYS{<P$
+zE$aBma3AD^7q1{Qg-h<N9H8%xKr^9m<ZYyUMTNc*mG-QP3<;@<@niBa-OSWHMnu<)
+zNUmk?CI<1|H6nXSrRZ&4)><I|U+qU{isS?PuRfsiu0V1M{naWBj!9iRcd~97Bg@8B
+zGz6LLoeFCuEX|>$J3`RdKC79LSoTL+{Pg^2->+#>z-Ik2dhxGmk*&a%(KZha>xCgi
+z$d&jr{kS)$KuYWdl2yc*k;WD?rG{*7MmM<<w)@Y$Y!?$^V#P~BkR;zQlY{J!BMRKh
+zm(Ex37q(z^M~(gzAu@(XJR#%)iLUB!|2(w!ZG-2K=Y*&jmx=I-szHD+8_T3<;I}}{
+z6bDlKSQDWLQ7o{r8zs|cHadkk>l{9g-uk*cc1M!+R;x0?l{YyxOylqX@0)fA4e}|8
+zZ_Z3lbmwoS?59c5|NK@O(f1V65PV(-G<j-T_E6U>UH#IXXXH&uV-wQYv^3?dka?V}
+zKAC8%%CKBeNGq8dTxPB#l3P~JkhlCbQz<+s$9s7~5J&MY1>=nBiTcG2_OoQZifCJ8
+zX$@oO+m}1(O;j&QBuX$YdvN6zFP}?HmR8Oe%XE75+TXM1*g7bEdIMX&ksXT5Lx3)2
+zf2KDh*<rZwMg2<TO(3}#l^8&?YvR~S5!WlopJ`NSpKm?G)F`CGDpjSkGJt$o8#O)x
+zBJ_`J-+V%Mq)Nx~*phsD7l|)ig-RsX8H|&V;FcYz{w$7~i1Kor`GV+af22><taM+3
+z9GKY>7W4*Ec2nGr!GGH=2dQqKDe-bNwuxig+e_hi_Efsr2$ka!^QM>^m}6-88q2{k
+z(TDyhQtihRXep)9Z~sV@it-gt)OIp4WgwqD*hw#7LeuV@@KElVV&TQUags%+oXj)b
+zGK<}wD8CdJ?K@e`KE5b=@5v7BP_p&u<jLmSx}q6>rW?|YZ3e~$`3)aAN(?}(A}rph
+zZ(9rS{JR_;iq8A9HS$h{a_3~JBEJn7%7D?gI`>avfb%>xhau)D8;>}=!(Epn9-{50
+zoJwH;{kDSrdm`RXvKYr;-l19#*FrHstvSe;jmtHWDRd-N-<@lvh&8O3h5!cXd?XNg
+z)!8t{+(-FQLqwe~^@$;K5m+Z3P5Usu=*+Qtecpe^7lF8>?=nf|Y%rJCLHpPpe%BR*
+zK;XBhq&}@07im#0IYEVyxe2DZ-g!_D07WxRmmkk&S5i9d0PQ7fP^ydB005IOfs5Wp
+zc;1D)8w!lEe}`|hWuy<HXTG-8e#Ln-J!0*?5P>U$n9VnQNnR@)SH{NAbCHsU%2Z+b
+zY9b9S9}M4Fq88KmG6-Ss_35otM&4*i*HGp7E)&>GMdp_hzK6`O!=k-r70D|yH*JC~
+zU;2!m|5r>=!x1`L=oyYd!*Q2>GMm1EZc2;{nH|Al_4>A<c4|y7=w9A1R==y$1fvGK
+z!z6|Q?a6R@DxD5b8)rB8Lx{BgM<)A;$h$L@+gPuF=tjbq6L_|1Qi2EU1=sv@^`))j
+zsXxgvJd{A+B=Ke=bGzZ0Js_@9&s~aiIXILa|Nb%b=f(Pl+en1(SJZHA&h)Ogyz+OX
+zEtW6rTR@V0n`ss%KN02hOh-6_x_k?1!pQa&`h3doU*0$D#b_Wfk^LXgR}gdn*?d>5
+zfH*-J9b*V|&G)v2U2k)GE+ARq;eVRuipHgFF_e%*x{?(47q)F9o`M2rgdUTO)#!W%
+zAxaYsJt%RU?q2ILi%?dJ%du@3GUv6x_`#@$M+T8?bkcvEKx(}L>g|5x)Og4g37ImR
+zQ21hL?fi&5f;}7k2ONC`lRqb{j%5$@+>eP16fTgq^^~jCl!G(<oJ80U^^FKPNB*z~
+zghv<P|I0)fOJc%agN-;g=MhY&fwV)QjU5AnLV<$2Nu<j+jtm1-F>oJY5+q(SR4F3y
+zD<Is3%_|E2P%$wJwIqH6Zy<bv*g~Pe3%3?9MB(JXwS5K2X(&pO>%;}pC$UUuH|(s(
+zu6H0zZW3h=2TgA|tgGi^L<nMY#l(vo7dqWCFjWRbN%4W-gEZGdlNPeWw$4yMxV5Jf
+zSMTxcp}$;QC#vHsYt9IJ(E!0T`nFvz^&$!ya&<qun?<Dge*P(u)9Bd{!+OQf)A&(}
+zmx9g&ch+CoMCoJ*b4<i<Z{WwQC?Lfjdm4%gT4q-^wajR2EvTxUUN_t01KG5SNLf7I
+z(}T^l+{n)DG&YFfvvMOhjITz9JH%HW|L?NX|Dcmaek6`fdsEpuE_Y;81n8X2rePeF
+z!RVjyK7=0)gad+B_Ik2%7Z&99736ld=FTY3Z79!eS%jdW+tIiDOp$mx<jqAlzQJ&k
+zRpGjR0raMl;!cl0fy|8sd)P?yR6sjY8b;+}Q~}-xv%=o1BW-#j#WIP^b<wVhaex(g
+zp%)J2)`9bP&O5KfQISdIUx->Q2kXKu6<E)GpH2V^^R`$K15LdE`~U<@#H=&$<V1(^
+zh~6=4dpW9M3~j5(eKlAqbSHp$ySbyyLfjkPXXoJ%bgs$m^z@-pcTn}VX^y}im0L9P
+z-NZJQxMmF!IY5-(WE%`ZzfJ=ZjN3Lpu)vD(O2-k{-7Mcft*HeM5(q9gHk_3y18UJ(
+z{DwRezl+HUTDl(#@cnAMA1pRRU7Ltxzug47Q=6c%VZxl8oyL?3%LK#^MgB0+3pMo&
+z=-Nzj8me0&)pFBxm7m46^N2c+SpLSfe4;l(@bM>+hDAK{vcB*SWVoy2%w@Bx1_2OV
+zORs1^dor|kSwodVrSFsxPi~-SxyS!+NkoG!H?ar!Q=;zrE5^R*wSt?0ZV8dCfhnIa
+z+D&zs<y1#Fz0~$64b*^*1GOiHYt3pO3{S-~UqB=%Kra)I5sTV-k!+tU46_aGULR<T
+z6nd0<#7!q$PGPSA6d)=X>$RM;@YCdMPk5DHDIx=kke-`r`k4R(2YwQ>_(lY1f|SFs
+zRq-f2VeAA(g~<xvC!J*g6{6#kD)F<x0YcNwIKy&o5<9A7uMU@iX`6qivROb|>k(2@
+zs#sGMzEGC7sU5H`E(=#&Mzt}`=35DpzkR-DXp*&9l5M&1zlc3?p+%aYkhYT}jll2z
+zzmPqo@3veFNCcJL3{Ka{CnVgDnpk#mWQ%cRaj6F8l8I<MQi;-m+ZPgpQeqh()=Xjn
+zyLOGN7g2Rf0H9<TS`70zN7ptP;^@H(bI%h`E5iBEw!eQkQYDP$NGyISAp~^fXTW_$
+zJ)-033I9kqAW&e$Pv{l+)iVI$^RsJ4oMn*j!{JTZPi6dN5v85-UZUPbSbV0fhp0~y
+z>$wCTbCESVo!X>2?k<1U$(|DvD37xLC*!Xz(%;!TiJF`YiU-RiV!ce{l7JE*w&M)g
+zWd}|rZf7wF6xx!9==Omg@$zAZzLhF($<uKdnxUX=#f83zB5_srHulU{EtO<Pt#ERS
+zv*Rhyj>)kpQSc;-Xf;6wtv5WChsPf`4@cIDZ5RjCGaI<TbofU>24e$iE>0i9C-I9i
+z=4dH&P7h=Ku<7kBYf*3a&8I(FJuOHrY3r@(T8VXe0Lk8l2Y(_m13Q0E=+-N@#-<D7
+ze)(Aqd5n$EF40RsE|glb0=Y|(F|iLv%(Nx4I=ooCsHLdZFLcvuOTlZ%w@M|m8;$SH
+zM<t`Vwz{@%9)_QKS7Wp;^3B2r%jqrgj=`Vfn=vAy-#=ER5i5*GD<FRJJri+uI)TYq
+zHrLLsL5XJ80>tUvYMBdwxT9^WrNy(P-{Z?lU<0yrQfbCchrwT`3r@DTYh_%Pw{4#(
+zdG>dg(>Lvoa)({|Qf5I_KWeq=y)7Q8oxpXh&ug(j@=z;Sqj4mwz1yB8u-tS=b5Lem
+zi0#J=db$~tj<P(yoeG8?mEgzo64<&N@Vd^b(~0s>Ixi$OB3R;2on9J=(|0@A_Sn>{
+zwjuA}j&VE6jsK<vEMrom4XTRr3C%HW2<G_Mfc`<scOq4}_Fwd%wML*hQ!w8Sd;PSb
+z9xGzL<!6eOd|HZmsu&n4V7tW`BYj;s7+QO38C!T|Zu^R#Qw2W?AkKyLcaz;waRZ@o
+zkjxgxU54SiA<?E6bwP|xY!g#F!O~W8Bvu9hGw*7`>Fw=`pQE*}2sBNhY}Wl{U^uTg
+zEsg0y;FdbOIB`|53;;y1q${PW2v0i)_kOp2PBFtXpG_LX%ilui`E;{*O%d^}YLDXe
+zcp&cT^~4k2NWqiOi3wrOEs-iqA-`6ND8=M~VxvN55&|lMlv0G(7E=}Tb9&o%5qT`5
+zmlP+o-$nFqOLHv<_z2D;wc_aPB}_wX0;v?DmX`}7p%S1Wq2fKIsqB-Y#7Ho`3>1jL
+z**fA_G&TXxVB`^VGUahrPy31<j++L(#|vDcQzb{$^(p#mJj31e&xCP)WB4&{TepWj
+zFPXN>#}q^s4D_S&4u{2BHiY~HoRj-q_j-N4DL6girCdeiL^)&l)>{++jX(07;r^>5
+zjQ_+hAMXEa5cA(|STzq>q60&rLMf{#@JFAgRA_jHymFQl818?awVj%?Jg&miwC0eM
+z-LwYjx9>3|nNzlmC>g}k$U@-uJqSEvX25#cAxCI;-jw#?e)D*XG>33-Jl)GbleRRi
+zF~CQRZz{T3^#scr67qt@MI_6pc!`1uufiC(fpaMRfXV+b#Q*%1q*P+GY5#mxN>*qu
+zt@O;Tt4;>2_Vu03Ls&DAKwH@i3vy-R=*OI9NA_)(?j8Uop?PI@D1qo(3G=jd?7uB%
+zq~p=r&Qr>YffOE&&l()+XqTEX>7k(DcKdN5V?~GyMj5XbbuY@saBc?F<o9Cff@iu5
+zM|N%ZqENxe;CjmTs*MOL>i??U!Ikm)g{LLb*NC!knY_^%k=B&xXDlSmF&*m|<_Iof
+zP&vL7uaA&)X(CC~mQb*F;NMCOmj-L;r3`(OWsW4DM^b_CI=r`Lan`O}D=9@ppKG?t
+z`!D7t7Pi4hpEcZ=#l+vwV2d;K($mwW{}6i9AbrJ*(UDgmlnS%vs3!v5q8U<edfix>
+zhpFUSVdbFlO7}`>HK`JFx=mL38H(*n@l*3on$_R^=Q#R>g<eh(S?!^l2)mWCBc=TL
+zskuJ$&1vEcysoh9p^=n{Ni79Vk#BWnny1__0f?G75w}sc^LU21g;3!3W5pd!k*UXV
+zNfkZcAMf36#h{fRWt8Kib7bm@R0$5~=eR9iPb|)7*}~MJWrJ;Ndk5Njf`|xa9l=m>
+zNoiR-Ici6E62Nv5nDiHoQi$^-!g!FRG<-u~0L=#)xs6yVFc)+J*<N8xz(2pyT1Lw2
+zIx#Q3*$<Uc|0m1ZN>S_-8SQ~T6BWD=04bxNf-{cXSje`i{FVF?Jm9=bMplj>wa6&2
+zk`Q+GiUP+3ig^`eH@c3tUPJuycqUT!vshoLqdTh*N$bdN?;H@df%xTOPfu?=M1-4Y
+zhqv3e)TqcV`4|o8px3hin-e18eIIiDS<2hRAN$NsnrA8rVBM&642_<n(89<yMRXNA
+zvk=*sD7i)KWzgy_a*+7pP;fH}@ea}bL|C(E)0Q14uF_)!lMp4;p05z@T0f5!qf9sr
+zGn2fm1n(C!F8&5}4MT>#l{m&GS>)gOr!l%iY-L`=VV2fV_Agom@?-ExnSK<Zqr%pT
+zUj+T<S7aLnxU}Ft*vZ)g^q46S>mX49wP3+T{cJ2pMOU~yi64^y10w)+lPEe1!x%7v
+z;%0NYh<0*69h*vrcaMs1SV5Fw;dSH*Tra5qd}2EE`B{qo!x<Tp(?n;-M_NF67!_75
+zB2(j=vJkIqrHE~rI#mR%bUEb>Gc6T_eIzA-YpxOygc}c7F@so2NNGb+O)hDVMX(vc
+zzoy%7w#ZjVI&L!QOu0&wrdX>Qh*E`0X83N0$X#m{xodxBrnbgX*CNtw#Ia&NHE%St
+ze+}@a*d+Hnt9o>KdqWWb9Zv?ix%qz+?|+i$r3y<S$JG{u`&Oc46ZAfcms2B3a9```
+z$XE|d1980~d|B-pxDtfbqMpdDW_E!ygf|=CcT{T~7(@U+AhQ{xSDUCk@@E#vog-NG
+zR}P8|NqnxCb?IuyQEA0UH;SAYO;v58+KFw+SK0X^)<|q-eHofR!tS<D#>KmJ(#_Zc
+zOR<}lhJ1_3c2Vr(5)T&j2H6|jvCNw7?7N&af{X0ClF&vV8GTm~Q(;NTRZxg56L@{F
+z=4L{_jGH62(g{~#hy*oVPox`wBu%D33C(Ft3&hF!P|ZSd!vO*(!C0Xd+VxJs$Bf_T
+z;H!x~)2^&77LQgE@)KpOovya&$<t^Mf{1-IvlLVHY@K#*ap_|)DA~;vcAboDn|T@0
+zSJ|cB22AuG>05>o4R%Mc)`shRj@ZN&?7VmM35|NP=|0o1ig2-)8)BXjn$KzIJbKEF
+z;(e5EcGcjb8Kq|GR?5(6+~yw5Fw^W}zJS^e^3@^4<{INdW5fucH0crog`cgK<&~78
+z)v9J@cj)<tX{9EipS(A2bd8x-yAIBi>eJ>KGn$ON_R<oZfwQF1SIjga`^vQ38BLGM
+zG~F^MfMZqQpOsnkge=pU5<NJcl}Yr3JPJML<i!(;>DImWyIH>=rh+B?iX)U8oFhES
+zWp^Wb8>lD<@GfL-78-XDp0BEJ6+Q)rs+hlRctJhKn{7|Do^61s1oGkAPU&aatdv-t
+ziu~p1jTY)2TT!pp5h!Ss<RCJQ{(|P7U2Iujpm~Y?N;XG~o*X`G=6(62hb?q^<c=b^
+z3!zO31bqNw8ep4(2)&4;O~9tpN;M6L&4ffNq_fkhvWv=R#G{_1ztO_F&aYfri)izz
+zXVDs<?&SjsxD%m;{=h4>l41<*%5mzixEk899bw}<+>W3dzMsf1IHb#ngiMo)l}?%&
+z8E<}zs4t(IgR~$XcwGqc&k00v68FNBurt~89G4WSJ|&Sn5T9Nz7}ZD6A;+_;%v0dE
+zyq9?R8k?*0$Z0tpBcUbg5vpfUE`GCRkm(PuQ*{q@>eJ%Wk<P9gRI^%`^rVYEql@63
+z?iKP6q+Z;4tt*k?9aFMZ%G5@tK)h2VnSe3K1yZF5vi$kXN+IYuS3~fUT*%~iOiu|a
+z8RxNBP^Z5uj<T=JFqzqMB<Vj^XYo}NwF07KNi0>h-;+9efsK0YamluR+2l)x3PK;7
+zJo<!<`s15YT?+bVRgw=<B{_qAp6m{c;+>~1VdeI`38fz=+b0p*A?gT?u}KgeAEL=6
+zZxN})3K>wXct!99^c<uPj>kNRv;>%C4$_&k`Ulz%Qu>grU#D;xa}3W=viXOyz97j#
+zA&@N}U1g`qN%NH{DxjjX32#=|4;BzQZ;D3@jQ-t@0_tQMwqouHEO=rCMhOvVJM0K1
+z{cM$CTey|zm#9>Ma_|~4Z;sk3Y1EBj(Vay5a+vQV^w}UoN88#ZDv)P`6dy^4JcY{+
+zs=Y0j;4WE(&HzGRO_Bg#Krw(VdG6q!ryrF%gz3QW7K~2UsXjlaBQI2AP`n?cdZ@S?
+zix(J$t0?+|0yi!ZH&D*YeR^{qeZ?cr64pfVmzWadXn8h|dx>cZ9T1wA@#8;LF?xmR
+z#oWZNOC8;<)9iqw`Ja~st9wUsd)Um3W0}~%#E3A!ix`gzd~n!rV4B962o@EA8C|0%
+zq4|*-_gLN=O^&1a$v;}e!Z;3BK&hY~Ju$7kcmbpH@oQ_PxUGAd9VG!>8a*$L7ROD2
+z?C3g5;>#`~Ipd4mbo7NdT0V=u5;q=61CIwY%@CBql@`;3zX}gde`hmGr=P{!u$aAc
+zXfEDzsPtaaIIX_2r2@T3P~#6x8}QTsHtl(rWz#nUqe~n#i|y4$BM$2G-lbKG9TF1p
+z6LIE6c?vF`WQ)6I5=r(L&`9U03xh(G<{y2<L6dVYz5??l^h}E`pRih15d9suxvCWJ
+z;BlH-3Pa2LZi!uU+Nd4(Y!cfJN^z=fFO?5jaffJ6(v}z#Fk0=T^V!iEqt`j9*Hq5S
+zu~avtj=toi8FcUHS5BJEeytmgbJ3z&=}1l`ax6P<VMn1Q==XMat^r0Hi_!mKtYRZ(
+z-G9XZhJHa=T5fzeR({4~|681StsKzWQ=D1~%QD9Peevif7ubVIq+P70#UZqd`AiR|
+z%OhgbD;e*fPxKOI-hr>sY>5wF)@8QeHP*r#G2KVX4F;W<DLOV!YoBKpvpN1rNu@|H
+z4%O$k4bO7(2xYH%#-o9MhO!dw@?a2XEZQE6b8J-2?I!CzSu_#|N&E7I>2vA=_AisI
+zn{2^h6;-fNN}e#p*hMs6z{Gk;N)3KGcU(Ef)*y%s!qOgMy0xy?8|*>J)Q=bIwX$*4
+zvY$AE`w2LP=2+(IfQ*UrNTku%-jUECI*<aQXYW#h&oEc$H!`|A9*1}3=>B+AkE<yA
+z%<i9CcYxUZsr3B01;a)XDMNAUu$yeEy)Tt&iCPJF7XLvVO~<QC5b(HeMlo>G{nbc)
+zaMUOps`+R3IV~%3O&zM03dfxw{RVg$40!equEgj?-_og6sb_x_INEOv0&Ex4h=PE@
+z9VUR7O_5aF*=p9@x+LQAAa}t=l!xQ>kKt0<Y^{VrWW~)^8N-3Rv|hXo80^Qu5>25G
+zAfR2)N}r#?Ueox)X)qh?9dGHb0m+SIKIul6`Wd0$5b1O;{mS9;Ht)<1%)7p(QeXjg
+z*Jelyd^jZ~m8P6X0Ao+tMn45t9O0&8lIfW^zCc|TyQLyBQD)OjU+*PB_u!0~n7Ys`
+zUdD>ulj-qf{hjlb+-Vb*Q{{5_*C<r3^a}>?jC~(dX>80tm8*MAD!<2X>sg7o9DQJA
+zJP#21;A(1D<Xh1bFh^u0XB<r}fLmP2Bu_1G>&AR&G11qIteYR02;>_Q$kzzO1qja?
+zu5XjyuUj5yf?=e~n`Zf?mNpZVMMM8IA2kWxhBr14ZYWUGHH?RfNjVObyR>qQq$QSz
+z>ILZYZh^dW%usG;A&T+Avm&HJ;QGeMHnJVldHb<|jReXnxt*}9$SDBoD)5GY6K-;J
+zJ!HXXv2a5`K1Y%R)SgDtEB$`cFZ5}w#3(hoVUFuCS_!?4AE*6DPsDeFLjI1d)BZhD
+z1m;Eoekq0OEvJ0IQ07FsRu`CDen+W4UN=daz6NV;r{D4@aW&ViKBfcf0yYs7;2DBz
+zLN`AIqyYtSz^EHuU;K-`AM%+~^e6TqJRu17wo|oqz^omrR-bH;i)Knz3$jd<Yo^5q
+zwh;RmPQNAE0>anVu}G&M$}oLtSF(9Y*IZDxox?}Yr6w*tHCxQaw34G>#)<+HAnfys
+zxsC|JS(3!hC2qu~)PfWmy4r7A+Q7#o(W^V075Oo(y#_ziq-ST0^tJU5bjJo+-MdPp
+zh%au?-|C3JW2Hy{i!pZQwyH?ux*1K>&o){yg$^BBZ!0U7TG3F=82m#XIF%QKy?#nV
+z+nQN~1W}OROQF7r)!;BZ^5HT1HdJ#h)kOX#pkGQf9RoUTS77>Sfu0Gr3^jUo0oyF0
+zKewLfbgbTO(J}O0+HbK!4w7q4lssGHWuxCE(!|KNz4`&dv8*Zm7d2xI(==XS|IkKH
+zstzxFOTVjCc;$tO43~%~MSY*BIV%TG_uB8051_uq)l`TNxKbL(*{8CNRt}oCLKcCM
+zne+{Nyv7RjD2c;z5AJN1=p9B8e*m4#So_sjTv<fFf$#<_4}CY0IpWv8+e7?0UMbqw
+zv*K(+R*@}OpHAk)qUt`D)DjYE86L_`<CUZuG+)2EjTJ$WlNR#K?KcR`XXZc0+Fn6+
+zl`8#XY%}oZ4aPdgZG_)H_SxLd-0+hAdOUQwacRve4Nof#clj$v<C3XAVw&jmTw3kY
+zz9261H<wZ#`a}#^HYyPi70Y+D$>*S1jm_uWYN9>GLrB*Vcj=@+3&IY%hAoJnUH%C!
+zra@u$75dGtq2ngROJ}!LpDk+<S=uhS+EPzvd4I_q^s{9bT~8Pa<#JLL5v*@ol@fYT
+zxr9iU5_*xWa_;a}5q%W7#4~025s1g?bi}&q4@fr4PEB4<)BVe}d%zmtJm742bHCRe
+zgV(Xk5RtQT5Ff(R>ewM_#`tG#E=pyo60a`XMd(LVYFD2!ydJzc(4*x``crZ0@rXqP
+zLy!4rQwnuQmRop|!<jd1c^%_DaFKQl6buadJU{`r>9s<%u$gJ@4pY!((^-`;dKZvf
+zj}Os}yV~iy?cj-|Ygfv!Lt+!Xm<Sn3qfq_c(N3Ss;tRk5FzNf1(oP%JT{@S=dr^;m
+zr0Q3yL_MO`g!|eeYqm4#0~Hhl*N*_oD?6g<cenfaOC)poWh7a8&2Mw6koJ29SDu!y
+zWBx7QO!dZ27ZlnZO|viy%j4v?OSY>?doXrcKM>GAP~3D_orMQq^RB|CAy`*c`9ac#
+z1J~K)+s9pn`}v;5x#6X_p1Vd1Q)$A=y#ZL>-PFYz3ytvdCvm4Z3iX@d(*1zyH>=W2
+zAyC<&(iMbOnUr27v1Wq}xLQ}qd|_*yVX@A0$oI*J9jS$Zz4H#0-eaM^EAqGH$^%w<
+zy#gelvpd_yt_zLs#<N9^C2#i32jBu&Y!@Qw?5?oY6$}IdAp#3^J!JpMgk?zDeRg20
+z^3#Na`WmCKc?80JKos;l74uWs>PB+|v2Sk7(X@LBvsoMgPZ3{h%GEqUk{oz{R*ckL
+z(*MD%k0Bv0#~o5v*&;q&J1ZhSFX``V{DBC<vRG&cMLQ{2FNe=n@e@BqdzI&QF6jq;
+z6vh{OW{;13Y{y5C0R;q6I|vwHcg!9VKS8|C+S!md#yGvD#H2Uas~Y5Snp-omF{{HT
+zFeR-)o!U^mIvn6M$No`01oV_uO8W77lU|Ck2jA8sys;SE(djg+A^eGrjaH@u7|iH1
+zk0bKrCbo-A!Ye_t<3ehAt<kcPIII3+Rt_{;uo&zx*t#aRBFEZA)Wg(*u^FJezou3s
+z-Mx~;ZXwoIqK6v^H16^VYWZolX?&xeN7S6g9)Oz|@@AUSNdM01TAAMFU?~amku?26
+z&YhlLOpzqxs(DpF&^s?jniki7n(GRCtkN0>niOZ{yQg6!kL*tYp&P^jz&m@7pFj{y
+zfzeXiEXFG0%O#jlEEhZA^5(N;W)mm)phdZ^QNMKFcp<qs$2tKwYshK3&}n{I2CXag
+zo0U4^Y|}BPbbbzdmRNSiD{ul8&1G&ZAhJobu{)jgcBTE4I{xD12csEu2hI50OvrEX
+zB=+xEK*nbU|Fs~=tfPy5{$Pti_t5MRg!wZW-n4_h3=p`OARYojy9iP>f$)QMO*D;W
+zd1!p(XQIDL?8*d|8o)|4m#_uM@+SH%#GwR8T3`y1=99|G{_eheSYylD{*G4Sz>rY|
+zuVEq#B5%=a04%h2A+e|JS0L`p9q^E(00xhOG;b*SnW>kP=fW|^9m*XD|F9g4#Z?RR
+zXExAYcw}X%aA2s3*rbbiDxy~*P2!Jpgj&}T`$&xL3kNW54om7w5__IW2@+tu1f-*o
+zPe8HZ3}7Bp)kt@5=hYG<5&NYTm>P#w{blJ@bcML>j8@UnVHhsERANJ;S=lrt*DIG)
+zf*1okcMd59%=|M79U~@ahX*f~<32LDef0Ef>ZUi3o|#R3EL|SGIU9j(Yh-FBw()3w
+z$yv+(n%aBk=vUcvqf)B4$}5!7{v4W3_m5tdLvNu&qh-1DY<lJBBf0b-E3k}Skw-72
+z4~`o7v^ry@h2KM3&@^`UA~WDJvJdYC&@_aJkU<<8-JDOov}<%%KCPmAM!(6Y-(uq(
+zea}meMgYqP;@DL(2`HDrn{+1Fo*^$J(E+;=Sn;q-JfyuPHW%bGYZ+4Af0dlZjd6QL
+zpnF$mfuOaGHF~y@_nnPqm?g={a~%pQ@e4%U?^NJ9!!=|a1|8=pxt+sSsz0Jg)4;k8
+zHjyfkANVy?JI`<>1+zZ(kO`2@JfoXa$<yLYU`A5?zzU=LQ#r?&-)zG%1(PG}N5gCJ
+z6=wFGWzAY0wiDaMJgyCNaRu3omyddIxVzMTVN3*sA<2)rn1v=T?V|aefla~&P*Uyz
+zW*{xZbYZkq&9{x=)~&=6C$ZIpJ!2a<1x=qr)VQi+GG?XFN$Oy111-$`;6X^OUgY(a
+zxINCHvHOKgAw@tW&dOvI^U<Cr8x3l|jC`*esVNRZoHo0PnYxG{C<w(_tg3~4Pb;Uf
+U>Gg3MrgJJ_0hf;cCqPsF4+$+eoB#j-
+
+delta 32174
+zcmY&=2Y3@#*7mvg&Wto_V-@!{k_!@+Wy^(PTyVpf0Iu{ZTVq>TmW(803;_ial0cFr
+zFzJDigpi&PQc16*Z5pI^l1<%BBcyGzN&YirzwiHlKaXtBXo}|Eb5D8S_h`p%{@?F&
+z7dnV<SL)OxCs2Xo1Ob0>?elwj^8g?RU)s-iW<CBk;%jcSKM?NekA+4PK(x02=4eOz
+z@Si28HUa+BGyKnluX)knSXlY*;VF1R{&&Q}QHr;qCVUBk{?xs)0d~D|E}5(@As*sY
+z&m>i(UOi08NsIa={$8wR(Wzvi+D%KyQgt(ZA(@XC&;9T1zO!f_j>Fgdz=%Rl-M73s
+z98w~Qd4W)*v%917Y6`GGI|6^c_i2X<`09y{#rhS}gm09VI^&60s6SySEnT+EAkO=L
+zF5v4wbuC|bEHGveGvNCT@})~_$lPRmB$NmR!l4aHT#gR~VoFeshepQ2fkY@8kw<YG
+zFNpto<ybTv?hEt}m&OAFiX4c9Mhf8vPkbWM?=^^FZAfMOJzR>X70dnj6tRFD2#v`7
+z(a1U_7XRxS%Bg?*!paKxJ_GMHT^Sfq`V(<4UN9)nUeHq38y)K(Dr*S^2IU3qKEsL?
+z2E%IjJ*`_A4Tt&z2_@K*h{ghgiuwxYm{kOYF3(I@*BK5>D6yW8;kG(CrmP(c#T554
+zaQb>uNSe<FIlcz4dlrGC(Ly?U@DulfmG^^S0GI*%jcONfujqv%@lz(@>%>ur=)l?>
+zAvwOOz+DZF&S7F}T|=Y}Ft6>5DRG>ZTB>d_dX%Plq4?;Xa0nl7b~HNd9vF+5;iTQY
+z3P-UwG@{hVk+G3JCFYe^g(C4pAkweIYvhe`yBU_qn>+?F1{1!R(jSclmqXO;F({GX
+z`9OpWHXS#vBZh1+#neBIWxO3twOp+<t(d;LIT{%V4W__j?UB*3#H>I+4#`9n9QyAt
+zX!Exg8YMK3LAbgxfkx3cmQdom)YnZV(#>#Tw-S$raVF3Z&QK+DD!E%NGEWocq!ZZj
+z;$8jb8SP2Y(%^jZ|Gj)=-8FbyG_Wz8t^;!Os1hsv(nw0-dfc5*)+c1QtJcXJP~q};
+z3nA8c%538PR$>EZQ>fBpi!Uy^v$NSNx1nu}27-lf=U;PuYH8gr?@q)5k@#pdme^YN
+zJ+Z0hEq5l1jO;^3CwyJ~iX4wt=6^3JF}ZOpF%*r35)){W+GEMZYb=Em@#C|*Pg#p|
+z7r7HyDq*#?dOQ3{e9ay6ds`RxuA1LCuT`#-MFQL$;2-pD9SIC8P0?sLi`d)`gYfm9
+zpjVFIhx@{RLiEa`{ijV;CTiqXoIu}c%0zQCsNmiuoFNU|o|+iph?_pU)O`Flas=pB
+zXma6f7K7b)ky%}|!kJ<ySQo_G;egEqYv*2~p1WciFEILEv3g|1e2X=9hJl+(X5oAr
+z+|$*ZmH7?7GVVC3P}YZtP*5kAgW>osneIN&&t?np(xHKwP>rj^49zv|@x~*BMIp!a
+zk&l}O+=G+ovrJ8_lyeu~P~k5xcYv*DKTm#kSPd(!iFwg=itKLrwNAZjWs#2em)k}T
+z2<q{bI|_c}n!|yS(RqPEbOU2Sr8n9UQU1=+cY$Tz<CN>}C=}JRS4~O=T9iO=L-abh
+zcK#`A?hZr-Kjo+^tGV1ay*f%7Is?HE!IIJWK4(4-bQhIklp5b9WHRud0I`7ZIAxy_
+zk_MJ@DVqaiI~A&co&;J6(h)GzV&Jc$>=~#iEtSDKwJ|huI$K!T;;E5`z$Gv1n-B`+
+zftOot{TEzn>o2t*Sr<~qHB*sefr*72$%Y0z<tNJM5=NGBoCo+U!taI*S00!hgf;`Q
+z6MheKSGH7w=^924!W2B=Ak|;5E?-^P?AG&-1FhiCY6+neP!h_{4tl%5YD+3Zk-@hO
+zM|~qfSu=C=fpK}dp~N7r5u5uH>%D*ExLn?&dKP19TOdFAnbFh(`Q5F+@+(?_C%+p_
+ztw1h=j_%Ol(B&ZJ&%GQ3GSg)0g;hPHfqrE#(EO%7z|%iGrgqpjR~bn3421>~^MIDk
+zt(=dS$nG%BgZx>oc;Mm|-2O<a#r56>`K@h0T}wQ3DM!=eF=Yh9L^A#{+g%zD1#z_~
+z;fr*(vMqGKJP-?v;A6<{DbR%v;_=SsK8Ytn;jkQ3`oo&bUn&*Ip(!Hk(Gz3&U1O2Z
+zKnQ(vXLH$SCTrONj*D<*abGXqXe{0IA>?;`2(+oY(qmYw=UW+#i~K*t={Opl$uj+M
+zeZ663vDrf36@~s%X0<qbhQ0?w-sR-NjCG~)gfc3}FDjMfM;U#@oL2Fa+1ix9*A+-y
+z$ShZ0xlmpg3ds9Qb86ndcfZ>sV<_p1CWc-jjaqo%N(z+Nkuu%IV2y8^v^E@Cr^T#A
+zR(hBO{t8sdSvz}9dAkgYPy_#_rGb8Qw{Z+(QFK>{kWy@+KH`tdb^dbcwud*NjnYZH
+zwfC1^Yh8`4ON$!uA&Hd;oDOISux)Nq0ftt1yeEN?XI`LxC=^jvOqb?Ds(w0fJ<u{c
+zlxW#JuVY>yG1LVPby2?~`AZ5n3&>5Nn^YqC32$^m++#2#CPtM^v+ju=+D*u5#O5od
+zTrTMSKz2ZWybLJK25xQ&-wb{XzIU{?)X5t+<wAEzi_hPc@~4~7xEte2Y@IU2nwaF@
+zhQX#rcDsY0w6KkP&h#{(tBHid%$lS{d?f~@B36YlX$B<z8;DM}q<W*)RxSAKGkN7r
+zOF$U3n4SlhFJ8+GH-O7Mv=%J4fX^Vl4l%si5Z>Vg$B$d3H9+W<`^@hG7X|4<$SpI7
+zUc!mHfu2wJ%b+cW&Ox$Oq6Iu_Wyv-ntHEkZ^9;}8(v>RQSv!?|%hR<MLL{3Q1v*8f
+zCWA5bpvxWUK3EVMFr<(sp87#ID$yMVAu7?uP`xe?p0JW%xPUhDZVw%3N{q!KPT=e|
+zY2tj2o(7_g@LwCsDq8HsO3i+2#SxI~ge92^dVCv{SadtkaiCv<ltq@D<U#|oHV4rG
+zH(uH!*VW0ctHA0?Os~bn;{(ogX=fDQ@GbWEAhUM~`djhOt@KwQ-|kr;Yj6B)VHd8r
+zXav)edfD$QUrhO>v<lz&aSz+KOrH(x^fh#XGLoe1U7!<0`j%MoE59WfWt9!z5q$$r
+z&gUd5JwpVVN^F&c)}TqBO}LA$;tmovhwRjDvH)j$fRGA2_&d&7TKaI7wbYkYqy+cY
+zlMC1u1v9BIn(~!~F3qw>PwFRyM$Yd%%ROI7j7MX`2Pe3<lUY@`$n$jk&5SH+W?a=-
+zZd@Ge(A!<Wp0D&`W)=yCf;gz@pnIC<OMx$==1Ss>MF)~fbUY9X&aUg?B4AL!?loK3
+zEI)U0iru##3_nzLPnLrTPc@+_jDHgvM=-9e)qT<%T@;OlgKllJq9u77G*)0bXStlS
+zLJ>L%AiF6o17RU^%C&2pj_Uc0y+RmIX%?eZjBSU%MPu51<vKk#OG_>V(ya}I`+P|C
+zc7SxOli6c`*z_1%OGB8{EloCa7O*WAi*;x6yKCf<C2}Y(&nkz2>|P`%%jDg*qw?6O
+z$19gC*52vvhaz`N4v+-!_c+FIpu%{s55PLP&F-vd`F<8D0l^N|#j|nbLDxn^m1C`h
+z76MIY`c(qS0O<olS=p?@_Q?9BliZ{4wCPvt=-&t%u<y~vJ+8U(2A#t-8v@Ct(TL*m
+zJOHE$w&GaJ8*sZ-cYaeKu3%=FXwne{8aoqmofo$FnrESNR%(vcZ^6*pw+2(;JEfp|
+zG>R_cA--iO5FV%mvSA9j@d9C7N31Q)fxftV6$H>u<=VO<ZBF0fk91}iq%CzpKE7C5
+za)}F;E|E**su-bTdg)`HoZy2obe5QrjRi1MjJspeXrgA@^k(hzR1I<SGq?<+)tg62
+zlIibm=jYQVZ7zSG=B$&u!1%hp&^6BqsV<Dz11+l>!=b^*6bxA%4Wt0r-$`R6nve-c
+zBfw4sY4UWS?-1I<NIsOfJUcUJ0pU)g^v+^`4_dB~hn@R_N*sM{5c86|uAtq(WpU(5
+zQXt3Y&zORa=aK|_f|4a1Q%t7+aNJc?x4K}L5{@g{x-;BLi9@2#o0_yGd{ZCk20lXD
+z`*3vEL&az;l$O#eO@K&>fPM`m2GZ5Q#0zGqTi1A|ui7gPQnE@%Zv(@bgf(1kDj{^W
+zo%519%sVzzZ7q+>rS)<}c{<!x7MBB<B4ed7W6mt~lQkaeZ7t+<UAlWWbZLowY_F*1
+z4SOx(o)u+snFsVj$yEMkb@lM1CDT)+937#*13Lnan3>Q|S-$5@T=?guPLrdtI)d)U
+zaUr)?G#sRK3Nf9@#D7rJi=+GjJy{3F$LpnE>DlKrCWbNW#1h9g2u)lCZe8F}j}JSV
+zg>*?E4P-G$ZS-P#xKJ|DES<ec%42bQ*(i5aQDK>UWrklaleZVe@M$zxD2UY&dFUxq
+zqZ|yy=S))T!kNkO4klp?)7vLc_O#;EC=OeH|5$9H5;llG=zWdxxH8fgo|uavFQDy>
+z_G8MuSx>z{mH~GbG)0tgcRH@e#R~;y2I1BY|41M{BUQf&8s`P#@o_!Lg-2>Jk;P}0
+z(MG;98GlG=#be?tMN)49X_V)!oflLHgN^F@;p|2Hxy?k#YVPz`*6i`P!xL{3>wx{p
+zkHozMjiTH$LmrF;*5PM3>xEr|nE9g{iwrh;?!+2EUNbf_id+B8BeM-wp8&=YLhgrM
+zzQyunS?w7KC4WpS^0j}N=5%{{sQ%Y9wogYf7wCWtQ3j?uxZ~6xiudHE_v5X)$0Cnp
+z7Syz-L805@2I3@i2NcM4U!+fo`{t$rJ(Enq$LRrf9teve(-%u~)ime(9PWRDv?x7o
+zE!KKi=_N+ePm*O?MIISUuBgEbW&#Vo=k3z2G@e}qWul1D498LTYC7qG3akT?HnyLn
+z8{P!Vo^1XY=uTRl2Jsh<bjjg*@^dP;zg2e}#xV;GMaGmn9ONlNF5#p*pElTMUw6!K
+z+hK-r`iO-TOVXjkgzsdQGXT%`n5Op(CquqmQazPCJ8M=X8Y$hGgO_iPV}A8<4m*%4
+z25BXFs=-N(^5#1EV_?@)-atqykYfgNU6t-IX=+mvoiW&o8HJV#jUAB4_rxwnEZt*q
+zJm>mcQz@Xk7si?K-#~5_m<}=x=Ru=_!#Uj`j3l$Wu*eMrR}*pu&?k-jKP~xnk6Gb!
+z%@g@Lqj5}fq7e_)I)9pV^Y}*1W{aUXG;lpDjK&&CeqAFm&^d0pI^Sfpk!lA!El14u
+zc6sEQ8aWSGRcU&|)CXyqgI>QdJ-E)!4!Qj3T^8B+X(SvAj3+Vtl>@Cw&+slSBr^&7
+zg>c`b(i)%(h_&%)2U!Y*p@Bufm(wf}J?^N5wWqRi3!RBUum-H&&eSSV6n&CzCg|>#
+zY_+5JNQ3ACuK+(*-&UQjin3>c?l0whHqt}v@#Yy$QKT_;^(22qi+5%cY~uAmuFs+;
+z(kk(@WJAwftOydlZp*pZd}*QGQwHRV0;vogmlGp0kfY}RyFstFNEd+quXpGwtF#J4
+z>H<VCNTx|D|DSWXXADvWh+H9X)nMJUkY$VG%-oSqpCXOjJ{%6^NquY-5fuCY^%Q@|
+zJEWpVSsU6*4idUTB0i37lDmCclKurpRqFD}%VCZeV}6rEeQd3xJzM0T9dU&xKCNZ6
+zaC#s#@<#zV8)yehjs({CVt#g}L68RLu|_RVz#^!Z*N@w&nMz|RcD|TUH<J#EM4FnZ
+z=Eky%avaii0JN4$j{q_L!%Vvby^HE{xP|p{xzGQQPWlY0)FrXJWW9~Z#E&7MTQB{K
+zT4*D&&g;smN+^+U(%6HS(78aKHsgTH7DI75i-X}wuz9wKPJ^M1@&g9p=fWdsV~HMo
+zFb$-cM=X<^PIqu{F*znS;llI2r?YG=>i44OFE5{*O*@S?Il+YUjrE50IW5KArqc*j
+z7j$)_1;=YdvW(EBRa2|V<sbBk=ty56Q8w~pw@xjZh4o6{GqHA3Ts|OHV<N4Z>A>3G
+z>9~TmRv&uMak)F%7mlviSE=*jImy#<e<pD}Y<}y))^0hDp;?LN6q8=DN|8hJ7yb&R
+zVZ_VA^4zh2oCx%VON!|cEV>=iqC$b1N^HJjVCNQ5Gh$m87tl5!U4_ytkSs41iMMay
+zUnJxZ;a}y*3NYPX$dZ7?xKPYkRyFsn(R@tYGAFJm!ERiDvzh+4%xlM$z-Tnm9;}fc
+zHKjI$%(n5z(>W)Q&0N>Kz*yLIjB+L*x1=|^dd8!T<@8E^?NA_&)v6NCQN4*uI-afu
+z5|fiZ9F~Sp#b2_#UMfaQ{b)jRff&G2sX029=9PW}aTyk*0oP^u<mT=(eOhKTFR;E4
+zq}PBKT!7Eu;gt>2F)-wJ_Jg5pcIS1VmujJy{H!DY>BtZ60a5sHLkHTYe=QOAwM2u1
+zN=qo_+G*8E$?wpzt$Jw+<kF=^?T=vA@wkR7{+T1KB0T-4fzH%n)jpIbdBI3u0LcRe
+z{=mahf*H7b9+s{oBLCyn(jGALFK@*6tmJuue{5`ine+`9Rw4ekuDzZ}{6puNL`G-x
+zR^MkLd#_X4N_bKT$>?k)5LSYZg1Mt5Iv#1^EJEURX&Vu(z2eLcCD=59gCZ>3fny_K
+z@*}x%$zGHqeGX=}WB;jVs>V-wNC>ndjyXCyjqpbVT-Q7&o9Q)RcxXC#MBrZ$bX`_q
+zqt4-JlDJVPzon>Pqk%V;$#wLp_f_XQS){qcWHzLhH>;<ulU-y+gH0UJb)i3YyC?J6
+zZCQFM1FZx851?E0<QGZZxo(0Z579E!GM;WHnP*D9kf&R#mu>+;R|w|SYW;X-#uavH
+zm@za9^o*<^i`>GP2@L;otI_f5<YZo#B}!c&hz%mSmuHRTWTTJUu@KQ6sSZcg1@tnI
+z5D?)Ph|)}6#}@#d1$;A4n;qP!D7^@RcIA37)$;s#cnApEIgJ`bMEG^v@Kgi)S1SGy
+z$zxR8B4{nGU}B%QN(ET?;nBEhENhR<6Leg*LCT^6pK6f){?~=h2Hhn@{D{L9Beog}
+zyoSrtsNW#<fuLVtkZ!_*It)@9==ik;(h9npuyWyqVT05Jf=~eFuYfdT^=csBJ|f*s
+zc-$p50}~Dyq_a;QpdMUbIhQP4V@NYfEeI}80<2Q`^TD;b&TnZ!kX)=XN^|~t#um`+
+zgjMCZbJKv)L|%5#8<<1>y0q4d@VikuYUIg1Mzw09jepTW`p;L-n3zQ^pgudXI;{d7
+z`81p4$MEyIUMo^IF<p<S)@+#S{t9>toQfMqh!#XnZ5Y^28(j(Huugl2UTmYK>g5||
+z(YEu{k2cH_$i<o5CpLBR#=_*bINOlJKAt386@N`mC}CwpNyH|+@}du`ZSo{YE1lH&
+zBl|CwG9d@Xf}sRHKzyQseE8xaxv{fd16ukN?^`*?)}hBplp?P%7*T@Tx8H{_En;<J
+zk%$u0HM^&JhC2(pmFigXzhHhx6EPPh!Qryy2=}?AX+Zfr4ch;18a+g*cRJ>`=6*=}
+zdQLGEJ98v*Ibl~i(bnv`D{}O8z`X|438uT7q-#L0>jW|dxOOmkE2OI+!-ODz0}=ZX
+zLCMuG%AL@P%U&g3w5vrUTgDt0<5P47;_AxN(~@6$=$D1`8rrA@i#p8UwA>TlZ(KL1
+z?U@%(f%Z-%Fl>cg9atVTjiKwwmAOek{v=JY5hYk%>YN=K0D8vKgjUWe!Il>jIxIeC
+z=+DvC{-QuQoB_mI=!}iMQoz4EkXAk|phK)Fy1ch3rsM{OF90rFOE&_S21jR&ZP?I_
+zd<KqQe0FQ8n!3rkz}Rfegr3$|EE=1(AbrziP2&6H?*CE<+DH7j>I8Kw;lOAdxe}%S
+zF9O2I(=B-mM-cgvW%wR2Ek=~M948O6xwvo0t8Us<VEw_{h)2|KktfA{-xK!8RQ1rN
+z^o-Z5g?F6kzC~mFo0AclF?CV;JXr28RX^L5$G=m`UfH9Hn{$M+=x`2D)wemTWHy%n
+zBW;%o|B!9{|HvTo2xqcem(>ETeqoD-!ML%^xY2HNDU_-cn=6vbe87E9G5TqUt`k!N
+z6VLAO@DA5WrojPP*mVy?5bg3{b+%MR5PYI^T19l&ThVd=VR{@<eA{!RtXW2o=V;+>
+zIf21mOS>Bze-lp?jz~?6MYIGIqbO1`F4^as1pPjr?5cN3F5)tXk3p*M3!QD=#xCJT
+z*gqCI#a`eIC-kXqu3q&fGYW!!?jC{Wrb-HA<2u%fYk@w&(+@f-;tS$W&ZPIXM%CeD
+z8}05=?@mri>lV245Pj81hFKWchlbkhHRsPzPbBTLYcmj<Ayu`sQBQ4PZMm2uFE|*n
+zu{@nFJC}Wz!{466zRe-kK)$hZkLDnSLa(;6J9Q3mY9W^bY{*J(jF2+5^9&y?x>!Bq
+z44JNKP_I3s#o07B5Krtka(Kob3-hIuKM1|s!hTQF;hxFBO;g1!JCb(eMz7o(O$5RY
+zpjI=vcM6BD%?@sP(@MQm1UhN8o_6&QDgDDQ%;n}y9z@(I8VN2lWCmB5iS@K6wQ=+z
+zp@pcbI}Sx&d2hH!qfWeU1JVW^fT4N68Ed8vAmOPbD<dXif$jIn!wRmbfn+qMQH<zg
+z(5_{78Z>D@Nlkid9HFakCR>AyO3#*&{{H9)@>@6TcDOh2?1~Df-zC%_FH0UFSa*?G
+zRKn_u__62$3xA}~lqX4dfIuriS^^fVLC3;pf^;{eAUr!3z6(-lCbhY?5UWo;f9qt<
+zWBM^uePFB1D}7_biu(T6%zFCVR$~GjBSnNMz}JDx<2jq&U*VHmLYT0G;zQqFNzbFg
+z3_JN4_&+!CQ)q)yQJy4vN2`1RuQr`IZmXz~t4|)eIF6`$bOaaK@h{bv&#bJudB?I)
+zWK^zuU+Bj;fdAf_NjFbnWfHwrr+?ipj#iU!br<F{a@loMY7;5@U_1FVi#1oNwP$%U
+zd<{Rau#&*aZxB=CX>lYu2bIVJFQ}W&N*9^0k~Uh&^h$N_S@L8el720_lIuRy8{cK*
+zUto*3aa|)=w~ef)JaR9y(`gfMeN_GItjZR9@Jb>rp@8tS!{<ambO^Fs8NkX-HNGk3
+z=&A0_vdX{AcTC?;t3&0}S5}Y(aLs>_a9=3C48-?8R99>(Npbqxo%3x?pAu{6X@Ou8
+za>ceOq**<>Ej4)!JzDLPG5?b_oE$6RwO@MW##le{#69E6XhOa<!M#qRfmlBtbGAUt
+zCwHc9EZ@+j#4u~Wbhhpu^HQxK^cH}%wZ^1Z<_WcK=@qkyJO=)r#Mq25{oC5LB3`gX
+z8C+&@miz8D(ZBhyWCERRxn`=WoL%Jk;AVOsPu@y*4f=MVgPmZm6!NE}kF2Z45S+rT
+z#hW8&9w%e!eP;(u-rhfri6I0T28U!d{~TZbEFXTf5U+1wP1=7K@xrUb>6_i0XWGt_
+zij8XIoM~y&={-oRM&&EAt@3}M3;7l~-gBn<&^c8ZxeFz~MaP{9mVa3IHt0)eOK%qI
+zQjO<U=B94wa$$rKF@Ya~?E3jUn*!v)X&kPd--x>G+-Y=bw|eopSJZu<xzR;m8oPWU
+z##Kacqp?k{zQ5QW7kp1!*C8v7ybn581WAyo^sn13$8imh1mty%p!RQfWgW=!<DGsn
+zK7sU3huiN#`YfT`Ur(MKQ1@-G?{h5INl&=$G0pEKf1~uRAopN4e|dpmEm*EqIldXd
+zjk&}Uit$xSC{%y2P@E19PojZNq5NV>2Xg6X@Y-&?WYbvxu##}OnDcLa8irLPPtVit
+zyi@Jik)Qk|S2u#-Nh+PsJrPECh4m<wp-mGzvIs_gOaoS|2QEL4tAam4a}l%9!)wX|
+zJZ=Us_eMFg!tIs6zULCTTj^I2*$h4dh4Q8WU^9px3HV}Wm5oA=_Cef_x7*~K;S%&;
+zLjlY_!nJ8bsaULbDzW2Eeoh)UlV3QjOvrUEl{?Rye8M`tPp%s$UCVIiicg)r8noH>
+zYreJbrqgx*AX_keMxx_h`8c6JS%r6z1Ua57E`?dRzi&l8{lQ9}<_}{K!h_^exz9HM
+z?)o}gp8@0lR#<>@+~?Z{(lVeNCf_we6&`AZwE9uPeF3_2K)w4stKBb-2d<kV-jwQC
+zwxZCw!Wp2s>f7hZ?rY}<eOkWaeVRDDcSE7aW3X`p!z}}WaJ-c;qpl07X2p=F=AU1f
+zEM@vQ<*Y7$qA&bLxz)A2g>SdBQP7_WGzKK~bm0@-ox@&vog9kDc+7E~Ru1eUO-M7#
+zC~~=wkcUoZ>!|S)pv=x+47OnvXq*t|?B;@DxqfdRJI}(Mfxh(P+*6@;t`hm0ATVLH
+ztz!jTauq~1mtL@LHI&e!%Sbn2E5Xo-*T*<;PO(dlEG;H7Y>8v6)>I}B={~`<7F8k}
+z&@zLHGWxhKKmIaiu*er>@bpEH{_M4ut@C(^Agln3a4*?skXD1iy6`l8eq{i}vPkd^
+z%JZ*K<5j|PUvf}M%zdACy2rA4-3OGN4vvP~s2>-|eZx|QAlQ~QgOJW+s9*;u<5?vV
+zE_cAB(7+Jyl1qJ%=Bp4)Ep(p-nvCFCzAad|1c7H`K$k%U)|%fkDU%4@{b2-0*9pdL
+z0{^9{dMp&|?_?c<FKG~0>HN#aLMMyJw;)vzy{;H;8bBOWGqzA<jX(_?QeV?^KlR1O
+z`rNn|eZN;O2p4U^i+B*e_g}!W5MHHU3&MUXMFc`_1YsT}X}mOv2q($^74EpB5zJ<v
+zD=fj#L$+h?)t^WrnzporJC9jw`it2cVJ=ANP|rLq{d-&d9%>c^LWx<?So2T_c^lVj
+zv?%VnoKzs7;{fs!R_9S%c9pOd7u+cc$Rt?o(xA3)jfhuPpo_`&l9N5sJS<8pc%cNe
+zny({>lAZZrq6-bQs0XCkAfzVN5b6QxOAxHh(@nzV1bHCKV$5vwFX|Z85WhfJ{#xvk
+z@jkMboG{6~|04mB-4TR7V)!gbb778<n4PM2?aWRtELwTW&z-i2UL*>ii|jfcqdI+D
+zsKb?-VF-I=7hX(g)#q`>rZa_KDIFwwX)^yTp`C&~F1Bz7InKej^Fg1bX9uCdD^~@;
+zkAQ(S_;DIr3avhz+|3?qJgtDsf+^^iE(X&lCUd>u4~AmN{q>o_qaBlL>%Qrca>-<J
+zn{F_!to6v7Q%a=z<qq^;CpnyD+^0dQBN*;{1L0^i3)pfamL_hxf^=zgTu&R3?%;u5
+zK-n=qwn9V5Oa1)>k&v~>>nzb%<Bh-6Nq+;k`2w?PGx+P|_(w!aP8W1$KXh+IS0Xwy
+z?ZHx|TMHfH3Gm~o7SOHK=|3}dY5O)^suK>#TqZlo%UT_QgaA(YAg(Xee1t|ei@i7j
+za%=d8xH}LY4@|^=PWi!zVj2x*kKmANAy*zmhck-eDml<{?sShKDX!rqA6F_}NI=?K
+z4%~4j`B1lZ0*nSu#iiY%ghPGGwq92-dJIlbW&NlUiKB;>HJS{ca_e4af1qcZV@82Z
+zRS<s;PoM*+nauJrZRlO<3dC0~-K`<i+Mor$;%xEtR6-7D3l=ikGbCNVbqTqQ{!`E2
+z!8PLj<{#u^==QL<9C(<-g8}4c74Jj*Hk7L==!7HBcTbAOrW)BWmm1&7u{)pwd0!VP
+zP=brVUp5vQK#V#l_isQvO|ZG10g}Zr)L!Iq<TfLpYt9!J1N4r^qLD$5o-8vbxoY2n
+zQ!H`^*bHa`dwG%SZPMo^&~ZETvk19}=syA8Mr>ta(^+Nn1M?A#7}y7Cu5Dl&?E#zb
+z<wB>td68I!gHeLyN%ts`GO^?_<`lLEvw=IwNf!c$e<xeZVv5F!mR+C|))V4Q`9%;*
+zlcjQpHfC5V;qUPwB_hYp7(J|cA#Ha&DsOXiBO5s)f2|{zQ1Vj-dBSn6+=sq+JQPd}
+zy+<<Lry2Nl25~RPP=9nEwXZlkrLjn^sJ_jR>hI=7iR-SJh2-3GdbZGj3F$_;ag&~8
+zq?7qll~+!7-$_^rN!|3TB)r5;sr1QD+8y%MX?FQ=Rk1<5MwIT-XS1dP=_ba_)iiw9
+z>$xDe3fEL%@CLnLe1Qr3KuRUV@H{7;kxo1O>{b4nDxZvLTrd<Z-OUB&mCLh2>z8Ex
+zQ1HKk8+XrmDA7NJ$)ftanx<%KK~%6QiF2}Qk*B{H0UDBRaGA)Um9;ViJ#+yg+*($F
+zDyion&3%{|cp|;bi|oY|-ovw6&a}xf1s%mqqx3X}li!Wf3q+8vfXSqm7h24;f!9B0
+zRckNGO5WhorP&$cJpVCN>02%Q*Gza9cn9TPq1~Ep%TUB@@_QzJLwdboZNpEQ^lTF~
+z2pj(^ulp_YwZMO+YN)1Mrz}0(f+=wDkJC?bvb(pmyb>AeaZGLGXdjlVf7@@1eKE}u
+zKfU%Og1r$XIu=)7zi6`jJ!wZ-S_ma}vDnxtr@4E8?x<m1Ib;{Gz5+Gp;_|-lbyGYD
+zBqMW$tYtz@3@Ng*9^*jhwmSzx>(RnbX*yQ`CR-@Li86;%jvq1W=Vj5Cs`BG6))JNt
+z(r>j+dcD#7Z%G;egkwOesk_{ChnYMpNiS!q2QN<Zw$&Kxf!jgER!)a5zA!tNzD3y6
+zw5+imaV<pO9G>0j(*2CE<=N_qi_=VRW^ranU2(+0C9+ieC52u0XVF&R4zr4mSa5ze
+z;*UsLwaB=Tf6P6sRqS%#7z#pT*QOPYq1c01(IFw%H=Y<;39fKpq20Mo*-I*$CKl{V
+zt=K3pd$m^GaY<qFo9s$N2e$LvJ}Y;#-Ps_&VPI2X)_7=C`MHh;Gh0v*D{mz~rPQ=w
+zIvI;jU}2BLiBvca>?yfaQz#Pbjh;p6r+IAHzDq_`lpKo1l&8`gvC@^Rz^c6Ov&Pr{
+zy|D=eNs~ZDOlAznbx8Tf`BO0+2#>{waPw5rr%??-)B)ZDThaSzEM>QckgqD#u1oWh
+zrn*{$FS4mU7`tNYECk@S#I^{?b&~Lgp$g-3AhpoF>g6nM1>ou%i4RVNMoo+&Q_fIn
+zyc85|N%lt7G;%R$@<Ke~_X?YL9aJ=i!yU%#_y$0|PM#(=8APyhlfiJknB_a2SpKj(
+zJfo@V$xEw}*RH3F^tx4PIQ--xjx0|j4`m{ZYpw@6tmpnD$fuY`(|Q^-&Ed*4?tXEL
+zmbt9Lk8@}>%OI3wa5ouRMtr?dAGkzu3y^e^aGdnHM||_*gZ46-%xc!&y?=EjlJwuu
+z{CFGcn+oYT9?%>0>g9GQj07u<>KzEc-dU(Vds)Q__E=40If9>QBoK<p(Qt6GNHdx)
+ziOVCJb03U0G)W5t5<{G81aq=XVlrlPGwBe<QZ(>|vUTiYo_%bwxt`2i62f6A$Q8&f
+znXXc#$PCYAs*5k5LM~BvUS2X~W)_za_;tXQLN^}Q-}gc`Ez|K4pg$4E?2mN(4<OXK
+zXo*#@f&STiIuFHWw-l(~U7kyhtClPBoi8^k`03D$`X@<05oYyga7Y~@g0;pb-35#m
+zsU26$qEF<imtNtV^n)$#lN%$r82iI0uav_fd>E9ZXk`V)CoC^(7IP=<>ibvZBvD?C
+z!oBVA8hVAH5V|`JIf~yl@B<)-ir|>s9Efy{DX|GEk_))5zGyI{aMjn~6&2J{$bopB
+z#SuS8&)-ceL-CGI3wLkZm>YGngQ3Wy2JT+EpfieIBn?tMn0r2e26*6Ux|0weRA8wx
+z4<Yqi2{Me*?_1RkS9)pxZuQ11^OJLm_WrNHrC%4ESH7w-rp#T=O@ShL(^9au?<M|4
+zfkdT=%%t2)P>G=2%aer{TiDsf#coe!p|A;%7-g3do41W1DD(?(m!xEh<z{x-Y*vGc
+zx3&zgr&ZHC<+t+FQ|Wk#)8o07RN(;iw$c|!s@lG%gd>+0$J7mbeC}Z{)7hj5Pa848
+z?@0okF0k|ziUW=Ugz9>7HnZ2ILr+|Nd5>Sm-nNr(n563W=1pGRN&ldSl!!7CQsT34
+z0_Ra7lbWU)n(&cYOEEqlA%+HEYk76<-tw|c=K{<h+@3Xh6gbnx>&ZNDx;*z8NIKl<
+z>x_j)0<j4c&lLDk(Q51ssJHCRCyM&_y)%>9Pq$*F8JlK4;A_Ue=!2D5S)Oj&IyQxr
+z24d%M()M+f-D0$&u-A`ad4)h)K-#s=s7o0q{}Q+zn8+mp8%@NRB79~QYJ;hsd!Q&3
+z|0vmr=ITZs%Qp>-e<X!Us2C5#A7x1SjHmGCtMh0IwHZ<_<CbC)-9P+@1FiA_V}*Ln
+zRW)TKA)9^zx*8<ZsnL%pyO<fD<k2(ryIt*<r1DccxRyLZL}{8)pnZB(w{OzS)u&Ml
+zp_9$JpU6Co87z!j7o~wKz6@1B7K{&0u`QQoAh>i#BfpWR26jz-`~M^J)#yHNw(e@)
+zI+0GSZe-eyaJJTbB%35!pGl%F^?`lGxes?yZUGhlAY`Xb_XXIxRgMgR_!ys7^XBs1
+zS5Gn4%;G8>G>FwGsEt=U<VLN2EZAO9+COIo|Fe;OTS8wyhkjSm6AJ`GW6w3J8?Vkz
+zZoa|h%S_`ho}s%OY|W<ww~=yt`33}GXG|qrL{Chl5z!*|H3b!zI#1|Dsm>8Nhmh+E
+z424kH8VS0f3V+M67Rh~d-z}xZ7@-kO@Yw(hchOL19e<6b`5eHZZaJq86^AqhxIEzh
+zGo8Desn%;MGq0Y;)@gf7y|VFM1Sige=AN;>c>4l%#Wm^XbA&<sG>9Y>O5|;I%Qe|9
+zt1@2B$5^mGfGDA?XJivcF4wV7vKv>;D|h*zLsTEVCXZJ0>W9~?O|~15GT;jI(nDwP
+zIg9q?HEK}p6_ou%{DFy%<tf4fu23%dSJ|CDO{9Z<6_ry}W8^`Q_N4$n3(~!NAm7*a
+zPa-T6C4-KbZ&@q|I^$(#VOl2hrxkeRE}o61w73xKTB0M9Ye^e#8~)Bi3wbJ`VCI8s
+zWsB}wk-tvYjq}kOS$(#u+b<XCmkO;!x&h^)dfKE(vi??Qene*|o=ayC`n||JZf<i>
+z?cATc<mNhdvq>5Ps_TY8U=*|2?wF3Dq@l6hmkKo3Vr}`zZFPUnku`ey4H1ish)&bD
+zpci#er-c~DP}D60_s}U@tZ9*Sz|lEC9{}}{{Z8~6$M+YO+FwaE1UFO6s9zl_7TSUT
+zt%r?FA=YJ9WkHZG5=_5yx<$F&9b<`(fnwEvU1niu6M2gms_i6ZMy?urEMg-kB;i#`
+zTILw;uo{2Oq7F`7d)+d}{-*V!h;&V0*af?K(Z>!dG4=iH%IF_$s^!4nQ_sZ5KyrL`
+z$d$IcJ<>denM5R^esy4yqaO4AObB9Wq6A$j%;X~c6>9$V(`-zV(21b{QD`uk9}(#D
+zObuOM)*^MAjC3U<Q$ae*RHU)0dA#W?lhM!UMGom3BXq<u-zYMXgDAQz$BYu~>Nlgw
+z5(42%)`Wg)_zO_~aeYCCAE(l0=sIP`^9h{_Bu6jkXHzxzhQj2c_t~`cp1?2~`^A;Q
+z%=FawlO<O7FSE%~flEE+^o{5Vx)Yx0*XSEj|5}dWE(h4_I&#re7B<t@>m^LqW@|jW
+zk0WIy%lG3l!EZqKK#OcxMoW7*Aob}}&>L>!*ir+zo9sd>cOfsLxDFYq`pgYQDch+S
+zG)NmQr!tw$BBuUy!|d*>QO|^OQyo7pa|cEGJUJ)c7zr-I#7^2>;*||V%FU(JqECy*
+zRO7q3t%zO~6hakpc7GG38}+0cp;D|qt4I$j5WyOJMo=%jv6!aY)WbIh3|v+YVzSaq
+zBB=6BIdtKBYW+<)nQNA)2#O(ii#5sQ8q*uVArbu+&~`O`(`4FfQ1{(5gT8e@eeb49
+zQ&6Wfy}|87O(HX@SvS{|eB&S@uuF8hA}A=SvvZa!0l8$;on7J|;BOg=ZK%?{gxXRd
+z|7uf{H+x+>W)2}7>GpdsnaS3}a@0Z0?%cHpCD_i{ogY{mu|!v2yLmN#o86i#s`a-t
+zW!=TdYgV!)gJQ8dM$+m<(J)R(9zwI~u3IM2UkcO*ZgI*ekHf&D83UF}S{`@5sCx&b
+zyeh)&&{@{#)PLV{rK8(?5V6?_Z8Tl-!zR%lR~D)_-db!aR)P;)lonrVDwIR-Uah`+
+zYpdns1oblg`)L^?$I^rcRNrmW7tlv9<x(<fQ3_pU^Tyq|({vu-8X5U~k~A4mttFsR
+z%IB3A1M0<#85TxX<RHa{ap8~NK1?|h<(~PaEY*kT7-=v(zI?0!Xn(5u=xwd^(v7Nc
+zdtK6!C_>fhiWB^)a_Lls(-_7Y_mrA-kFi(Qim06a%K4qmoo&|m9I(zy2mV|qrqr0T
+z53Ff!(fY^EvC>p3UHXWf{|ux}r{}QmYN%?UI8kAj6t1_BYwyuxm)DUx(=++l;ANL~
+zELp<3sk5=59ctKFOQ`qN=2mR|IA;d60%xov57y8$o+hcS_r`VVN4MwGvxrI$hO<9Y
+z*uuh#DtuF`y$I$^nMbh(AtQQw&4=CU_Jbu=<yq2U&|Ax^r_!Z_Rlyoukv&SnNrg!>
+z^&c#4)Sz(Ag8h67zVSN|>;s<#)GrP$vynF*qlZj1Oe#m@IuDo!E7e7J^rMbZee{m9
+z%=LTe1F|!oxOcL(<%)E6dLB}W#Y$jpo@zLB7SdJfg@-(5SG~MZ$6nE~YUcE*k00{U
+z@YU*xL#J^z&%g53hC3(M9y$e9VL!;osM`bN_)J%o=R1avOYYC-t5aCshyAGV4l3dG
+z!V+wgQpWGlTfH}b*Qj+Qs0Z$B6RI%AAkA>%&OF^34ZexFRr_5<H0uGi=B`9a`T<mJ
+z5ho)?$VX8nr#^Al()kQijv~~(*r<dCZ!PcO%7TU)3FVJ-EKfj<PLM<JnLka(ZqrF~
+zQz>1Ar6pmeI{E`6dyGV%x^)PhaH2QRx1_p34c&bqpTABB+^7C=_v{%rb8G?7rJ_^<
+zHgX1#XRDDeOu>9kICfLMxKOVrzw5|OBfFE4TV|54>|MB664CDY^p**A%ROh1%__au
+zuNS`h9KoW>a<%r}9HTUh9_;|%hu&RXeQypwO3B9q>Xv(5-t)t#5&`m6c?Bva-UO>?
+z!UAxr<^t{o`kGPNLMXjG!_oYh)8<y6zqf$;zEr=xH<gN@3inN-=ij21-Iqo#S7+Tf
+z*Q)z-WIsmLMvRJ>tbVn)P`&oP!Yqu*>+2?Y<&S4NJ%-l{w`%PWajXUJo~C|$Ux7gg
+za+P?(Ki5*#dbl{_ASxnAns<@d)`opS>97d<ESqDG#MF+%v+`Z?rXN4yH@6rcwvgKe
+zhv#0(1$b+0&~8A<%Ue6tyAONm%rDfB4{xQDV(P&Cd0AD=kN*1XN4Olqu7BNfqQxNY
+z;O?Mo`)+mL{gw3S&FX9SPoc3I)$~9&T`a1rA80h3fWRQ$8w(!wzysCPyh(lUff{DC
+zzNBV7DD!qh@l2E2_+YyAC_;?#P$)4&tBQt9Z%t8^2W2{wspmZS47pA1c<9D_Hm8ZM
+z7r9~=dC6yRS-ANW;}^>T@!yO`J+5kfxVVb{m5~OpxjrCLIcMR2XDI#3=T3KUZxSg6
+zne;pd>mrrtfos9A%|j2Zp%Gq<JzQW48R>N6Q}_X}nMmFDaF?!@W=R5VP)|PGmUG`8
+zc1xPmD_?om6!fJ1V2wOl$KEcbfga;O)viY-8OVoEkq?<YDCyL*9`R?V>=Y(j=4kNi
+zK`U8nGhNfhKQGbUqVU`u>MM^dOkawNL@qrSeFi4-!$7y4DV;QMJ!<`<`DB^8^3iEC
+z*!?RcRt&VwraL>GotvKO!zPqIk=#h7sm+9~00T1hDC~JY9rXG<vJZr3(@C0{Avvc$
+z_vkdb6IAxtC=Kv;jXgGl6jk87iJ-HzxSA&J1?dnae6BDBIl`1%IU7NN62}OqzW#Vg
+z`bl;Qj>QOy1xz@sL@=j0d~S}K{lv30ex3U16N~9bOl^4bOvjXXC~_ft8#N@ps%j5v
+zNziAgA3o{g>iVN`RsYnOz>cipnsn;6r+PT!QK><F|EZaUg$D73RPMuB(yu%fP@G3x
+zbpH@t2>hib>=HfdSy`S%Z9J02=eN993u@qqTW_oDIfwERQPm@5^qV^MsUvRQ6^N{A
+zQolbkb&}1G-E$sZ(1Ua^kCE#sDa|CP&;2MJ#c4zUtOg~7^VIgI?-O)(?B5`&_)LVc
+z1-yFtGnrBwj?C!VbnylzqQ7fauX|>RsU9kE>J9*Rb-JkPpN&)>q6MX;TtQ`--1B*k
+zt^X{aA0x6=WP=>NgiovMaWd4Fy>F-6xx)IoqxLGauWG8^{H!}kHkDg`bCYeLd$fRk
+z5BJF~T+p#7_K>-9wblf7eg-Qb^v8Thxyvm5h&0>pj4THs<RcPDeN_%N0#YSd>E<*t
+zvr2ly213O;-6NbHrCb-JvNS4vM{*2ps6iudognBh+JhMMQ19OuMp1@{$l6RQbucD=
+z%$sHk<Ue{#w_uu{#THVlFAlmMfnCR>&+Qx{+$_RLB;9NmQMWlzA+-ZhuY7I>y|q$(
+z>$yoO<TX*MLVzAu+}HVrQKn`-@29O9>fGmN@Z5UdRIBcMK6TRF#8BU&yCD~~7y^bj
+zLv{=M(MJ{v(k(hb$zY-3bt1L$DeAM&dkl`cW@q=Q%0&I?`BHI#)=*VFS5H;%-{)jE
+zQ&Yk&4W;Uw!O*M4c4f8Rd;?+V>={#c{e7I1X6B}<wihmuNxgxH9&UTSd9x*N^NxJ!
+zDYKc|!$@C-bcA%$O7)o+rW%B)W_lix9L^k7c(Fc*J6z6o1K+B*8iul@?F=Wv#E<c!
+z!)z1Pl`j_LGlIPga|OgfK1~&bE2wiId?H^zD@St9C4wK+8((an7b>yI4`bc!{$v3m
+z?@;bS;9n(3C6ebYm=%jx5iS*^$1z1l_6Y@otrAxbq@<3|n1Yh7zQ2P0*Ij8M(J_Tr
+zXS}pj=f}?Z&o60G_q;TXuAi>H@zP|XQ@NMrl*Km2slXqn^n0^(oK9AoU!IyIF@f!2
+z^iN_O7U(_>yL{QT#E)<^5BY|1yDVMhAnY5Cv-sHsC@G*)1sI8e7v8mNmW3PiKO#zt
+zqye0nT72tjtmcIxm$#={c-=zk2u8A$DQL)dA!%Jn#&hUXI=gHlD;wJl#kEJ4-}U9o
+zJgJi2Sze1Qn(kkOzM*58z!$qtV()q!vzKNK$<q4$+fYC;8pk$vG38Z#^WO|=!_g)5
+z)1TEVj=Jczhtx-oI_X5S`q9yh3`hS(1RK+fxq8Ci45W~w*n&Xl5jF2vh1h+nX{{Wq
+zx~0b+tXg=gY5bY2$47lymq}Rb@2q>63f-j3AdVt9gN;OW8;RX;&|D^uzD_8sF1l;Z
+zt5t-GZ>nd!mcfyYW?tR<+Ue9WPtATk*Ls6aSV;=wE+=3!1M0cozN`K9+03;2REwad
+z915k~wdXB~<h`Sbo)Aipp8BGM{5$W)A`bD%s77R7Mb&5D?xd?T)vR|W=)&jJi{H6j
+z_sGC0_&}Zg?l^CY98E1zkG%T_M^|Q<)o0$jo__nR8hw9|Gk8|$)OX&GrF<)k)19<0
+zdo8lLiTR`b>f#S(>dkixTToCORQG=H2K_T#9s4k!AJu?7_0kVF(?g%%m3~|#`SsuD
+z*ZuOK&1z_$kE#jw*&?n5Ts19k@5Bz48Gd@#%#U`_$?R92d`!#_L26?<m>vczA_DpT
+zG0aRx30>@z9>yBFTNC3m^|ycc=|`aYK1run5w-1;)tv70$4z(L@kt9IBkGTzp2xAN
+zkwfbC&xUiK_@D1v(7vHzeci7ADmr~V7frJI_W%1clH`5`jaq&KrX#7DuOa@{k@K?e
+zX~GWVJ{0|+;M@o`ZDXN}VV6dY;<s}QH}2-<YvSpALN9_Ru)ZF`Cibzo(h|G1PAe{6
+z=t+e7hc&6&tZ-=PGQKv?bRBj2;)Z$jebC)STyEv}B0dHUXnRR)Lq{B1o(#s9i_9U|
+z974Gs7P@N?2}Mf(H=EYqidq8mEKM{JWH@94j9&n{tqg&1Izaerf+9~%rLx6E7f-NO
+zJh7fy8+iMv&NnX3y^T)8&R!Bo+Waa+{PXmTFJ{<Ec=<H4H7nVmj7;3P+J@zw)jj_d
+z==aqn^p3+#O$d-&Rd4ka%$Cjr;tCDi1tm3Y&Vsb2A9Xta5IY96kdV*QTyk9uOt*q~
+zGOfU4xP6FJX1j2;1HB&fwnFX(;Jznh5(IsVw9dw@X!<)_b?s!8_H7)U+aW2?I3+oS
+z>^2802d&Y^2-0@Yu?GpA1g7mk&IClTOp)1a5yu@9xvTQX3;GyF6pd>9P|xqz(cc=K
+zaoP3?DI%4~Eltz=XUL=X=nxGhIkXFVw1c5ba{4jT!wfFQ@%K>-WMc8LcKn(I*_s6I
+zTxuO{JvLdc%LDQNSUtV<(t=~Vxk^f30_pFJeh&ziXpLqa13lVYyO$BYTi`^4-U0e^
+zIr=j-eeh}}_U7F{{D^jRGt_+xFU$+dwFpI2zeky$(kH$8X3F1evDe%{gloa(MY7df
+zNm)Lk#J|7V?e<{PU8SC^p!7Q6^)xt$+`JN7zW5lz>VGxF#@z-Hh`&Z|e$r5ZDO`}Y
+zY26Xa8`)3L+>BuE&)fmrjpcebe*J+%hlo_;Z0yi<TB}faR$dr0;NxzTH@>Im8o?%a
+z^Lzt;E^?;${T7N6Sx**v<(~fNI-S=mFNJ1#le}p!khk@e&ZmEZI4bG+6mt)+YfhoA
+zAa{i4BPqtiqz2pD{+<!X?^9_;l@X(?w1nFZeYlMSkq1T1vv$ta<wNUS>}!#sN&8d7
+zr5e8Nlhz!|s=)d1<MUI2tRrczsuA;NJlSBFgJO=&$9WSw${yh@O+XH0ku6kez{qeZ
+zu?E_8^fJ^XQ1XU{(g-UQoRR1P=cLZ)vgM`=fX)Y7ur+9RFT{4-LO!E=2d|4Pp=Syh
+zQVQ$k$0_$d(WEl2MD%o{hzMW#>jZgs4qHIJWgUK{v~n4k$tH&%$E?_~76lSPWza36
+z1Qe4;1F$=<RKNXdZnD2xDy2kPpcf5v0liz-<!g$@;{r#QV1?g@dPRS{Ke{VLssTbu
+zIoqODRn?PacP7a%!&^EV`#&`6{UoX}XJUyD^;YpJVHJ=C6vbBt;^VtC!a2SKGD`hK
+z_;kV+7kFDDg~Mt#Q1hGqnqKwMuT#YP-)qFt_db@TzV-EtWY+EC^tZ@4z?~s1bO*e0
+zpU_t!2Yf4_qE_xR0GZ3DdfLPWJmWzfrQeLucipslTAKSHZyYppUr}02OZ)n!W$Dj0
+zlZ|H-_4N(sxjHtSPU$dKExEv+Z|_=wI@5|*rhnWqFo4yDyAm1q$|_G0Jkb~)S1<d<
+zlKhFCY8yjIL3m7w^lR;P<tK<A?|HRgz&IZDlgoj~!0&+oa_%G1h~r$E3Fgb7rw4V?
+z%A1aA-&7C6G;4VAh{l0g{oa~le{~rYbVr+eTkGVi>Q=ZG=VJJ;7R$8-e-#kKPJSlc
+zs_Wa-z<JZBl=~`H0e@$DabKU4jA)GNu<``)FKF+{1oRQul)$e(&3qAH;gr*)(bQh(
+z=|xU!_=~D36~1cB7PbKikhun&o)r`m5RvFfA2m&ateUSSb>FvH#f3JzZ$ldCn1K{l
+zHkjYhn|rEKJ-73;dm32<UASgtcVfT#?ziQOE-WGVeIHRm<LxnQ(2U}Pn!$J!5Y|Pd
+zOFVvShwedUYrQCiA7d=GQp`do#D?9C!d~EaNo2Z_Z!e?RZrPmnR3bV!7*@0h<o2km
+zzjIeyIhsZDD1FqZf8XHpH9x<S9yO9UU4RQqMh1sqe{o?7kN6K=0Q`44dTzRU@VnIH
+zeGWboyAK@P1u^|u4pP8lx93TovCqwz&T&S<y=g+;=6mcPI%#Uus>SuykK*rsbTZmj
+zD>{XAy?`BX9x&-=>QSG5wUA!02Xwj#{cKWPCl^BFGXDzSBRZ*-%wffS0d&_WhFm&>
+z{hRd2jeW{c=sZepr7n5kvp%c4I&)z(g4*gf4y$H+T_a~`vZ3*1&*(j+>)Pw$+c>AM
+z`BOoE!i0?OFRAMJCo=P_o%S<KER9^rOGlZBevwJvG1}a}={5bEIZJ)!gomFW6PnZ2
+zA5YA-@xSxJ9ZVYKIu=YrO|9ooQ0M-ivd%m{s_O3l=X=gw=FWCAnXH5)H<N9WOeUGh
+zN+1bIAZ!VQBy0lWB$+@YBq1Aw#gRqpQWuCgxK#vwq+0i_wJt!ZRa>f7ZPBWAt5$7Q
+z5Ug64=W_@9yne6Ok3W(ylia!MIp5{;d7sni389h4erz6hqt`wp$zPm^pS<{VK5uhQ
+z{`~Z`+I73N|1beO0J<kLh@LZVP0^7A00-@JQ<EfVI~8Oe8<;xC#Zx<B8LGhvDoaC<
+zH+%17<`)f4hpuULvO2<Y{L6=WCpUi48%g7JpSPM~w+k|^`LEVZKPAgMr{);7bC|7+
+z1u&c6lEJ4leznSBYg_#x|Fh={B^G2rDD@+v2>twUxY%uhiQBm`&*%k#YW;D8PAIrY
+z_h)jRiHQNSQfR7b&@LE&-DB^{jli%#v|eLe%Ql{K^!s)j``U&FyAi2|d(NbZm*TZ_
+zChz6ab25FR(sS^-!+dZx<1aUh>z8Ors0@6}Mt+nY+HH=ubh(e|(}VzsfHw0+69KT5
+z(YPe03;FM8UJ0jl2F#@rZIco-6kyR56-`0|+Cdf=m8FzSX}YG&7O<hD7DM_yM+C~M
+zeNCuRy~Ol+VyYeyZtDU;tzz=^GoIP|B-@Qd-W}GxBz+Ob_fbQszbd#>Q4VMjNB)Pb
+zS()Kj6Cij`DomGynYJ8e{ZP|Cqy%*jQ&Hs`==p52{%oPm7DsOnI5!Eo(mgqPHrKK}
+z&hi(ge3vtM+u2O@m=bIl=(%+AcV{yr+Y+^zyTora@hXz)fvNV&IR2PDVKg2N28+B|
+z=MMoIq>C+#56S!{U`H6g;r#1kv@SCyf61*UxD<i$?@*kc=*p5FWBR9Y3Cb#1D;1uk
+zx3?i9F@Qt3N8#6JFEPRh=k8(^K$E=bvi&07<(1x5ME&H*m!8P?*$~bfc;`N82EMMs
+z(2N1~KMDM_ZN!YH5S0GDO`Xf6cMbkD3z;A$uLpbNVqz#O&+wM9J8I^jHEnhay|1Rl
+z7d+yYe#^xcnTBGK-&bp#Pv*!?CV@b`w!qrz77MxFz?iFclioCIFn`m)J|fq>rx_|R
+z&=5o9KZ>k=Y~U}}EMvpdmUcAz!^78HJX!JY{D>>j@k|^%_OyZEl=iXL(NQsjW;B-2
+zWJ+d1qz$$0!s$T7Lw)IT5~XN~@CLi}Dz`;<x)m{#_yKnXTB^r1dQ3t6%Z#dx6X`+3
+z+A;}ALZ?)jCM+1U&I(cC%vw97&}=-%MzQ?RoDP(J`?|yC@xm0BgXs2vB<C@*NWx&A
+zK*4~M=97R<s04_-v#QCiDn;{ARcg=n#vH!Yt4Nv~Kk53aIg(ho6U~ZHw`qCIbQ{M-
+zZn)=bAC)jqxaY%nOZo<qxM(#8{nrzvBF?Xr>@No7Ud8c@WSz)De+GITbP>ZJwx`v$
+zGLx(l&p=|bqxq6W-oD;WR)yDeTql|2IPpUgM5{LJ=RXX4ewOW7F+-_mbTip;`+h8R
+zTO8Bh7s+DFg$d!u$0dNSP7r^B^gp8Z{2ClO%(iI?eW&p0T=;!oxF*xTHX>K}U0MC4
+zACbtifd!${K6^k-WNHHGr;>3R9rA;m=F0jlP+HX<_q3Wa>!FmS8M~7+H6SuvrN1U|
+zG)~Wk&vE_)Eha~ZmDJU~mB^{%e?0BsL$nOa%Fx8SiDEt%^;;Uvp!H`Z`mb{pUdH&d
+zazxrD$uC2j!=#huSAD9Bv^~rU`xX9E&YadyQvf94&^f+M&1RSEB$MP+D%=W#h<ql6
+z_gU!rGy>ml6^Y_0dV^5(SzP5)W!1vucZlBQB00->V~%<kM~Wq832`u|462~3v$Blh
+z%=CzSKv5@hN{qUA_{u{El?hUhDC!tfGlh=!rR*cUP2zfmMWGJC!&K7O`=4yoF7xCU
+znbVd7f2<;}BnX_;X@cKlQ#O_Al>&ZRy0T?a#~dgc!U191Cd)R`H_KN25vJ(VxhBGz
+zsxf_BHRP@hh}G8_`%$Ux9lXcdj#}I1iG8ve0_)83*5sSt_#$mrP4|}uo?gUv+QeOs
+zb_~j!Cobr3FmWCaWLkEzL@#ulkEHe0w1kI;yzlzreOEL2RHAswacl2j_t=P;vBA>m
+zoKidz^vC+Gf48AgY?_q9`z`#Z-16sf8CBgsUYKcABZ9uf>F&6rg5R6%vi^%(Rz-xA
+z=@3g5yF=yU6hC^TKp&i9rSll#7je1-h9jlkOPMfQdI%^M-pwxhk(Bc7RQc2V%H=)-
+z9b%R)&0w7-0dLD!Zg`!O0()xsf*t&$sdT75(KpHR{pTH$_#2XTHB5;~(h6o-oIqPS
+zza=SMUdcQwe3wI~cN6b|WWpN=4kk}d{q|DcmO6R+w+nJ_-7;)W*Kns)*NEqZYh*gp
+zpV6#(Mj?<LEK&PHpddP#@Lg8C{wtY~m<5IhM}Jo=ZZPQdWXpG+$n2s#qxP)u7)9$?
+ze9bYI)j9ZfL088RE}-{mCTlYPM*3Y$^*A)v-(TD}u(D=J%x5;p%8}HZO1Eyo@o!;r
+zF{?&RzC1_nFO_eQ=rkj^P6kUQK2NT|8xL8m<E$B!s=m*XczOVDO1_)gOC$cu3M;5o
+zQP$XxROqn8gI4{ptn>5kSOl@G_h#ABjKR_PE0ZFmZt^Tf^*UJk3LFudj%e6roi3Cd
+zP5E?{P;b&u6!ra;S>Gg@mu7X$*w}rJWZAn%I#c8}4rafPYAe)Hpb3FOXY}0XQLe7a
+z&K@7q3wec_;GfB=I{LOel0YrY(;gbn=`@j;H2{kICcmq5ust;4UBC{-5GAGl$(z1U
+zT{<_L{sn*u;+t91f<{s8gsTZpsu!}n%<P*?QLagDD0s~^Q5vW)4`Md!twRFfFS|X}
+z@)G`{7QI%W>9#U4QPgA#Wtt20{h>+w4=DvNH!8o1>&6Mj7Et;-l4#?%Sj-@3X@aQH
+z#A3!T^C<I~xNfrbhp7?u`^5OhCz<#mkygo4E^9JB{05?cELJ3Zk!)`I|MdHicq1(8
+z8#PtQnDmPKVU>gH)#&}}boJ%Bka;&PDJy%oAvD}K^0c<b9Qejo)i8OXl&HO$VG8U&
+z-+?C1Io0v6DF}Pd(jA<iG1X#$Gjb7If?qMVKgZ-3plpm2v~kKY)L5)mVEWJkGiq$g
+z6G=O*&*U-_fO>WP*Onjgr)@Z2V3&q_W}ichZk#;vLo5HLYTs0vqCTA$EI~1TUoEBB
+z9(1{ll~04^K_BhAfYKs&H9iPuVt*Jq_@Q-%;@@p_!+;A*#+ij#M)$M5^0vO0(0PW0
+z7%n0l--c|<b>`I6I@s0M|L(Sgj*~NQz;x6D5^DcMkUZ0k$F%^Iz-z2Wv6*ukbzHt_
+z#(gnmeN2(@&djUDZPP5vT>6U0OxNa^_++gKAN{b-tQgM<kN%rtlsPo0|7*sQZ)NsB
+za?4Y%otE2hMo`jP+PfJy0n7m=*eQMMafGQ&*b|(ChSB;0Gtp>xjH@n2Pr6?*K@aC#
+zvOeqfWQreJg}iTKL3kp1AyM+oLbo`=FAVqK1vo+YmTGGWn{9Te-((HAARUfvqL5LV
+z!U0YBJ6GOf?)vlNY+3BQmJmo6ACyFo5>1KxyV`d9Hhydy-)E{>d&Y);Cg4nsFW7)0
+zRZ!8d*cKN;8iE6yV3#7v88Qvt|Lpslx%-`v*#iyH-+%2k>)68Z-~it43ecnGIM4~3
+z5WJK{dt*%m(=_xPrZ%<^>Hg5>p2vp#m>$h4ba`LT8-0-It&Hg=;cfXxo;AS~LE~e3
+zMv9a=X1hk)XiB7p21j-=`GHP(Z%XuPPRWsvtnv&b$ZE>atL?nqPSX{UovFXQO_J`D
+z#f!YVd2kq~;dNPlm-w9pO{Rh8jr$Aw2GRs?NTY}A8_@^$heV80<xvpvK^@&<9@ojZ
+zcr<6|9j@Nm!86oq6eu>bj+oz!2?6-aEneW&qIuwF)yYk_qb`c0!b3BP(|sa%F0_#z
+zWg0T=Q6YT*SdXgBWl6r-jC>4SOQ}r64|i$Sfr{vEL8YFP9SUz1v;kP2ayk~T9a&Dz
+z6{CSlh!iR-_A|${is&B%<%ZVV`R|<KgPAV>g0@cF+kr|%(c^;iYOe3Eic_Oi^5xXf
+zG#2*2%(9a?uB)Q^w*||BC{OG#Ybj>UVwqFBm+i!c&rOa@e-d}_&slAMSO3M8(fJa2
+z0K%!q|JtkK#Z#5;N~n~|n8VHE%a*XlPC#T)e_jdSTJSJsSCqE1SwO0cKAHU`Gr#-i
+zV1f^AXoPxmF$|K-(_?g{DakP%ug9Y^`4gh2tN8oG2dW%(WO=HJ!!hcAfWZ|kjR&eB
+zgR6>E6f?Y0fre8GlXtN`><k9nRB00)98-Xv1jGq({J{c=_E~~PSJ$o@`E^OIwn*>U
+z^pA=z*xCD|Xq)@!6OC*>+owhRZ7sDK(}!m)hl2}wrpUU81^tT#vRW~lJ2!Z5gGxIF
+zfGX&)u2lBKJn(p_;H^n|Cs#S`;R{GgRd<?~887=idF=@0=l0!I>mA<k{#U$&@5KFu
+z9UL9Zu=aV)Uuj7B{gwi_*bPt3x6!kRld>ir&h8nz!KPHQfU&gs<5K!YEzq>ft*F;&
+zYPpgV7p+k!o8$fl(asZ*vn>>-iHlk292F4;sl>18_Dr|uC$fUF=}T5xX64_zkD8y>
+z1V?Ef$|?uq_{VO_lN^IH8gTziyWTAwckB76<phE_yA@BwOU+b<=kZXDWss4d8jUi4
+z@al{}z+b(CslTx)FEVk|1_Vnz&ss@6TukBOTi$3Y>83<=7bWQsVmoJ~q3T@^G23Yb
+z?7_XuL)E6Rt^C;w;{Dgv(m~>@rbcI~G&6YG@9{LAPU0PV^v^i=1Of;8P%;Z5qkcF^
+zJVTaNRsl`gVP;3Sd6CL{teMe=RPrZUieK=zW5^5-o4|yjH;QS>niry9syHv@Nfc?~
+zSCI4mY5H~tf>}=xR?dTtME}=uR8yK&RxwkeGD*M0Vbd>lAn6qPWeyD<5&A^}zoUT4
+zobnHBX#-T=0}m*T=IB}DRGwrOAIq;Z9%U#CSzb{1OE+6Lv3ZzAgU==KWu$B&?S+IO
+z{7{i6JEI0Pjt%f`jPFa)6a4dns0z*S(s_PKWA>~?@}uaBG5X8GOmCb|%Q0%6iKi3Q
+zi(^{4CouRhajmX{J<BU)-pu%CE^219Esq}PAfG0u+)0O*k(;SwJ`BX#kS|kP8>jJI
+zptzQaI(S>IBA3UPA|7LzbtP^t=a6`xMS~jUMD9w_&>8;TranIh#(|uXm2262)3`P-
+z7u^Gwzn#&D;5RVwaGk!LWPN{Kh6G04n}zwHr0YvsK)`xhxYxXq9Kfm3nCxY*nwevh
+zX+bo#)-#JKm&44@pXHX{6r#1@_P;wtUWt2x*$&q0uYfKi@24R2vA<9dii-E0O1diu
+zaqMx;dOh)H(i7%PEEn@#e4(bjL$(6;-!|H_gy-Bf++AzGFX@cr4}-G_3}QIuJU3Oq
+zTdP=t7PNPup58I~wIgqE@Y;+_A4XeK3Cv2t=Rpmd^YBMg`AV+LVmsQAr>;Z&_<;g`
+z7dKVFiWi#2;qFfs2+&yKm}0Pm&dqJo!=_<Y{T=ByFeX<p)C<thPj)x`c3>$=456V*
+z*l$fqFz!IJR26`br9LeRjk&*NCC8!iHdDl4D|VpAYx&Rtaf@r-W01Wvx<ySG{lIR&
+z!!CaSxFDl0#tlmqw(*wbw1A4q-_$=if*xW_@E<L(Q3an>7rg-ABT8+On6z}^&VzUB
+zB~6|=HG4R`Ku_wqBQej&tDnlJP36r~m0QcKRkC^{*<s7HwU>&&5q~aG*hyY4)2E7t
+z0{$W<ekBEP_U}=0`+8fLI{jAX#j-fFM%xKd0Jt7Z>W!!Cka{LFB@mZAv~EEG<X9G4
+zClW_SH$<n}DZA5|K*}$-^Vj0?ii?jB{~^5{goDwN-|KruObD{c|6Q=XvlBj@!6|Vt
+z#|IH+q3_j9`qdCw25Aw{#@#BZ(#07dui6)BqKQSX#g+>Y%pFWKvDmp@x`!o{Y(%V*
+z7axd|=zPldH+>jK7N(qtv;H;uhMm%-abbPydIu%&l?$Rt4$6?9xzTo8QFNMvN)>%!
+zDodz}4ml`I`Z{0vBzld5lGCcauF@n9j<u;g_fFf9H*SvJm`&E%qDLH*XZgHEMB1cJ
+zZP8C1)Wj=)8ZC2DxAuIl{a9+9^{Te$txif$TY78Agx>p%0_HYenX%Dm2~D7w|5=XM
+z9eu+|osrw?l(BkA@rF>G88kL*%Kd>E=!3!#`(KL}6$pJn?$vy&YTwpu7O!C0+%rSm
+zJj3Vp<N(_FQI6$cJuOVrFM~)J47|TJ11}(5#_V}sbs@|xKPB<JfpRPVp}?fw%Q$oA
+zbLl5g9OQ`8=d-d6eIw_)P1VZ_N2Sj!P56M)Ty~av;OJ|EO|5?^TK%ZOb<B}xX7g4U
+zC|{y}wi&^<iRec8x|&>mq_^K(F8WZjEV>;o&W^DSrh($mj%Wb&tH|5yuILy5u4dif
+zs4H(t43l_au6##29b^EcU-l!~rZqqdO({Vmh@FM{iymr*JUiSf`0GWNdm${w9xiOz
+z)oDK6VIv(rTfSCnz}~hEY1+w7K=JgMjoA`%smqyO*l0tKVz%j~uVRs`uD;{>X7+?q
+zn#I9w%z>7AJ8+#;52X7_pCNGfJPbW_A-M_;$h<p~`$;}ddt&_f(6D#tp4`S7W8T23
+z;4~;BhlytA(>GasYntp}4ZUb{Gpq8|q3in1$k+^WZsQH;6nYEtpy^XtM1IPu<O4~U
+zg8*)c36by0%i)ji&h1(&tmXwpZ0cs>Uez_Sy(GVD?Ju*?Fv%?Yxs~mx#$;zsc#|GW
+z5dCY5Cs5JJ_FyRiOl$~>&$N;(m1$jT`y_t&U<GQ4wQa7E@hk_Fz}I9Y)4m*6;3i9?
+zy|fe`x|nGTSLoMfaeVG>)@ttdPA0FS*a0}=C$S@*X1wT0U}6!`86uWJdpuH0wy90;
+zB8DVef>km=M703k7n1dErhlE?ZhM2`1FhNm@oZ~CxdC8v+41Z&{&_}nz?*|wfiYk3
+zEo}0<d6<sP>?My`Q%Nk+JY8$o3wX}(NIfsWOqX1Zhb{V_L`F{A=D#XcK4bJrk>xX1
+z#wl1K;0ejHM?UR}?ntA=NDLE%(_2tqaIcf^XL7QfG0OKUC{2DTaz+Qzz2e^@dvxGr
+zA>|~<Elzi^#hF#%)1vUIOG}dEED66<TLj%dKb%L6MV_|JuSwZ$n;S5jVYJoAp22L3
+zco1DM@WvK%D?(Mj;R-&UP~SB=kXW5(lNK{rY_j@#-#@&gZL@(Sy}I;iXAm*<>EygX
+zS*gj$`2(S7+=#Ud1}{OySC&`iMVC*dbl1F_+J`~O^1E0=d#I;xPgnHPsgxbbyI8WU
+z;kZa%IWd^T^j(a5Lfu9Ca>lx^E$5|+rLQd1$mu$(ZY)d^Pv+{@)?~VfDX+E430A4Z
+zqkjyrS#7H;VBz95mp+Cn()!|L%|cKY%wftu9WyX~eIn#BmZnLP%ZqaRP@7UADWy#R
+zOtVK^zE!he-Q;;5xzCxXO(C(_&hzd1p@r$R%IX;pkAojD(DNz7_U_go2%_>-QYq0t
+z&R`bLwXI|dL`Y+#eVdu7)lqJviLK~HG^eZelwcjrH_u&*!n23Re&&@t`cBjC?FDM!
+zWv{2ku;_3qdZ*(y-EXJx<6q`RjSTWetlDU3WW67T=S>5TbwU^WQPP(jl%Zv&VLOKV
+zhW1_C#nio(r)5vf#tky78RoAU3QhD6hCa&x6ODHVf@S3um0b+tZ3BrN`Z*t#A1y&a
+zI)<e#F-AR82MtK0`!;N6%4xpUm=!ac7vXlDhJQZeS5wG7MS8`**EH*x?&JZKfGa@Q
+zDm6Yx<Bz8P;EJBgKn#_gt|j=((O~jzA6qvDtGZEaM=|c+D%UguSC-v}9z&?#FyA`s
+zVBDeeV5Y0@j;V_c&?bA9q--(YS?O7yR@l*3u-d4-GwT5ik3(M1a(rs=39Gn_>-&gz
+znZE`+2<4Ugi}<k^KCA@iGI}7Bie_eH&_*5t-x&2801Q82StH>Ymc&vQOBm%D%3Yn}
+z3l_iT3+Apk&9H)oq>w%d2*}o@ybPK8S~co2kRb1|N)HKMQg;0&uq3>t{?dwB#GhyJ
+z;l^=OEBqcsO<x0E5BTgw*+%i-Vq%=bf`R#c+Tu6sCZSQUrvsysk&AK>E_X?9ia3RS
+z@>(#VF3R<n_Lhv8)ZdxiX6FTDwYXz3+6@kMBz)n(r~>Fq$<2UYJ}B2Cn6HUb^f!ug
+z`4@U6lIFyA>k})uEiQnc%S-7WTpTa1#eT7B+sR`7o|J^jW*H{2iZL3B*X@3)Xf2(U
+z%erFyP@|c3#xN7#KvO58=~*ZQ7Pw55MJLpa1OBwma~zBRVXn2y$oi$mFFjwhQTf`j
+zzFTc--I8c13&NN)N;Cp5Qf_=ehvKu{-;9E1b=Th6o53wL<#8=cp6kS@$wMp8I-*Zz
+zQOX4-TldOK-@&lAZpa*L&F?K2Ii+~lTi7-{>vP*0L&F|lxjidTJzl0yVJs_He#r0_
+z_|(GNkdjqkN~j1HtYmvkz#DF~K<Vch{1q{bO`^~gt@Ti9#1$OA&bgl@R^D(U)}{dc
+z+Hwn%0K*@t1Ll-jr*ipEE|=$j;zT}V9B8%(zMWE_k5dmj^d1mBDy!R=Acv!fO_Z5=
+zUwP2S^kXPZe{ENIMne#l@#lzt5|mJ-pT-<-I$UM_F09F+zwfXTKr=jQx2|FO#|~*-
+zD{6FO8>W(_DUP19TOg5Ie$j#Gmmcz{7$Xx<ERJSoQ(~5MnMhc>Q#3X7_fHIo9YzP9
+z;vvJkM|7I@?Sgh5U7AhVRr)+GZwgkLnSKzoQzz$jplKlixrU*O?3m5-$}93AndR2R
+z;4O!#L6cT8y@5x6kxfnWa%X279n*7~=e8MnA9%`fqWyd?&RZ9RCv%4k8GT}2&#k|d
+z#e9}Kx9tg8&WU#w-(Q_s`m`()svE2F_-91lCPb&_P+jCngH}B3aBU>tHU2>PpJi9@
+z=NaPCtW$)`2<kgv?C|uOm*{RrP_%sK6z8QM9Wf(77<arVEhbnUO^ss)+CB&gpBC+-
+z=E_JF%pR}E-AM{G7Doke;h23>JqB}JFSMi6)Oifu79};1&r-$SG;+<iZBNs@%y~U;
+zGM6BEYBzs$PBbBx=0wCN_fGc*3d)%dKHtrdQQ_{vVlEi&J4w?XhP)%m4xz>zQtl%8
+zJ-5_o(x^)2_4K#}m$VME6xg(YnvgZsd^R&Vcsh}SI}@}{RtEmPh+oqfUK<)v!!G@1
+zcTUKxjt&gwFNVcf{E^AeyQIBPg~2>p+Zj)Xa;<-6>WOna@!SOILkjwr`=&7^o+YmM
+z-k}S(7WuKu&MCdclx6;!N%0B%I;w|`{Xymtn;q^Re``+nSY*BmN=gRM?s(^g^SORm
+zp9;QTyq=qoPB)NlkOn)Qbi_>;ei~;Qp8Mpb=9();&uS=iu8H+O(c~$WED##V#ZrUW
+zh0h8%n2n!HH7NhESc05mJNl!mvdpZLeXF=Cb8OJ~I&$DvN#&>Sq)(?Pu$g2@JWX|4
+zwdj#N@;Wb1aSX_ogDEJd>$j&wzsw_F<hdzs1-)cdl24lX2)!W7h#v81oCG4Z0voS@
+z3abc071IAqXd#zW2BuZ4PIb;;j@QT=tT@8t*C?eN;Xp4IH9AR|>rawP-~&!loCKNV
+zFq^+%V6f{X(Jy8FW<}7KtR9DQp^_usmGxO_iVOO5U5(z8PpMPROO^CxidWre!reu?
+z!q3={*wYHSB>Gl9B9Ki}F;@zYf4O}red*&DF=>xtY098aWRu{!ek0w1s8S^bQS^-}
+zR&}5~ews{#tg(k_=PwqAfsL={V0EAP)Qk@9nIL>^T`aE?GFp{?k<0xRJ^&SM#cCWg
+z%f(1hmkjM%cuMLv)pK|tidR6vXD;@DspG?x<i3rI^MbS52?q$5ri!*(wo$T?5Dph7
+z;>Jm2YY;7H+V6Au3m)?-V%9K!GmlxiJFrZ^z-aV@my-GZ>Cq3ols#vU`FM;PP5ooT
+zEBL=MgP4L|X*$L6^dTG=8TA<u;f@2+^l;s2<}=V->RvzHXu($_?@iZYBh)oGo_nWl
+zX%wi3{Nz)@EU#9XB{8#d<uOHD-%w?AFW%G=s`lMLtM?~(qQ6DCD31P0j-RrGN=QKO
+zZlo(&)KW+_%Tb>#*uiYo3%kwFSTyil+!qYGe*ga?P`Y%A-p;2kYQ~dTOUzyRAWN)x
+zkS%I%Y3P7yiw86@qkN-h77lg22gctwcsf;n6}_sEvN%hL-d{)s`N!=|W*!Hr(%Crc
+z%ee|<RH?SaSu<iIivCfq8XstCQCp%^M5)sGyVcdvj3P?17gm&R#F7|^63=Lf))!G`
+z5}r}%S-;~Ml3%mq$<dAwedia^@giEr$10;Q6p`1`&uftT#1%w;D54Cik7oE#j=ZQU
+z+T^3sI(c(RAk@=yh_7uN9q{(`Y%Qwn9)yg`dRfuF!2v9U*S)^RSXm_h#^d~HoOMFZ
+z)w=#-2i_NJiWGV0MStm|^kqwVLiP8HGqsjD*O)mEmRI|hp#Z_H2l0~;gyh8t4pe1!
+z<rUck>KEBkZXgiPWVI+y>yj+cEa>+VYcLsYk50=EjV?$O5uh+E(XwL7irg6(G4&4N
+zVed>P9iJ`g66}3!X8;!$&=sSCJ#Cm&S;LfWkE~}?hViQT!Zf(Qm~B0Dc2FCvXO@Dh
+zes5qs;+g^Mnb)p&GdU?xMUCjh8H4f+@K4t;$KSL?kpC@t1x}BuK}Rt=&H9qgX_nhT
+zzZeZShwfj!27lo#i2eapGkQ6Cx|m8LhdKYy>02`ICFby@k-dplU0|P;mZZ6y7KiFY
+z4z4Bh3oXDd^V@CvpblJXrqfzLRu(`Q`IR(o5wH{$GIgB62eTS)_4R@eeRrzzVy<Pk
+zuq@HV$MTw(K+YvG)HE{-7HkV74(Zk6<|(0p!3Z!NLnqw)#(4elF*&z++N(^t4oq@V
+z%8EhR<|Op(oet4dB!#MI`g!H(@1!vOlFkI-XLNlJt(D|E!2RW}v62e9rw9|AGT(i)
+zH`IqEx6H+mtlA_$!%Ymyu&F>9Lj`vPkm0UYX;<_3u)i$=sbBc<DW{l*tN;~>|Kds8
+z8RC)Qnc6AMESGyt_Ny`MM@J1?j#bbLw$2hYB&*EU5^JIk_+0+H%!3F{b9+h<nhsse
+zx&cV@8Dm$o_kb`Tz-TZAkO`XPPLpW81byM|(EbQkzVjI`T;&SSw+1wABuSAbrzw7t
+zltR%Vj$u5*oZbhibhlB)=nQ{w0Gt^7X9$g|gA;!nGK(oD8wBh73~VY^+W`UT53jnO
+z|D(vVyU<l}OT4~RXmnigwcNf;2<Ed~$GMen>>V2Efc62$Us73mur1YkTiX(pqIyO@
+z8>T9*p2w74c8Utk$sIjRuemS?7V$|>atD@?+^Nk*d3pG}!W@6ofh%Q$(OV1SYx84T
+zC5<`$H0}7@u?@JmeKAn{zgGotQ)Dfm*M*+8C@!?lWEH?IYF*UQxG1t^ZriZ}`>xr1
+zIW0%*KX)j@R}%1HeyfM8c>!YqM5Lb+`Vor|iEg-@DWbv)!kIn3qlwA)`oO)?^mZmY
+z_AxqJsAs|=+c6q?zmP*!SkuN`n?MNvE9lwRXm(VzKhP-DzzrJg#rU@#fEhKK8w4ON
+z_d)$7^wA8aY}?e1&W@%XFLWNV@hlGw0-={2^sXE7&dHuTlr$(6&Y|xMsnP3vLpp|_
+z50|<GUp&4G{kzW@Sl11u45FY*gPiu+6SUtH>XUGgF2n!W0_@v{D8k?(ly@bO%>kMg
+zts@b<dVqz@Hwy~jIeCP{bADIt_eolP!aFb#n4>v5(%_IxECk&lHI~|Rj4Gdr2G)d{
+z-az6Oj{eN^sX@<@0bGrIZaq@qSVtlANHotw@K_qTBgQsk3l|P1#tKeRZcpyWssVGu
+zc*~Caw30z4h6=YWT3Lo5qp{lUS;oXi%x(S8HacGNcg^hIn}Ku;N8^w;qRDD5^KxDZ
+zJ*bi|FbsC6`GkE})G=a~=xt11v3L(|sUeeTH}q(|?6HUoDLd4(Th<~n6vs`-SwjGZ
+z<o#Ho)pujH%B>8TS*nR(J-o}H`v7(FN}1XO|AM=`jZBXMk~UwK=b=T>siU4xXf@_Z
+z`lAxJ{ly}0rF7pu%L5}gBrFTsW_WWSaJYtU<_CQS?mB!K8NEk{{VEn3p<7j#wuFhY
+zLVjYZE8ETJJ(9ZAqgam;2iX_FdYh{T=4%?ZTFQ1|z+N=~uJ39t%8)+>&eCmOoGq**
+zSYF({&njMX#^)Wfz6^dZgbUq+#e+iy9xUm#$T8b2)b8Nc{)PG@3$L_VGF>B3lW$xo
+z>DOZ)_Rir?NwY?9+wb90n+p1&(BDy|)XH~OtNPj20<ni>_U>h=(qtk3Cs*TDYm|A0
+z)@A1ESRF|?xqjUuHv}r(Z6_D1@_V|tQ*zwEx&pBqc#}_mTS=r*b%DA4Hx#sW)Ue?H
+z5^{$<+Eam%|0h0}cM{3X7nK+zy+?5W|H-ExP$lVY(r;6x`DU5?ph|0@sg;y|C3)5#
+z>~zfDV2Tvnx9gYLt^8U(8{V6qyH$F?M&BwB@Ap%(H{psu;rjn5q(H{Hx^ziw?WkW$
+zp@oB{H{yAfuV(JZ$V16HJSI~Tl@-{ocRJi7k2?5!HBIIma<jv2%EG_1ajX&JW^?>_
+zIP!EM0V|?F-%My!VtpO|rjZ<$fDs8@u;EEHN7Ei;{ClW@In86ankT@{)cR2^Gj&g+
+z6IhcM7;p2wUx=6@GABF$_fZWVjCl<m<~I=J06*{BfS*?l{D^MH@B7Ql2CJD|h1NUa
+zLwTj<v?WGxAFavlSv7#_#t42eW{nLs=4d}Le>8FJI`hmMC}zTj#njkhvsbykjs-y^
+ztPhcsH8hV!wrp9=zH~y-(~bLb-hlbRP>`Ur(^HF`8C;LARa&BE;f0$<&O(2?)sls4
+zM7y8|GV9juE0@&cTQMWvAl(ML2o@&Bd>@`RlmEPGuww!nf@p`z@lppBjP<W%Wh0~h
+z3uqV`XWXTwkyo{AG`wOSRw{%L8_Cttz1&&__{~+ro^a1yYz7X^!}tnn4EM|$`<P{h
+za~Ko9puuxMdV?|Q&ge4va$)d5?O~?APPUUwKq~)FvIF&TZ4y7kuxe$8S(a;`K4bG-
+z<aBVu&1CW`6sg9C7jRc+K6mUVTOKP}wBExUhhmI+a}PZW;%P$W%QVVx$p@$CR|paB
+z`P%Z1(cIQyUY0;FMzpqPrACxLMy?Us+6DXrZRs`xG0p=*elwW|0D2C0!{mEHoQ2o5
+z*yxzuZmyYvA92|_5p%lu8ZPQ&?qDe!Mp%1nnoeO*84f0=(z`Z~;jxPNB5%AjZdY?e
+zPT8zocI$+jk1*TNOpcX~-jFPJ+j&tV%~Qnr<MesbW9zEXYL*|gGPWhE*H8+reau@!
+zzoG~opa{S~;4e=sU@o(#qA;_kGM~MTTYEJ8e+%wD%=G<W)t;p^e;q2zjHBJ<W%?oJ
+zQqHYOEG=UV4OmEd1ONY4B?d{4ZbVMf8QuVu&^JtbAGK5uOYxUjm~<V>Z!LW|IzEFk
+zBAG%Q6(xhiZOj2-cN*wW5`x<;0!+Sn%sCdjc}DzLEdqlvtW>+W^d|vwYZ9!V?C)5Z
+z5+@TC)5bBhVV6jr*3v5^z~0T<{&ML><V|>@jZQNM8r>}M7K!_%<E9ZOmiiPg8YpjO
+zDb_p4@OSkxdS5DU80cBb;=Px!3Y1bG7J$9SinE}K#u$}jL#+}Tx|9Dc_LnB2K?2zR
+z>gWoripF1)qPuIUBC%X1D|1vMkz^OIi3Mz<gX^MytflSBDcN1~wH#esN7-~mbgYgJ
+zkw2PRPrIo-`m=gE$v?72H_xOiXe25cs3{}ICLUlN$o=~IVKm#zp2P8?^=aCF`Udw!
+zdm6|~S<$N+sFB8^FE-Gp{3B=dNF$w!@Vo4lAX7dm#TyxM&zu`licP(MF&)dL<~``3
+zcQk32OWYo(<g+;c$Nbt@et?3==qy%+b%s8ab9+W1TDwTWvWED(HrD7x<aHn8mkMPH
+z7{k9}<{HnJ>ee)N%)AbOq_+&NHTr%o=NQW(iH^{@rH)JEI~vTjHk#~Nn?{_>(I(<T
+zsQ%Ql9T2b%nd_Q<<+vi2(t15Br@OhTCa(@tevkhmQ!7<o<3V06P1TW+^o_Rn3HvT)
+zds%QSjd`hK@LU}hCiS?+M`Q*e&=1N`Y|<^^xrZKmZ5I7rG*4%YjS;@!Up+&x&bDN7
+zVyXJ$Y?DFGpRzMNBQ-^5EY4<EEvRGjqEZ|CoYkXYFyE=cc?^r`is<KaY0Ccsr-}Bh
+
+diff --git a/build/Ozymandian_M0.rbxlx b/build/Ozymandian_M0.rbxlx
+index cb28bb3..883b7bd 100644
+--- a/build/Ozymandian_M0.rbxlx
++++ b/build/Ozymandian_M0.rbxlx
+@@ -1500,6 +1500,91 @@ return CombatConfig
+           <string name="Name">Input</string>
+         </Properties>
+         <Item class="ModuleScript" referent="18">
++          <Properties>
++            <string name="Name">AimSource</string>
++            <string name="Source"><![CDATA[--!strict
++--[[
++	AimSource.luau
++	Picks which aim intent drives the simulation. Dependency-free so the offline suite can run it.
++
++	InputAction3D mode: client and server both use the CameraAim InputAction.
++	Action+Remote mode: the client predicts from its local CameraAim action; the server uses ONLY a
++	fresh, validated AimInputRemote sample. A missing or stale sample yields nil (no fallback to the
++	action), so the two paths can never be silently identical.
++	The caller still applies the existing server turn clamp. No damage or target data passes through here.
++]]
++
++local AimSource = {}
++
++AimSource.MODE_ACTION = "AimViaRemote"
++AimSource.PAYLOAD_VERSION = 2
++AimSource.ALLOW_ATTRIBUTE = "OzAllowUnverifiedRemoteAim"
++
++local remoteProvider: ((userId: number) -> any)? = nil
++
++-- Server only: supplies { Dir, Seq, ReceivedAt } for a player
++function AimSource.setRemoteProvider(provider: (userId: number) -> any)
++	remoteProvider = provider
++end
++
++local function isFinite(n: any): boolean
++	return type(n) == "number" and n == n and n > -math.huge and n < math.huge
++end
++
++-- Returns the unit direction and sequence, or nil and a rejection reason
++function AimSource.validate(payload: any, prevSeq: number): (any, any)
++	if type(payload) ~= "table" or payload.V ~= AimSource.PAYLOAD_VERSION then
++		return nil, "version"
++	end
++	local dir = payload.Dir
++	if typeof(dir) ~= "Vector3" or not (isFinite(dir.X) and isFinite(dir.Y) and isFinite(dir.Z)) then
++		return nil, "direction"
++	end
++	local mag = dir.Magnitude
++	if mag < 0.5 or mag > 1.5 then
++		return nil, "magnitude"
++	end
++	if math.sqrt(dir.X * dir.X + dir.Z * dir.Z) < 0.1 then
++		return nil, "vertical"
++	end
++	local seq = payload.Seq
++	if not isFinite(seq) or seq ~= math.floor(seq) or seq < 0 or seq <= prevSeq then
++		return nil, "sequence"
++	end
++	return dir.Unit, seq
++end
++
++-- Returns (aim or nil, source tag)
++function AimSource.select(remoteMode: boolean, actionAim: any, sample: any, isServer: boolean, now: number, maxAge: number): (any, string)
++	if not remoteMode then
++		return actionAim, "action"
++	end
++	if not isServer then
++		return actionAim, "predicted"
++	end
++	if not sample then
++		return nil, "missing"
++	end
++	local age = now - sample.ReceivedAt
++	if age < 0 or age > maxAge then
++		return nil, "stale"
++	end
++	return sample.Dir, "remote"
++end
++
++function AimSource.resolve(remoteMode: boolean, actionAim: any, userId: number, isServer: boolean, now: number, maxAge: number): (any, string)
++	local sample = nil
++	if isServer and remoteMode and remoteProvider then
++		sample = remoteProvider(userId)
++	end
++	return AimSource.select(remoteMode, actionAim, sample, isServer, now, maxAge)
++end
++
++return AimSource
++]]></string>
++          </Properties>
++        </Item>
++        <Item class="ModuleScript" referent="19">
+           <Properties>
+             <string name="Name">InputFactory</string>
+             <string name="Source"><![CDATA[--!strict
+@@ -1570,7 +1655,6 @@ function InputFactory.buildForPlayer(player: Player): InputContext
+ 	local movePad = Instance.new("InputBinding")
+ 	movePad.Name = "Gamepad"
+ 	movePad.KeyCode = Enum.KeyCode.Thumbstick1
+-	movePad.Deadzone = NumberRange.new(0.15, 0.95)
+ 	movePad.ClampMagnitudeToOne = true
+ 	movePad.Parent = move
+ 
+@@ -1592,6 +1676,18 @@ function InputFactory.buildForPlayer(player: Player): InputContext
+ 	aimScriptable.Type = Enum.InputBindingType.Scriptable
+ 	aimScriptable.Parent = cameraAim
+ 
++	-- AimViaRemote (Bool): selects the aim source in the simulation (see AimSource.luau)
++	local aimMode = Instance.new("InputAction")
++	aimMode.Name = "AimViaRemote"
++	aimMode.Type = Enum.InputActionType.Bool
++	aimMode.Enabled = true
++	aimMode.Parent = ctx
++
++	local modeScriptable = Instance.new("InputBinding")
++	modeScriptable.Name = "ModeScriptable"
++	modeScriptable.Type = Enum.InputBindingType.Scriptable
++	modeScriptable.Parent = aimMode
++
+ 	-- Discrete combat actions matching Combat.md Controls table
+ 	makeBoolAction(ctx, "Light", Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR1)
+ 	makeBoolAction(ctx, "Heavy", Enum.KeyCode.R, Enum.KeyCode.ButtonR2)
+@@ -1614,11 +1710,11 @@ return InputFactory
+           </Properties>
+         </Item>
+       </Item>
+-      <Item class="Folder" referent="19">
++      <Item class="Folder" referent="20">
+         <Properties>
+           <string name="Name">Simulation</string>
+         </Properties>
+-        <Item class="ModuleScript" referent="20">
++        <Item class="ModuleScript" referent="21">
+           <Properties>
+             <string name="Name">PlayerSimulation</string>
+             <string name="Source"><![CDATA[--!strict
+@@ -1637,6 +1733,7 @@ local CombatTypes = require(script.Parent.Parent.Combat.CombatTypes)
+ local CombatStateMachine = require(script.Parent.Parent.Combat.CombatStateMachine)
+ local HitDetectionMath = require(script.Parent.Parent.Combat.HitDetectionMath)
+ local InputFactory = require(script.Parent.Parent.Input.InputFactory)
++local AimSource = require(script.Parent.Parent.Input.AimSource)
+ local StateAttributes = require(script.Parent.StateAttributes)
+ 
+ type PlayerSimState = CombatTypes.PlayerSimState
+@@ -1656,6 +1753,13 @@ function PlayerSimulation.setClientMispredictionHook(hook: (simTime: number, ins
+ 	clientMispredictionHook = hook
+ end
+ 
++local mispredictionCounterAvailable = false
++
++-- Evidence capture only: a count of 0 means nothing unless the event could be connected
++function PlayerSimulation.isMispredictionCounterAvailable(): boolean
++	return mispredictionCounterAvailable
++end
++
+ local function readBoolAction(ctx: InputContext?, name: string): boolean
+ 	if not ctx then
+ 		return false
+@@ -1680,6 +1784,10 @@ local function readDirection2D(ctx: InputContext?, name: string): Vector2
+ 			and HitDetectionMath.isFiniteNumber(val.Y)
+ 		then
+ 			local mag = val.Magnitude
++			-- Stick drift deadzone (InputBinding has no Deadzone property)
++			if mag < 0.15 then
++				return Vector2.zero
++			end
+ 			if mag > 1.0 then
+ 				return val / mag
+ 			end
+@@ -1693,14 +1801,25 @@ local function readDirection3D(ctx: InputContext?, name: string): Vector3?
+ 	if not ctx then
+ 		return nil
+ 	end
++	local actionAim: Vector3? = nil
+ 	local action = ctx:FindFirstChild(name)
+ 	if action and action:IsA("InputAction") then
+ 		local val = action:GetState()
+ 		if HitDetectionMath.isFiniteVector3(val) and val.Magnitude > 1e-4 then
+-			return val.Unit
+-		end
+-	end
+-	return nil
++			actionAim = val.Unit
++		end
++	end
++	-- The only Direction3D input is aim; AimSource picks action or validated remote sample
++	local owner = ctx.Parent
++	local aim = AimSource.resolve(
++		readBoolAction(ctx, AimSource.MODE_ACTION),
++		actionAim,
++		if owner and owner:IsA("Player") then owner.UserId else 0,
++		RunService:IsServer(),
++		os.clock(),
++		CombatConfig.Movement.AimSampleMaxAgeSec
++	)
++	return aim
+ end
+ 
+ -- Rate-limited angular turn envelope for accepted aim direction (Networking and Security.md)
+@@ -1800,11 +1919,19 @@ function PlayerSimulation.Initialize()
+ 	local localPlayer = Players.LocalPlayer
+ 
+ 	if not isServer then
+-		RunService.Misprediction:Connect(function(simTime: number, instances: { Instance }, _stats: { [string]: any })
+-			if clientMispredictionHook then
+-				clientMispredictionHook(simTime, instances)
+-			end
++		-- The event is documented as requiring the PluginOrOpenCloud capability, so it must
++		-- never be able to stop the client from booting or the simulation from binding.
++		local ok, err = pcall(function()
++			RunService.Misprediction:Connect(function(simTime: number, instances: { Instance }, _stats: { [string]: any })
++				if clientMispredictionHook then
++					clientMispredictionHook(simTime, instances)
++				end
++			end)
+ 		end)
++		mispredictionCounterAvailable = ok
++		if not ok then
++			warn("[Ozymandian M0] Misprediction counter unavailable: " .. tostring(err))
++		end
+ 	end
+ 
+ 	RunService:BindToSimulation(function(dt: number)
+@@ -1887,7 +2014,7 @@ return PlayerSimulation
+ ]]></string>
+           </Properties>
+         </Item>
+-        <Item class="ModuleScript" referent="21">
++        <Item class="ModuleScript" referent="22">
+           <Properties>
+             <string name="Name">StateAttributes</string>
+             <string name="Source"><![CDATA[--!strict
+@@ -2045,15 +2172,15 @@ return StateAttributes
+       </Item>
+     </Item>
+   </Item>
+-  <Item class="ServerScriptService" referent="22">
++  <Item class="ServerScriptService" referent="23">
+     <Properties>
+       <string name="Name">ServerScriptService</string>
+     </Properties>
+-    <Item class="Folder" referent="23">
++    <Item class="Folder" referent="24">
+       <Properties>
+         <string name="Name">Bootstrap</string>
+       </Properties>
+-      <Item class="Script" referent="24">
++      <Item class="Script" referent="25">
+         <Properties>
+           <string name="Name">M0ServerMain</string>
+           <token name="RunContext">0</token>
+@@ -2072,6 +2199,7 @@ local ServerStorage = game:GetService("ServerStorage")
+ Players.CharacterAutoLoads = false
+ 
+ local CombatConfig = require(ReplicatedStorage.Shared.Config.CombatConfig)
++local AimSource = require(ReplicatedStorage.Shared.Input.AimSource)
+ local InputFactory = require(ReplicatedStorage.Shared.Input.InputFactory)
+ local StateAttributes = require(ReplicatedStorage.Shared.Simulation.StateAttributes)
+ local PlayerSimulation = require(ReplicatedStorage.Shared.Simulation.PlayerSimulation)
+@@ -2178,6 +2306,7 @@ RemoteValidator.Initialize(function(player: Player, actionName: string, _payload
+ 		end
+ 	end
+ end)
++AimSource.setRemoteProvider(RemoteValidator.getRemoteSample)
+ 
+ -- 4. Initialize Shared Fixed-Step Simulation & Server Hit Resolver
+ PlayerSimulation.setServerPostStepHook(function(dt: number)
+@@ -2195,11 +2324,11 @@ print(string.format("[Ozymandian M0 Server] Boot Unit Tests: %d/%d passed", unit
+         </Properties>
+       </Item>
+     </Item>
+-    <Item class="Folder" referent="25">
++    <Item class="Folder" referent="26">
+       <Properties>
+         <string name="Name">Diagnostics</string>
+       </Properties>
+-      <Item class="ModuleScript" referent="26">
++      <Item class="ModuleScript" referent="27">
+         <Properties>
+           <string name="Name">M0Diagnostics</string>
+           <string name="Source"><![CDATA[--!strict
+@@ -2467,11 +2596,11 @@ return M0Diagnostics
+         </Properties>
+       </Item>
+     </Item>
+-    <Item class="Folder" referent="27">
++    <Item class="Folder" referent="28">
+       <Properties>
+         <string name="Name">Security</string>
+       </Properties>
+-      <Item class="ModuleScript" referent="28">
++      <Item class="ModuleScript" referent="29">
+         <Properties>
+           <string name="Name">RemoteValidator</string>
+           <string name="Source"><![CDATA[--!strict
+@@ -2487,6 +2616,7 @@ local RunService = game:GetService("RunService")
+ 
+ local CombatConfig = require(ReplicatedStorage.Shared.Config.CombatConfig)
+ local HitDetectionMath = require(ReplicatedStorage.Shared.Combat.HitDetectionMath)
++local AimSource = require(ReplicatedStorage.Shared.Input.AimSource)
+ local M0Diagnostics = require(script.Parent.Parent.Diagnostics.M0Diagnostics)
+ 
+ local RemoteValidator = {}
+@@ -2553,6 +2683,11 @@ local function isSafeTable(tbl: any, maxKeys: number): boolean
+ 	return true
+ end
+ 
++-- Raw latest validated sample; AimSource applies the freshness window
++function RemoteValidator.getRemoteSample(userId: number): { Dir: Vector3, Seq: number, ReceivedAt: number }?
++	return latestFallbackAimByPlayer[userId]
++end
++
+ function RemoteValidator.getLatestFallbackAim(userId: number): Vector3?
+ 	local entry = latestFallbackAimByPlayer[userId]
+ 	if not entry then
+@@ -2584,33 +2719,31 @@ function RemoteValidator.Initialize(onTestAction: (player: Player, actionName: s
+ 
+ 	-- 1. Optional Fallback Aim Input Transport (never accepts targetId or hit claims)
+ 	aimRemote.OnServerEvent:Connect(function(player: Player, payload: any)
+-		if not checkRate(player, "Aim", CombatConfig.Movement.AimRateLimitPerSec) then
+-			M0Diagnostics.inc("SecurityRejects", 1)
+-			return
+-		end
+-		if not isSafeTable(payload, 4) then
+-			M0Diagnostics.inc("SecurityRejects", 1)
++		-- Unversioned samples from the older sender are ignored. They get their own rate bucket
++		-- so they cannot use up the budget of the current sender or collide with its sequence.
++		if type(payload) == "table" and payload.V == nil then
++			if not checkRate(player, "AimLegacy", CombatConfig.Movement.AimRateLimitPerSec) then
++				M0Diagnostics.inc("SecurityRejects", 1)
++			end
+ 			return
+ 		end
+-		local dir = payload.Dir
+-		local seq = payload.Seq
+-		if not HitDetectionMath.isFiniteVector3(dir) or dir.Magnitude <= 1e-4 then
++		if not checkRate(player, "Aim", CombatConfig.Movement.AimRateLimitPerSec) then
+ 			M0Diagnostics.inc("SecurityRejects", 1)
+ 			return
+ 		end
+-		if type(seq) ~= "number" or not HitDetectionMath.isFiniteNumber(seq) or seq ~= math.floor(seq) then
++		if not isSafeTable(payload, 4) then
+ 			M0Diagnostics.inc("SecurityRejects", 1)
+ 			return
+ 		end
+-		local prevSeq = lastAimSeqByPlayer[player.UserId] or -1
+-		if seq <= prevSeq then
++		local dir, seqOrReason = AimSource.validate(payload, lastAimSeqByPlayer[player.UserId] or -1)
++		if not dir then
+ 			M0Diagnostics.inc("SecurityRejects", 1)
+ 			return
+ 		end
+-		lastAimSeqByPlayer[player.UserId] = seq
++		lastAimSeqByPlayer[player.UserId] = seqOrReason
+ 		latestFallbackAimByPlayer[player.UserId] = {
+-			Dir = dir.Unit,
+-			Seq = seq,
++			Dir = dir,
++			Seq = seqOrReason,
+ 			ReceivedAt = os.clock(),
+ 		}
+ 	end)
+@@ -2673,11 +2806,11 @@ return RemoteValidator
+         </Properties>
+       </Item>
+     </Item>
+-    <Item class="Folder" referent="29">
++    <Item class="Folder" referent="30">
+       <Properties>
+         <string name="Name">Systems</string>
+       </Properties>
+-      <Item class="ModuleScript" referent="30">
++      <Item class="ModuleScript" referent="31">
+         <Properties>
+           <string name="Name">ServerCombatResolver</string>
+           <string name="Source"><![CDATA[--!strict
+@@ -3194,7 +3327,7 @@ return ServerCombatResolver
+ ]]></string>
+         </Properties>
+       </Item>
+-      <Item class="ModuleScript" referent="31">
++      <Item class="ModuleScript" referent="32">
+         <Properties>
+           <string name="Name">SweeperAI</string>
+           <string name="Source"><![CDATA[--!strict
+@@ -3893,15 +4026,15 @@ return SweeperAI
+       </Item>
+     </Item>
+   </Item>
+-  <Item class="ServerStorage" referent="32">
++  <Item class="ServerStorage" referent="33">
+     <Properties>
+       <string name="Name">ServerStorage</string>
+     </Properties>
+-    <Item class="Folder" referent="33">
++    <Item class="Folder" referent="34">
+       <Properties>
+         <string name="Name">Templates</string>
+       </Properties>
+-      <Item class="ModuleScript" referent="34">
++      <Item class="ModuleScript" referent="35">
+         <Properties>
+           <string name="Name">RigTemplates</string>
+           <string name="Source"><![CDATA[--!strict
+@@ -4286,7 +4419,7 @@ return RigTemplates
+       </Item>
+     </Item>
+   </Item>
+-  <Item class="StarterPlayer" referent="35">
++  <Item class="StarterPlayer" referent="36">
+     <Properties>
+       <string name="Name">StarterPlayer</string>
+       <bool name="AutoJumpEnabled">false</bool>
+@@ -4296,15 +4429,15 @@ return RigTemplates
+       <bool name="CreateDefaultPlayerModule">false</bool>
+       <bool name="EnableMouseLockOption">false</bool>
+     </Properties>
+-    <Item class="StarterPlayerScripts" referent="36">
++    <Item class="StarterPlayerScripts" referent="37">
+       <Properties>
+         <string name="Name">StarterPlayerScripts</string>
+       </Properties>
+-      <Item class="Folder" referent="37">
++      <Item class="Folder" referent="38">
+         <Properties>
+           <string name="Name">Camera</string>
+         </Properties>
+-        <Item class="ModuleScript" referent="38">
++        <Item class="ModuleScript" referent="39">
+           <Properties>
+             <string name="Name">LockOnController</string>
+             <string name="Source"><![CDATA[--!strict
+@@ -4337,7 +4470,6 @@ local camPitch: number = math.rad(-14)
+ local proxyPos: Vector3? = nil
+ local lastFiredAim: Vector3 = Vector3.zero
+ local sinceAimFire: number = 0
+-local aimRemoteSeq: number = 0
+ 
+ local markerBillboard: BillboardGui? = nil
+ local prevLockActionDown: boolean = false
+@@ -4345,6 +4477,11 @@ local rightMouseDragging: boolean = false
+ local rightStickLastFlick: number = 0
+ 
+ function LockOnController.setUseRemoteFallbackAim(enabled: boolean)
++	-- Unavailable until verified in Studio; testers opt in with a Workspace attribute
++	if enabled and workspace:GetAttribute("OzAllowUnverifiedRemoteAim") ~= true then
++		warn("[Aim] Remote aim is UNAVAILABLE: not verified in Studio. Staying on InputAction3D.")
++		enabled = false
++	end
+ 	useRemoteFallbackAim = enabled
+ end
+ 
+@@ -4604,8 +4741,6 @@ end
+ 
+ function LockOnController.Initialize()
+ 	local player = Players.LocalPlayer
+-	local remotes = ReplicatedStorage:WaitForChild("Remotes")
+-	local aimRemote = remotes:WaitForChild("AimInputRemote") :: RemoteEvent
+ 
+ 	-- Mouse / Gamepad free-camera rotation & flick-to-switch
+ 	UserInputService.InputChanged:Connect(function(input: InputObject, gameProcessed: boolean)
+@@ -4821,12 +4956,6 @@ function LockOnController.Initialize()
+ 			if binding and binding:IsA("InputBinding") then
+ 				binding:Fire(aimDir)
+ 			end
+-
+-			-- Optional explicitly rate-limited fallback transport for U3 comparison
+-			if useRemoteFallbackAim then
+-				aimRemoteSeq += 1
+-				aimRemote:FireServer({ Dir = aimDir, Seq = aimRemoteSeq })
+-			end
+ 		end
+ 
+ 		updateMarkerVisual()
+@@ -4838,11 +4967,98 @@ return LockOnController
+           </Properties>
+         </Item>
+       </Item>
+-      <Item class="Folder" referent="39">
++      <Item class="Folder" referent="40">
+         <Properties>
+           <string name="Name">Client</string>
+         </Properties>
+-        <Item class="LocalScript" referent="40">
++        <Item class="LocalScript" referent="41">
++          <Properties>
++            <string name="Name">AimRemoteSender</string>
++            <string name="Source"><![CDATA[--!strict
++--[[
++	AimRemoteSender.client.luau
++	While Action+Remote mode is on: flags the mode through the InputContext and streams the local
++	CameraAim value at 30 Hz (also when unchanged, so a still camera does not go stale).
++	Also shows whether the remote path is available.
++]]
++
++local Players = game:GetService("Players")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++local RunService = game:GetService("RunService")
++
++local AimSource = require(ReplicatedStorage.Shared.Input.AimSource)
++local InputFactory = require(ReplicatedStorage.Shared.Input.InputFactory)
++local LockOnController = require(script.Parent.Parent.Camera.LockOnController)
++
++local SEND_INTERVAL = 1 / 30
++
++local player = Players.LocalPlayer
++local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("AimInputRemote") :: RemoteEvent
++
++local gui = Instance.new("ScreenGui")
++gui.Name = "OzAimStatus"
++gui.ResetOnSpawn = false
++gui.Parent = player:WaitForChild("PlayerGui")
++
++local label = Instance.new("TextLabel")
++label.AnchorPoint = Vector2.new(0.5, 1)
++label.Position = UDim2.new(0.5, 0, 1, -8)
++label.Size = UDim2.fromOffset(360, 20)
++label.BackgroundTransparency = 0.4
++label.BackgroundColor3 = Color3.fromRGB(22, 18, 15)
++label.TextColor3 = Color3.fromRGB(240, 230, 205)
++label.Font = Enum.Font.Code
++label.TextSize = 12
++label.Parent = gui
++
++local seq = 0
++local elapsed = 0
++local sentMode = false
++
++RunService.Heartbeat:Connect(function(dt: number)
++	local enabled = LockOnController.isUsingRemoteFallbackAim()
++	if workspace:GetAttribute(AimSource.ALLOW_ATTRIBUTE) == true then
++		label.Text = "Remote aim: UNVERIFIED test mode (" .. (if enabled then "on" else "off") .. ")"
++	else
++		label.Text = "Remote aim: UNAVAILABLE (not verified in Studio)"
++	end
++
++	local ctx = player:FindFirstChild(InputFactory.CONTEXT_NAME)
++	if not ctx then
++		return
++	end
++
++	if enabled ~= sentMode then
++		local modeAction = ctx:FindFirstChild(AimSource.MODE_ACTION)
++		local binding = modeAction and modeAction:FindFirstChild("ModeScriptable")
++		if binding and binding:IsA("InputBinding") then
++			binding:Fire(enabled)
++			sentMode = enabled
++		end
++	end
++
++	if not enabled then
++		return
++	end
++	elapsed += dt
++	if elapsed < SEND_INTERVAL then
++		return
++	end
++	elapsed = 0
++
++	local cameraAim = ctx:FindFirstChild("CameraAim")
++	if cameraAim and cameraAim:IsA("InputAction") then
++		local dir = cameraAim:GetState()
++		if typeof(dir) == "Vector3" and dir.Magnitude > 1e-4 then
++			seq += 1
++			remote:FireServer({ V = AimSource.PAYLOAD_VERSION, Dir = dir.Unit, Seq = seq })
++		end
++	end
++end)
++]]></string>
++          </Properties>
++        </Item>
++        <Item class="LocalScript" referent="42">
+           <Properties>
+             <string name="Name">M0ClientMain</string>
+             <string name="Source"><![CDATA[--!strict
+@@ -4877,11 +5093,11 @@ print("[Ozymandian M0 Client] Initialized.")
+           </Properties>
+         </Item>
+       </Item>
+-      <Item class="Folder" referent="41">
++      <Item class="Folder" referent="43">
+         <Properties>
+           <string name="Name">Presentation</string>
+         </Properties>
+-        <Item class="ModuleScript" referent="42">
++        <Item class="ModuleScript" referent="44">
+           <Properties>
+             <string name="Name">PredictedEffects</string>
+             <string name="Source"><![CDATA[--!strict
+@@ -5180,11 +5396,11 @@ return PredictedEffects
+           </Properties>
+         </Item>
+       </Item>
+-      <Item class="Folder" referent="43">
++      <Item class="Folder" referent="45">
+         <Properties>
+           <string name="Name">UI</string>
+         </Properties>
+-        <Item class="ModuleScript" referent="44">
++        <Item class="ModuleScript" referent="46">
+           <Properties>
+             <string name="Name">TouchAndHudUI</string>
+             <string name="Source"><![CDATA[--!strict
+@@ -5198,10 +5414,12 @@ return PredictedEffects
+ local Players = game:GetService("Players")
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ local RunService = game:GetService("RunService")
++local Stats = game:GetService("Stats")
+ local UserInputService = game:GetService("UserInputService")
+ 
+ local InputFactory = require(ReplicatedStorage.Shared.Input.InputFactory)
+ local LockOnController = require(script.Parent.Parent.Camera.LockOnController)
++local PlayerSimulation = require(ReplicatedStorage.Shared.Simulation.PlayerSimulation)
+ 
+ local TouchAndHudUI = {}
+ 
+@@ -5211,11 +5429,101 @@ local forceTouchPreview: boolean = UserInputService.TouchEnabled
+ local lastFuzzSummary: string = "Not run yet"
+ local lastUnitSummary: string = "Not run yet"
+ local serverSnapshot: { [string]: any }? = nil
++local serverSnapshotAt: number = 0
++local fpsSmooth: number = 60
++local rollbackCount: number = 0
++local rollbackCounterAvailable: boolean = false
++local snapshotIndex: number = 0
+ 
+ function TouchAndHudUI.recordMisprediction()
+ 	mispredictionCount += 1
+ end
+ 
++local function aimModeName(): string
++	return if LockOnController.isUsingRemoteFallbackAim() then "Action+Remote" else "InputAction3D"
++end
++
++local function predictionStatusName(): string
++	local char = Players.LocalPlayer.Character
++	local root = char and char:FindFirstChild("HumanoidRootPart")
++	if not root then
++		return "NoRoot"
++	end
++	local ok, status = pcall(function()
++		return RunService:GetPredictionStatus(root)
++	end)
++	return if ok then tostring(status) else "unavailable"
++end
++
++local function fmt(pattern: string, value: any): string
++	return if type(value) == "number" then string.format(pattern, value) else "n/a"
++end
++
++-- pcall wrapper for optional readings that may be unsupported on a given client
++local function tryRead(pattern: string, read: () -> any): string
++	local ok, value = pcall(read)
++	return if ok then fmt(pattern, value) else "n/a"
++end
++
++-- One print call, fixed field order, so the block copies out of Output as a single unit.
++-- Read-only: nothing here changes gameplay state.
++local function printM0Snapshot()
++	snapshotIndex += 1
++	local player = Players.LocalPlayer
++	local camera = workspace.CurrentCamera
++	local viewport = if camera then camera.ViewportSize else Vector2.zero
++	local label = workspace:GetAttribute("OzRunLabel")
++
++	local lines: { string } = {}
++	local function add(line: string)
++		table.insert(lines, line)
++	end
++
++	add("M0-SNAPSHOT-BEGIN")
++	add(string.format("snapshot: #%d | run: %s | utc: %s", snapshotIndex,
++		if label ~= nil then tostring(label) else "(no OzRunLabel)", os.date("!%Y-%m-%dT%H:%M:%SZ")))
++	add(string.format("player: %s (%d) | playersInServer: %d", player.Name, player.UserId, #Players:GetPlayers()))
++	add(string.format("env: studio=%s placeId=%s placeVersion=%s", tostring(RunService:IsStudio()),
++		tostring(game.PlaceId), tostring(game.PlaceVersion)))
++	add(string.format("input: touch=%s keyboard=%s gamepad=%s | viewport: %dx%d", tostring(UserInputService.TouchEnabled),
++		tostring(UserInputService.KeyboardEnabled), tostring(UserInputService.GamepadEnabled), viewport.X, viewport.Y))
++	add(string.format("clientFPS: %.1f | predictionStatus: %s | aimMode: %s", fpsSmooth, predictionStatusName(), aimModeName()))
++	add(string.format("mispredictionCount: %s | rollbackCount: %s",
++		if PlayerSimulation.isMispredictionCounterAvailable() then tostring(mispredictionCount) else "unavailable",
++		if rollbackCounterAvailable then tostring(rollbackCount) else "unavailable"))
++	add(string.format("ping_ms: %s | recv_KBps: %s | clientMemory_MB: %s",
++		tryRead("%.0f", function() return player:GetNetworkPing() * 1000 end),
++		tryRead("%.1f", function() return Stats.DataReceiveKbps end),
++		tryRead("%.0f", function() return Stats:GetTotalMemoryUsageMb() end)))
++	add("unitTests(last): " .. lastUnitSummary)
++	add("securityFuzz(last, client send side only): " .. lastFuzzSummary)
++
++	local snap = serverSnapshot
++	local st = snap and snap.Stats
++	if snap and st then
++		local ws = snap.Workspace or {}
++		add(string.format("server: snapshotAge_s=%.1f", os.clock() - serverSnapshotAt))
++		add(string.format("server.step: AvgStepMs=%s PeakStepMs=%s OverBudgetSteps=%s ServerStepCount=%s",
++			fmt("%.3f", st.AvgStepMs), fmt("%.3f", st.PeakStepMs), fmt("%d", st.OverBudgetSteps), fmt("%d", st.ServerStepCount)))
++		add(string.format("server.hits: Confirmed=%s DupBlocked=%s WallBlocked=%s Interrupted=%s SweeperHits=%s SweeperBreaks=%s",
++			fmt("%d", st.ConfirmedPlayerHits), fmt("%d", st.RejectedDuplicateHits), fmt("%d", st.BlockedByWallHits),
++			fmt("%d", st.InterruptedAttacks), fmt("%d", st.SweeperHits), fmt("%d", st.SweeperBreaks)))
++		add(string.format("server.security: SecurityRejects=%s FuzzRequestsHandled=%s",
++			fmt("%d", st.SecurityRejects), fmt("%d", st.FuzzRequestsHandled)))
++		add(string.format("server.raycastInSim: tested=%s ok=%s err=%s", tostring(st.RaycastInSimTested),
++			tostring(st.RaycastInSimOk), tostring(st.RaycastInSimError or "")))
++		for _, name in { "AuthorityMode", "NextGenerationReplication", "PlayerScriptsUseInputActionSystem",
++			"SignalBehavior", "UseFixedSimulation", "StreamingEnabled" } do
++			add(string.format("workspace.%s: %s", name, tostring(ws[name])))
++		end
++	else
++		add("server: NO SNAPSHOT RECEIVED (wait 1 s with the panel open, then print again)")
++	end
++	add("M0-SNAPSHOT-END")
++
++	print(table.concat(lines, "\n"))
++end
++
+ local function fireScriptableAction(actionName: string, value: any)
+ 	local player = Players.LocalPlayer
+ 	local ctx = player:FindFirstChild(InputFactory.CONTEXT_NAME)
+@@ -5287,11 +5595,13 @@ local function makeTouchButton(parent: Instance, name: string, pos: UDim2, sizeP
+ 	stroke.Parent = btn
+ 
+ 	local activeTouch: InputObject? = nil
++	local pressed = false -- only release what this button pressed, not every mouse-up
+ 	btn.InputBegan:Connect(function(input: InputObject)
+ 		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+ 			if input.UserInputType == Enum.UserInputType.Touch then
+ 				activeTouch = input
+ 			end
++			pressed = true
+ 			if onPressOverride then
+ 				onPressOverride()
+ 			elseif actionName then
+@@ -5300,7 +5610,8 @@ local function makeTouchButton(parent: Instance, name: string, pos: UDim2, sizeP
+ 		end
+ 	end)
+ 	UserInputService.InputEnded:Connect(function(input: InputObject)
+-		if (activeTouch and input == activeTouch) or input.UserInputType == Enum.UserInputType.MouseButton1 then
++		if pressed and ((activeTouch and input == activeTouch) or input.UserInputType == Enum.UserInputType.MouseButton1) then
++			pressed = false
+ 			if input == activeTouch then
+ 				activeTouch = nil
+ 			end
+@@ -5573,11 +5884,20 @@ function TouchAndHudUI.Initialize()
+ 		forceTouchPreview = not forceTouchPreview
+ 		touchLayer.Visible = forceTouchPreview
+ 	end)
++	addPanelBtn(3, 1, "Print M0 Snapshot to Output", printM0Snapshot)
++
++	-- Shrink the panel on short (phone) viewports so every button stays on screen
++	local diagScale = Instance.new("UIScale")
++	diagScale.Parent = diagPanel
+ 
+ 	local function toggleDiag()
+ 		diagPanelVisible = not diagPanelVisible
+ 		diagPanel.Visible = diagPanelVisible
+ 		if diagPanelVisible then
++			local camera = workspace.CurrentCamera
++			if camera then
++				diagScale.Scale = math.clamp((camera.ViewportSize.Y - 120) / 420, 0.5, 1)
++			end
+ 			diagRemote:FireServer()
+ 		end
+ 	end
+@@ -5603,6 +5923,7 @@ function TouchAndHudUI.Initialize()
+ 			lastUnitSummary = string.format("%d/%d passed %s", u.PassedCount, u.TotalCount, table.concat(fails, ", "))
+ 		else
+ 			serverSnapshot = payload
++			serverSnapshotAt = os.clock()
+ 		end
+ 	end)
+ 
+@@ -5616,7 +5937,13 @@ function TouchAndHudUI.Initialize()
+ 		end
+ 	end)
+ 
+-	local fpsSmooth = 60
++	-- Rollback fires once per correction. It only needs the Basic capability.
++	rollbackCounterAvailable = pcall(function()
++		RunService.Rollback:Connect(function()
++			rollbackCount += 1
++		end)
++	end)
++
+ 	RunService.RenderStepped:Connect(function(dt: number)
+ 		if dt > 0 then
+ 			fpsSmooth = fpsSmooth * 0.9 + (1 / dt) * 0.1
+@@ -5713,11 +6040,12 @@ function TouchAndHudUI.Initialize()
+ 				)
+ 			end
+ 			diagText.Text = string.format(
+-				"Client FPS: %.1f | PredStatus: %s\nMispredictions: %d | AimMode: %s\nUnitTests: %s\nSecFuzz: %s\n--- SERVER ---\n%s",
++				"Client FPS: %.1f | PredStatus: %s\nMispredictions: %s | Rollbacks: %s | AimMode: %s\nUnitTests: %s\nSecFuzz: %s\n--- SERVER ---\n%s",
+ 				fpsSmooth,
+ 				predStr,
+-				mispredictionCount,
+-				if LockOnController.isUsingRemoteFallbackAim() then "Action+Remote" else "InputAction3D",
++				if PlayerSimulation.isMispredictionCounterAvailable() then tostring(mispredictionCount) else "n/a",
++				if rollbackCounterAvailable then tostring(rollbackCount) else "n/a",
++				aimModeName(),
+ 				lastUnitSummary,
+ 				lastFuzzSummary,
+ 				sText
+@@ -5733,7 +6061,7 @@ return TouchAndHudUI
+       </Item>
+     </Item>
+   </Item>
+-  <Item class="Workspace" referent="45">
++  <Item class="Workspace" referent="47">
+     <Properties>
+       <string name="Name">Workspace</string>
+       <token name="AuthorityMode">0</token>
+diff --git a/roblox/MANUAL_TESTING_GUIDE.md b/roblox/MANUAL_TESTING_GUIDE.md
+index 6ce0c1b..120f9de 100644
+--- a/roblox/MANUAL_TESTING_GUIDE.md
++++ b/roblox/MANUAL_TESTING_GUIDE.md
+@@ -1,35 +1,70 @@
+-# Ozymandian M0 — Manual Roblox Studio Testing Guide
+-
+-**Important:** No automated playtests were run. All M0 acceptance criteria remain `Awaiting manual test` until verified in Roblox Studio and on the reference mobile device.
+-
+-## 1. Opening & Running the Prototype
+-1. Download and open `Ozymandian_M0.rbxl` (or `Ozymandian_M0.rbxlx`) in **Roblox Studio** (2026 release supporting Server Authority GA).
+-2. In Explorer -> `Workspace` Properties, record the actual Studio values for:
+-   - `AuthorityMode` (must be `Server`)
+-   - `NextGenerationReplication` (`Enabled`)
+-   - `PlayerScriptsUseInputActionSystem` (`Enabled`)
+-   - `SignalBehavior` (`Deferred`)
+-   - `UseFixedSimulation` (`Enabled`)
+-   - `StreamingEnabled` (`Enabled`)
+-3. Press **Play** (single-player) first for baseline sanity, then press `F9` (or click `M0 Diag (F9)` top-right) to open the diagnostic panel.
+-   - Click **Run Server Unit Tests** -> verify `7/7 passed`.
+-   - Confirm `PredStatus: Predicted` and `RaycastInSim: tested=true ok=true` after landing a melee swing.
+-4. For multiplayer & latency tests, open **Test -> Server & Clients**, select **4 Players**, and configure **Network Simulation** Incoming/Outgoing Replication Lag to `100 ms`, `200 ms`, and `300 ms` (half each way or per Studio's lag setting — record exact Studio setting!).
+-
+-## 2. Test Scenarios & Pass/Fail Criteria (Aligned with Vault)
+-- **T-01 Foundation & 4-Player Sync:** All 4 players spawn with R15 greybox rigs, `PredStatus: Predicted`, no jumping (`P13`), WASD/LeftStick/Touch moves cleanly, `-25%` speed inside `SoftSandZone`.
+-- **T-02 Combat Simulation:** Light 1-2-3 combo, Heavy, Block (`120°`), Rebuke (`R`/RT within `0.35s` of blocked Sweeper hit), Dodge (`0.6s`, `~12 studs`, 5 dodges exhausts 100 stamina, no 6th), `0.25s` input buffer, `0.10s` startup dodge cancel, Waterskin heal at `0.7s` (interrupting before `0.7s` spends 0 charges), zero stuck states.
+-- **T-03 Melee Hit Detection:** Test Sword (`6 studs / 100°`) and toggle to Maul (`8 studs / 120°`) against `StandingDummy`, `MovingTarget_A/B/C`, and across `ThinWall`, `ThickWall`, `AngledWall`, `MovingWall`. Verify zero hits through walls, max 1 hit per target per swing even with 4 simultaneous attackers, no hit after server stagger/downing, and predicted sparks vanish on rejection.
+-- **T-04 Lock-On & Camera:** Press `Q`/R3/Lock to acquire `Sweeper_M0` or `LargeBossTargetFixture` (`BossAimChest`), flick mouse (`MiddleMouse/Alt` drag)/RightStick/Touch right-swipe to switch targets (`0.25s` cooldown), dodge while locked on, test camera wall pull-in behind `ThickWall`, test streaming out `LargeBossTargetFixture` (walk > streaming range) and returning without treating local absence as death. Compare `InputAction3D` vs `Action+Remote` aim transport in `M0 Diag`.
+-- **T-05 Animation Sync:** Verify local predicted vs remote player Attack/Block/Dodge/Stagger poses remain consistent across 4 clients; get hit/staggered by Sweeper mid-swing and verify swing pose stops immediately without lingering tracks or duplicate hit sparks.
+-- **T-06 Four-Player Sweeper Encounter:** Fight `Sweeper_M0` with 4 players. Verify `4P` HP (`328`) and Fracture (`150`) scaling, Windup (`0.7s`) / Active (`0.18s`) / Kneel (`2.5s`) telegraph agreement across all 4 clients, threat switching (`20%` advantage & `3s` cooldown, never mid-windup), exactly **one** `3.0x` Heavy critical per kneel (`criticalTaken`), Downed bleedout (`20s/15s/10s`) and `3s` `E`/Revive, and Party Wipe reset.
+-- **T-07 Latency, Mobile & Security:**
+-  - Repeat T-06 at `100`, `200`, `300 ms` simulated latency; record client FPS, Server `AvgStep` / `PeakStep` ms, `Mispredictions`, and any telegraph mismatch.
+-  - Test on named **reference phone**: verify touch thumbstick + `ATK/HVY/DODGE/BLOCK/LOCK/FLASK/REVIVE` multitouch + right-side camera swipe work without swallowing inputs and FPS >= 30.
+-  - Click **Run Security Fuzz (1k/s)** in `M0 Diag`: verify `SecurityRejects` & `FuzzRequestsHandled` increment cleanly, server `AvgStep` stays healthy, and HP/Fracture/Sweeper state never changes from forged client claims.
++# Ozymandian M0: Manual Roblox Studio Testing Guide
++
++**No Studio or device playtests have been run. Every M0 criterion is UNVERIFIED** until the project owner records evidence.
++
++This is the short operating guide. Exact steps, commands and pass rules are in [[M0 Manual Validation Checklist]]; record results in a copy of [[M0 Manual Validation Report Template]].
++
++## Before you start
++1. Open `build/Ozymandian_M0.rbxlx` in Roblox Studio (not the older copy in `public/`).
++2. Record the commit, file SHA-256, Studio version and the `Workspace` properties.
++3. Press **Play** once. Any red error in Output blocks testing: save it and stop.
++4. Open **M0 Diag** (on-screen button), click **Run Server Unit Tests**, expect `7/7 passed`.
++
++## Evidence capture protocol
++**Label the run.** New Server & Clients session per latency profile. Set `Workspace` string attribute `OzRunLabel` (`L0-R1`, `L100-R1`, `L200-R1`, `L300-R1`) before Play. Latency (added round-trip, split in/out): L100 = 50/50 ms, L200 = 100/100, L300 = 150/150, jitter and loss 0, `IncomingReplicationLag` 0.
++
++**Print snapshots.** In every client: open M0 Diag, wait 1 s, click **Print M0 Snapshot to Output** at the start and end of the run, and again right after any failure.
++
++**Copy from Output** (right-click → Copy, save as `M0_<run>_<scenario>_<client>.txt`):
++- every `M0-SNAPSHOT-BEGIN` to `M0-SNAPSHOT-END` block
++- server boot lines (`Workspace audit`, `Boot Unit Tests`)
++- `[NET]`, `[HP]`, `[STATE]`, `[SERVER HZ]` lines from the checklist helpers
++- all warnings and errors
++
++**Screenshot:** `Workspace` properties; the four client windows with HUD; the Diag panel; MicroProfiler; phone model/OS screen.
++
++**Record video** for anything about motion or timing: hits, walls, lock-on, animation, telegraphs, stuck states, phone touch.
++
++**Rules:** corrections = `rollbackCount` end minus start. `unavailable` is not 0. The fuzz summary text is not proof; server counters are. A FAIL needs one documented correction attempt before the fallback gate in [[Roadmap]].
++
++## Acceptance criteria (verbatim from [[Roadmap]])
++| ID | Criterion |
++|---|---|
++| C01 | Four players can fight simultaneously in the same encounter. |
++| C02 | Client manipulation cannot grant unauthorized displacement/movement, damage, or enemy state changes; the prototype exposes no client route that can grant rewards or persistent progression. |
++| C03 | Each attack hits each target at most once, including with re-entry, simultaneous attacks, rollback/resimulation (server-authority path only), and replayed or repeated requests (fallback path). |
++| C04 | Server melee detection works against moving targets, including four moving players and multiple NPCs. |
++| C05 | Attacks do not pass through the tested thin, thick and angled walls (and on the conditional `T-08` fallback, server-side movement/collision validation blocks wall clipping and range/obstruction bypasses while keeping legitimate movement, sprint, dodge, and knockback functional). |
++| C06 | Lock-on acquisition/switching and server-usable aim/facing work while moving and dodging; touch controls work. |
++| C07 | Attack, dodge and stagger animations remain understandable after correction; interruption and rollback/resimulation (server-authority path only) do not leave stuck state or duplicate hit effects. |
++| C08 | Enemy AI and attack telegraphs behave consistently for all four players; threat selection and cooperative Fracture breaks resolve once on the server. |
++| C09 | No critical combat or movement state becomes permanently stuck during encounter, correction, and stress tests (and on the conditional `T-08` fallback, invalid movement does not cause persistent desynchronization or stuck states). |
++| C10 | Essential combat actions are usable on mobile. |
++| C11 | Performance is measured and documented on PC and the reference phone, including server simulation cost and client frame rate under four-player load. |
++| C12 | Tests cover 100, 200 and 300 ms simulated latency with four simultaneous players. Record corrections, state divergence, telegraph agreement and any criterion that fails. |
++
++## Steps
++| Step | Task | Do | Criteria proven |
++|---|---|---|---|
++| S01 | T-01 | Boot, properties, unit tests | setup for all |
++| S02 | T-01 | 4 players move, sprint, dodge | C01 "fight simultaneously" (movement half), C09 "permanently stuck" |
++| S03, S04 | T-02 | Combos, dodge, block, Rebuke, flask | C09 "critical combat or movement state" |
++| S05 | T-03 | Reach, arc, moving NPCs | C04 "against moving targets" |
++| S06 | T-03 | 4 players, same target | C03 "at most once" |
++| S07 | T-03 | Thin, thick, angled, moving walls | C05 "do not pass through" |
++| S08 | T-04 | Lock, switch, aim, camera | C06 "while moving and dodging" |
++| S09 | T-05 | Interrupt attacks, watch both screens | C07 "understandable after correction" |
++| S10 | T-06 | Sweeper fight, revive, wipe | C01 "same encounter", C08 "resolve once on the server" |
++| S11 | T-07 | Repeat at L100/L200/L300 | C12 "100, 200 and 300 ms", C03, C07 "rollback/resimulation" |
++| S12, S13 | T-07 | Fuzz and manipulation | C02 "cannot grant unauthorized" |
++| S14 | T-07 | 10-minute stress at L300 | C09 "during encounter, correction, and stress tests" |
++| S15 | T-07 | PC and server measurements | C11 "server simulation cost and client frame rate" |
++| S16 | T-07 | Published private place on the reference phone | C10 "usable on mobile", C06 "touch controls work", C11, C02 |
++
++Read **Known limits** (K1 to K9) in the checklist first: some things, such as staggering an attacker or placing a target behind a wall, need a Command Bar helper.
+ 
+ ## Regression checks to run in Studio
+-These are covered by `python3 roblox/tests/run.py` against a mock engine, but still need confirming in Studio.
++Covered by `python3 roblox/tests/run.py` against a mock engine, but still need confirming in Studio (supports C09 and C03).
+ - Die (solo), respawn after 3 s with no Output errors, then hit the same dummy again: damage must register.
+ - Toggle Sword/Maul, then hit an enemy you already hit: damage must register.
+ - Attack and lock on through a teammate: neither is blocked, and the camera does not jump inward.
+diff --git a/roblox/src/ReplicatedStorage/Shared/Simulation/PlayerSimulation.luau b/roblox/src/ReplicatedStorage/Shared/Simulation/PlayerSimulation.luau
+index 6458955..c107db3 100644
+--- a/roblox/src/ReplicatedStorage/Shared/Simulation/PlayerSimulation.luau
++++ b/roblox/src/ReplicatedStorage/Shared/Simulation/PlayerSimulation.luau
+@@ -34,6 +34,13 @@ function PlayerSimulation.setClientMispredictionHook(hook: (simTime: number, ins
+ 	clientMispredictionHook = hook
+ end
+ 
++local mispredictionCounterAvailable = false
++
++-- Evidence capture only: a count of 0 means nothing unless the event could be connected
++function PlayerSimulation.isMispredictionCounterAvailable(): boolean
++	return mispredictionCounterAvailable
++end
++
+ local function readBoolAction(ctx: InputContext?, name: string): boolean
+ 	if not ctx then
+ 		return false
+@@ -193,11 +200,19 @@ function PlayerSimulation.Initialize()
+ 	local localPlayer = Players.LocalPlayer
+ 
+ 	if not isServer then
+-		RunService.Misprediction:Connect(function(simTime: number, instances: { Instance }, _stats: { [string]: any })
+-			if clientMispredictionHook then
+-				clientMispredictionHook(simTime, instances)
+-			end
++		-- The event is documented as requiring the PluginOrOpenCloud capability, so it must
++		-- never be able to stop the client from booting or the simulation from binding.
++		local ok, err = pcall(function()
++			RunService.Misprediction:Connect(function(simTime: number, instances: { Instance }, _stats: { [string]: any })
++				if clientMispredictionHook then
++					clientMispredictionHook(simTime, instances)
++				end
++			end)
+ 		end)
++		mispredictionCounterAvailable = ok
++		if not ok then
++			warn("[Ozymandian M0] Misprediction counter unavailable: " .. tostring(err))
++		end
+ 	end
+ 
+ 	RunService:BindToSimulation(function(dt: number)
+diff --git a/roblox/src/StarterPlayer/StarterPlayerScripts/UI/TouchAndHudUI.luau b/roblox/src/StarterPlayer/StarterPlayerScripts/UI/TouchAndHudUI.luau
+index d128cb4..5544860 100644
+--- a/roblox/src/StarterPlayer/StarterPlayerScripts/UI/TouchAndHudUI.luau
++++ b/roblox/src/StarterPlayer/StarterPlayerScripts/UI/TouchAndHudUI.luau
+@@ -9,10 +9,12 @@
+ local Players = game:GetService("Players")
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ local RunService = game:GetService("RunService")
++local Stats = game:GetService("Stats")
+ local UserInputService = game:GetService("UserInputService")
+ 
+ local InputFactory = require(ReplicatedStorage.Shared.Input.InputFactory)
+ local LockOnController = require(script.Parent.Parent.Camera.LockOnController)
++local PlayerSimulation = require(ReplicatedStorage.Shared.Simulation.PlayerSimulation)
+ 
+ local TouchAndHudUI = {}
+ 
+@@ -22,11 +24,101 @@ local forceTouchPreview: boolean = UserInputService.TouchEnabled
+ local lastFuzzSummary: string = "Not run yet"
+ local lastUnitSummary: string = "Not run yet"
+ local serverSnapshot: { [string]: any }? = nil
++local serverSnapshotAt: number = 0
++local fpsSmooth: number = 60
++local rollbackCount: number = 0
++local rollbackCounterAvailable: boolean = false
++local snapshotIndex: number = 0
+ 
+ function TouchAndHudUI.recordMisprediction()
+ 	mispredictionCount += 1
+ end
+ 
++local function aimModeName(): string
++	return if LockOnController.isUsingRemoteFallbackAim() then "Action+Remote" else "InputAction3D"
++end
++
++local function predictionStatusName(): string
++	local char = Players.LocalPlayer.Character
++	local root = char and char:FindFirstChild("HumanoidRootPart")
++	if not root then
++		return "NoRoot"
++	end
++	local ok, status = pcall(function()
++		return RunService:GetPredictionStatus(root)
++	end)
++	return if ok then tostring(status) else "unavailable"
++end
++
++local function fmt(pattern: string, value: any): string
++	return if type(value) == "number" then string.format(pattern, value) else "n/a"
++end
++
++-- pcall wrapper for optional readings that may be unsupported on a given client
++local function tryRead(pattern: string, read: () -> any): string
++	local ok, value = pcall(read)
++	return if ok then fmt(pattern, value) else "n/a"
++end
++
++-- One print call, fixed field order, so the block copies out of Output as a single unit.
++-- Read-only: nothing here changes gameplay state.
++local function printM0Snapshot()
++	snapshotIndex += 1
++	local player = Players.LocalPlayer
++	local camera = workspace.CurrentCamera
++	local viewport = if camera then camera.ViewportSize else Vector2.zero
++	local label = workspace:GetAttribute("OzRunLabel")
++
++	local lines: { string } = {}
++	local function add(line: string)
++		table.insert(lines, line)
++	end
++
++	add("M0-SNAPSHOT-BEGIN")
++	add(string.format("snapshot: #%d | run: %s | utc: %s", snapshotIndex,
++		if label ~= nil then tostring(label) else "(no OzRunLabel)", os.date("!%Y-%m-%dT%H:%M:%SZ")))
++	add(string.format("player: %s (%d) | playersInServer: %d", player.Name, player.UserId, #Players:GetPlayers()))
++	add(string.format("env: studio=%s placeId=%s placeVersion=%s", tostring(RunService:IsStudio()),
++		tostring(game.PlaceId), tostring(game.PlaceVersion)))
++	add(string.format("input: touch=%s keyboard=%s gamepad=%s | viewport: %dx%d", tostring(UserInputService.TouchEnabled),
++		tostring(UserInputService.KeyboardEnabled), tostring(UserInputService.GamepadEnabled), viewport.X, viewport.Y))
++	add(string.format("clientFPS: %.1f | predictionStatus: %s | aimMode: %s", fpsSmooth, predictionStatusName(), aimModeName()))
++	add(string.format("mispredictionCount: %s | rollbackCount: %s",
++		if PlayerSimulation.isMispredictionCounterAvailable() then tostring(mispredictionCount) else "unavailable",
++		if rollbackCounterAvailable then tostring(rollbackCount) else "unavailable"))
++	add(string.format("ping_ms: %s | recv_KBps: %s | clientMemory_MB: %s",
++		tryRead("%.0f", function() return player:GetNetworkPing() * 1000 end),
++		tryRead("%.1f", function() return Stats.DataReceiveKbps end),
++		tryRead("%.0f", function() return Stats:GetTotalMemoryUsageMb() end)))
++	add("unitTests(last): " .. lastUnitSummary)
++	add("securityFuzz(last, client send side only): " .. lastFuzzSummary)
++
++	local snap = serverSnapshot
++	local st = snap and snap.Stats
++	if snap and st then
++		local ws = snap.Workspace or {}
++		add(string.format("server: snapshotAge_s=%.1f", os.clock() - serverSnapshotAt))
++		add(string.format("server.step: AvgStepMs=%s PeakStepMs=%s OverBudgetSteps=%s ServerStepCount=%s",
++			fmt("%.3f", st.AvgStepMs), fmt("%.3f", st.PeakStepMs), fmt("%d", st.OverBudgetSteps), fmt("%d", st.ServerStepCount)))
++		add(string.format("server.hits: Confirmed=%s DupBlocked=%s WallBlocked=%s Interrupted=%s SweeperHits=%s SweeperBreaks=%s",
++			fmt("%d", st.ConfirmedPlayerHits), fmt("%d", st.RejectedDuplicateHits), fmt("%d", st.BlockedByWallHits),
++			fmt("%d", st.InterruptedAttacks), fmt("%d", st.SweeperHits), fmt("%d", st.SweeperBreaks)))
++		add(string.format("server.security: SecurityRejects=%s FuzzRequestsHandled=%s",
++			fmt("%d", st.SecurityRejects), fmt("%d", st.FuzzRequestsHandled)))
++		add(string.format("server.raycastInSim: tested=%s ok=%s err=%s", tostring(st.RaycastInSimTested),
++			tostring(st.RaycastInSimOk), tostring(st.RaycastInSimError or "")))
++		for _, name in { "AuthorityMode", "NextGenerationReplication", "PlayerScriptsUseInputActionSystem",
++			"SignalBehavior", "UseFixedSimulation", "StreamingEnabled" } do
++			add(string.format("workspace.%s: %s", name, tostring(ws[name])))
++		end
++	else
++		add("server: NO SNAPSHOT RECEIVED (wait 1 s with the panel open, then print again)")
++	end
++	add("M0-SNAPSHOT-END")
++
++	print(table.concat(lines, "\n"))
++end
++
+ local function fireScriptableAction(actionName: string, value: any)
+ 	local player = Players.LocalPlayer
+ 	local ctx = player:FindFirstChild(InputFactory.CONTEXT_NAME)
+@@ -387,11 +479,20 @@ function TouchAndHudUI.Initialize()
+ 		forceTouchPreview = not forceTouchPreview
+ 		touchLayer.Visible = forceTouchPreview
+ 	end)
++	addPanelBtn(3, 1, "Print M0 Snapshot to Output", printM0Snapshot)
++
++	-- Shrink the panel on short (phone) viewports so every button stays on screen
++	local diagScale = Instance.new("UIScale")
++	diagScale.Parent = diagPanel
+ 
+ 	local function toggleDiag()
+ 		diagPanelVisible = not diagPanelVisible
+ 		diagPanel.Visible = diagPanelVisible
+ 		if diagPanelVisible then
++			local camera = workspace.CurrentCamera
++			if camera then
++				diagScale.Scale = math.clamp((camera.ViewportSize.Y - 120) / 420, 0.5, 1)
++			end
+ 			diagRemote:FireServer()
+ 		end
+ 	end
+@@ -417,6 +518,7 @@ function TouchAndHudUI.Initialize()
+ 			lastUnitSummary = string.format("%d/%d passed %s", u.PassedCount, u.TotalCount, table.concat(fails, ", "))
+ 		else
+ 			serverSnapshot = payload
++			serverSnapshotAt = os.clock()
+ 		end
+ 	end)
+ 
+@@ -430,7 +532,13 @@ function TouchAndHudUI.Initialize()
+ 		end
+ 	end)
+ 
+-	local fpsSmooth = 60
++	-- Rollback fires once per correction. It only needs the Basic capability.
++	rollbackCounterAvailable = pcall(function()
++		RunService.Rollback:Connect(function()
++			rollbackCount += 1
++		end)
++	end)
++
+ 	RunService.RenderStepped:Connect(function(dt: number)
+ 		if dt > 0 then
+ 			fpsSmooth = fpsSmooth * 0.9 + (1 / dt) * 0.1
+@@ -527,11 +635,12 @@ function TouchAndHudUI.Initialize()
+ 				)
+ 			end
+ 			diagText.Text = string.format(
+-				"Client FPS: %.1f | PredStatus: %s\nMispredictions: %d | AimMode: %s\nUnitTests: %s\nSecFuzz: %s\n--- SERVER ---\n%s",
++				"Client FPS: %.1f | PredStatus: %s\nMispredictions: %s | Rollbacks: %s | AimMode: %s\nUnitTests: %s\nSecFuzz: %s\n--- SERVER ---\n%s",
+ 				fpsSmooth,
+ 				predStr,
+-				mispredictionCount,
+-				if LockOnController.isUsingRemoteFallbackAim() then "Action+Remote" else "InputAction3D",
++				if PlayerSimulation.isMispredictionCounterAvailable() then tostring(mispredictionCount) else "n/a",
++				if rollbackCounterAvailable then tostring(rollbackCount) else "n/a",
++				aimModeName(),
+ 				lastUnitSummary,
+ 				lastFuzzSummary,
+ 				sText

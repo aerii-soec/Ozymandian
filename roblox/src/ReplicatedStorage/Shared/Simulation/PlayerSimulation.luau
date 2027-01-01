@@ -34,6 +34,13 @@ function PlayerSimulation.setClientMispredictionHook(hook: (simTime: number, ins
 	clientMispredictionHook = hook
 end
 
+local mispredictionCounterAvailable = false
+
+-- Evidence capture only: a count of 0 means nothing unless the event could be connected
+function PlayerSimulation.isMispredictionCounterAvailable(): boolean
+	return mispredictionCounterAvailable
+end
+
 local function readBoolAction(ctx: InputContext?, name: string): boolean
 	if not ctx then
 		return false
@@ -193,11 +200,19 @@ function PlayerSimulation.Initialize()
 	local localPlayer = Players.LocalPlayer
 
 	if not isServer then
-		RunService.Misprediction:Connect(function(simTime: number, instances: { Instance }, _stats: { [string]: any })
-			if clientMispredictionHook then
-				clientMispredictionHook(simTime, instances)
-			end
+		-- The event is documented as requiring the PluginOrOpenCloud capability, so it must
+		-- never be able to stop the client from booting or the simulation from binding.
+		local ok, err = pcall(function()
+			RunService.Misprediction:Connect(function(simTime: number, instances: { Instance }, _stats: { [string]: any })
+				if clientMispredictionHook then
+					clientMispredictionHook(simTime, instances)
+				end
+			end)
 		end)
+		mispredictionCounterAvailable = ok
+		if not ok then
+			warn("[Ozymandian M0] Misprediction counter unavailable: " .. tostring(err))
+		end
 	end
 
 	RunService:BindToSimulation(function(dt: number)

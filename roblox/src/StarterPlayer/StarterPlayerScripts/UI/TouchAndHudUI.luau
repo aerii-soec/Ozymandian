@@ -9,10 +9,12 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
 local UserInputService = game:GetService("UserInputService")
 
 local InputFactory = require(ReplicatedStorage.Shared.Input.InputFactory)
 local LockOnController = require(script.Parent.Parent.Camera.LockOnController)
+local PlayerSimulation = require(ReplicatedStorage.Shared.Simulation.PlayerSimulation)
 
 local TouchAndHudUI = {}
 
@@ -22,9 +24,99 @@ local forceTouchPreview: boolean = UserInputService.TouchEnabled
 local lastFuzzSummary: string = "Not run yet"
 local lastUnitSummary: string = "Not run yet"
 local serverSnapshot: { [string]: any }? = nil
+local serverSnapshotAt: number = 0
+local fpsSmooth: number = 60
+local rollbackCount: number = 0
+local rollbackCounterAvailable: boolean = false
+local snapshotIndex: number = 0
 
 function TouchAndHudUI.recordMisprediction()
 	mispredictionCount += 1
+end
+
+local function aimModeName(): string
+	return if LockOnController.isUsingRemoteFallbackAim() then "Action+Remote" else "InputAction3D"
+end
+
+local function predictionStatusName(): string
+	local char = Players.LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return "NoRoot"
+	end
+	local ok, status = pcall(function()
+		return RunService:GetPredictionStatus(root)
+	end)
+	return if ok then tostring(status) else "unavailable"
+end
+
+local function fmt(pattern: string, value: any): string
+	return if type(value) == "number" then string.format(pattern, value) else "n/a"
+end
+
+-- pcall wrapper for optional readings that may be unsupported on a given client
+local function tryRead(pattern: string, read: () -> any): string
+	local ok, value = pcall(read)
+	return if ok then fmt(pattern, value) else "n/a"
+end
+
+-- One print call, fixed field order, so the block copies out of Output as a single unit.
+-- Read-only: nothing here changes gameplay state.
+local function printM0Snapshot()
+	snapshotIndex += 1
+	local player = Players.LocalPlayer
+	local camera = workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.zero
+	local label = workspace:GetAttribute("OzRunLabel")
+
+	local lines: { string } = {}
+	local function add(line: string)
+		table.insert(lines, line)
+	end
+
+	add("M0-SNAPSHOT-BEGIN")
+	add(string.format("snapshot: #%d | run: %s | utc: %s", snapshotIndex,
+		if label ~= nil then tostring(label) else "(no OzRunLabel)", os.date("!%Y-%m-%dT%H:%M:%SZ")))
+	add(string.format("player: %s (%d) | playersInServer: %d", player.Name, player.UserId, #Players:GetPlayers()))
+	add(string.format("env: studio=%s placeId=%s placeVersion=%s", tostring(RunService:IsStudio()),
+		tostring(game.PlaceId), tostring(game.PlaceVersion)))
+	add(string.format("input: touch=%s keyboard=%s gamepad=%s | viewport: %dx%d", tostring(UserInputService.TouchEnabled),
+		tostring(UserInputService.KeyboardEnabled), tostring(UserInputService.GamepadEnabled), viewport.X, viewport.Y))
+	add(string.format("clientFPS: %.1f | predictionStatus: %s | aimMode: %s", fpsSmooth, predictionStatusName(), aimModeName()))
+	add(string.format("mispredictionCount: %s | rollbackCount: %s",
+		if PlayerSimulation.isMispredictionCounterAvailable() then tostring(mispredictionCount) else "unavailable",
+		if rollbackCounterAvailable then tostring(rollbackCount) else "unavailable"))
+	add(string.format("ping_ms: %s | recv_KBps: %s | clientMemory_MB: %s",
+		tryRead("%.0f", function() return player:GetNetworkPing() * 1000 end),
+		tryRead("%.1f", function() return Stats.DataReceiveKbps end),
+		tryRead("%.0f", function() return Stats:GetTotalMemoryUsageMb() end)))
+	add("unitTests(last): " .. lastUnitSummary)
+	add("securityFuzz(last, client send side only): " .. lastFuzzSummary)
+
+	local snap = serverSnapshot
+	local st = snap and snap.Stats
+	if snap and st then
+		local ws = snap.Workspace or {}
+		add(string.format("server: snapshotAge_s=%.1f", os.clock() - serverSnapshotAt))
+		add(string.format("server.step: AvgStepMs=%s PeakStepMs=%s OverBudgetSteps=%s ServerStepCount=%s",
+			fmt("%.3f", st.AvgStepMs), fmt("%.3f", st.PeakStepMs), fmt("%d", st.OverBudgetSteps), fmt("%d", st.ServerStepCount)))
+		add(string.format("server.hits: Confirmed=%s DupBlocked=%s WallBlocked=%s Interrupted=%s SweeperHits=%s SweeperBreaks=%s",
+			fmt("%d", st.ConfirmedPlayerHits), fmt("%d", st.RejectedDuplicateHits), fmt("%d", st.BlockedByWallHits),
+			fmt("%d", st.InterruptedAttacks), fmt("%d", st.SweeperHits), fmt("%d", st.SweeperBreaks)))
+		add(string.format("server.security: SecurityRejects=%s FuzzRequestsHandled=%s",
+			fmt("%d", st.SecurityRejects), fmt("%d", st.FuzzRequestsHandled)))
+		add(string.format("server.raycastInSim: tested=%s ok=%s err=%s", tostring(st.RaycastInSimTested),
+			tostring(st.RaycastInSimOk), tostring(st.RaycastInSimError or "")))
+		for _, name in { "AuthorityMode", "NextGenerationReplication", "PlayerScriptsUseInputActionSystem",
+			"SignalBehavior", "UseFixedSimulation", "StreamingEnabled" } do
+			add(string.format("workspace.%s: %s", name, tostring(ws[name])))
+		end
+	else
+		add("server: NO SNAPSHOT RECEIVED (wait 1 s with the panel open, then print again)")
+	end
+	add("M0-SNAPSHOT-END")
+
+	print(table.concat(lines, "\n"))
 end
 
 local function fireScriptableAction(actionName: string, value: any)
@@ -387,11 +479,20 @@ function TouchAndHudUI.Initialize()
 		forceTouchPreview = not forceTouchPreview
 		touchLayer.Visible = forceTouchPreview
 	end)
+	addPanelBtn(3, 1, "Print M0 Snapshot to Output", printM0Snapshot)
+
+	-- Shrink the panel on short (phone) viewports so every button stays on screen
+	local diagScale = Instance.new("UIScale")
+	diagScale.Parent = diagPanel
 
 	local function toggleDiag()
 		diagPanelVisible = not diagPanelVisible
 		diagPanel.Visible = diagPanelVisible
 		if diagPanelVisible then
+			local camera = workspace.CurrentCamera
+			if camera then
+				diagScale.Scale = math.clamp((camera.ViewportSize.Y - 120) / 420, 0.5, 1)
+			end
 			diagRemote:FireServer()
 		end
 	end
@@ -417,6 +518,7 @@ function TouchAndHudUI.Initialize()
 			lastUnitSummary = string.format("%d/%d passed %s", u.PassedCount, u.TotalCount, table.concat(fails, ", "))
 		else
 			serverSnapshot = payload
+			serverSnapshotAt = os.clock()
 		end
 	end)
 
@@ -430,7 +532,13 @@ function TouchAndHudUI.Initialize()
 		end
 	end)
 
-	local fpsSmooth = 60
+	-- Rollback fires once per correction. It only needs the Basic capability.
+	rollbackCounterAvailable = pcall(function()
+		RunService.Rollback:Connect(function()
+			rollbackCount += 1
+		end)
+	end)
+
 	RunService.RenderStepped:Connect(function(dt: number)
 		if dt > 0 then
 			fpsSmooth = fpsSmooth * 0.9 + (1 / dt) * 0.1
@@ -527,11 +635,12 @@ function TouchAndHudUI.Initialize()
 				)
 			end
 			diagText.Text = string.format(
-				"Client FPS: %.1f | PredStatus: %s\nMispredictions: %d | AimMode: %s\nUnitTests: %s\nSecFuzz: %s\n--- SERVER ---\n%s",
+				"Client FPS: %.1f | PredStatus: %s\nMispredictions: %s | Rollbacks: %s | AimMode: %s\nUnitTests: %s\nSecFuzz: %s\n--- SERVER ---\n%s",
 				fpsSmooth,
 				predStr,
-				mispredictionCount,
-				if LockOnController.isUsingRemoteFallbackAim() then "Action+Remote" else "InputAction3D",
+				if PlayerSimulation.isMispredictionCounterAvailable() then tostring(mispredictionCount) else "n/a",
+				if rollbackCounterAvailable then tostring(rollbackCount) else "n/a",
+				aimModeName(),
 				lastUnitSummary,
 				lastFuzzSummary,
 				sText
