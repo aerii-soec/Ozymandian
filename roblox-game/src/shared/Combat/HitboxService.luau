@@ -59,7 +59,7 @@ function HitboxService.sweep(root: BasePart, attack: Config.Attack, reach: numbe
 	end
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = targets :: { Instance }
+	params.FilterDescendantsInstances = (targets :: any) :: { Instance }
 
 	local length = reach + attack.reachBonus
 	local travel = math.max(math.abs(attack.yawTo - attack.yawFrom), math.abs(attack.pitchTo - attack.pitchFrom))

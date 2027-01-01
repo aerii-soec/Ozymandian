@@ -4,6 +4,13 @@ import pathlib, re, shutil, subprocess, sys, tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
 modules = {
+    "ItemCatalog": "src/shared/Config/ItemCatalog.luau",
+    "EquipLoadConfig": "src/shared/Config/EquipLoadConfig.luau",
+    "Formulas": "src/shared/Stats/Formulas.luau",
+    "Guard": "src/shared/Network/Guard.luau",
+    "RateLimiter": "src/shared/Network/RateLimiter.luau",
+    "ProfileSchema": "src/server/Data/ProfileSchema.luau",
+    "Janitor": "src/shared/Util/Janitor.luau",
     "CombatConfig": "src/shared/Config/CombatConfig.luau",
     "Boss": "src/shared/Config/BossConfig.luau",
     "SM": "src/shared/Combat/CharacterStateMachine.luau",
@@ -13,7 +20,12 @@ modules = {
 out = []
 for name, path in modules.items():
     source = (root / path).read_text().replace("--!strict", "")
-    source = re.sub(r"local Config = require\(script[^)]*\)", "local Config = CombatConfig", source)
+    # requires between bundled pure modules become plain local references
+    source = re.sub(r"local Types = require\([^\n]*\)\n", "", source)
+    source = re.sub(r"local Shared = [^\n]*\n", "", source)
+    source = re.sub(r"local (\w+) = require\([^\n]*?(\w+)\)\n",
+        lambda m: f"local {m[1]} = {m[2]}\n" if m[1] != m[2] else "", source)
+    source = re.sub(r"Types\.\w+(<[^>]*>)?", "any", source)
     source = source.replace("export type", "type")
     out.append(f"local {name} = (function()\n{source}\nend)()\n")
 out.append((root / "tests/spec.luau").read_text())

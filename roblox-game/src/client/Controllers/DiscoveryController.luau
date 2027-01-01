@@ -9,7 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local LockMath = require(Shared.LockOn.LockMath)
-local Maid = require(Shared.Util.Maid)
+local Janitor = require(Shared.Util.Janitor)
 local StanzaData = require(ReplicatedStorage.StanzaData)
 local JournalGui = require(script.Parent.JournalGui)
 local SoundController = require(script.Parent.SoundController)
@@ -19,7 +19,7 @@ local AtmosphereController = require(script.Parent.AtmosphereController)
 local ACTION = "OzJournal"
 
 local player = Players.LocalPlayer
-local maid = Maid.new()
+local janitor = Janitor.new()
 local journal: JournalGui.Journal
 local open = false
 local known = 0
@@ -121,16 +121,22 @@ end
 
 function DiscoveryController.Init()
 	journal = JournalGui.build(player:WaitForChild("PlayerGui"), #StanzaData)
-	maid:Give(journal.gui)
+	janitor:Add(journal.gui)
 end
 
 function DiscoveryController.Start()
 	known = mask()
-	maid:Give(journal.close.Activated:Connect(function()
+	janitor:Add(journal.close.Activated:Connect(function()
 		DiscoveryController.setOpen(false)
 	end))
+	-- A saved journal can arrive after this controller starts.
+	janitor:Add(player:GetAttributeChangedSignal("OzStanzas"):Connect(function()
+		if player:GetAttribute("OzExamined") == nil then
+			known = mask()
+		end
+	end))
 	-- The server sets the mask just before "OzExamined", so one listener is enough.
-	maid:Give(player:GetAttributeChangedSignal("OzExamined"):Connect(examined))
+	janitor:Add(player:GetAttributeChangedSignal("OzExamined"):Connect(examined))
 	ContextActionService:BindAction(ACTION, function(_, state)
 		if state ~= Enum.UserInputState.Begin or UserInputService:GetFocusedTextBox() then
 			return Enum.ContextActionResult.Pass
@@ -142,7 +148,7 @@ end
 
 function DiscoveryController.Destroy()
 	ContextActionService:UnbindAction(ACTION)
-	maid:Clean()
+	janitor:Cleanup()
 end
 
 return DiscoveryController

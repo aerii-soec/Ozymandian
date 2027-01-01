@@ -14,21 +14,31 @@ local function makeCharacter()
 	local root = part("HumanoidRootPart", Vector3.new(0, 3, 0)); root.Size = Vector3.new(2, 2, 1)
 	part("RightHand", Vector3.new(1.5, 2.5, 0)); part("LeftLowerArm", Vector3.new(-1.5, 3, 0))
 	local h = Instance.new("Humanoid"); h.RigType = Enum.HumanoidRigType.R15; h.Parent = char
+	h.SeatPart = true -- seated humanoids skip the anti-teleport check; the test jumps around a lot
 	char.PrimaryPart = root
 	return char, h, root
 end
 
 local player = Instance.new("Player"); player.Name = "Tester"
 player.CharacterAdded = SIM.signal(); player.CharacterRemoving = SIM.signal()
+player.UserId = 1; player.Parent = Players
 local char, humanoid, root = makeCharacter()
 char.Parent = workspace; player.Character = char; table.insert(SIM.players, player)
+
+SIM.spawner = function(p)
+	if p.Character then p.CharacterRemoving:Fire(p.Character); p.Character:Destroy() end
+	char, humanoid, root = makeCharacter()
+	char.Parent = workspace; p.Character = char; p.CharacterAdded:Fire(char)
+end
 
 BOOT()
 run(0.5)
 local Combat = LOAD("CombatService")
-local action = game:GetService("ReplicatedStorage").Events.CombatAction
+local remotes = game:GetService("ReplicatedStorage").Ozymandian.Remotes
+local action = remotes.CombatAction
 local seq = 0
-local function send(intent, dir) seq += 1; action.OnServerEvent:Fire(player, intent, dir, seq) end
+local function packet(name, payload) seq += 1; return { name = name, seq = seq, sentAt = SIM.time, payload = payload } end
+local function send(intent, dir) action.OnServerEvent:Fire(player, packet("CombatAction", { intent = intent, dir = dir })) end
 local function find(name) return workspace:FindFirstChild(name) end
 local function count(remote, key, value)
 	local n = 0
@@ -157,4 +167,96 @@ humanoid:TakeDamage(1000); run(0.5)
 local last
 for _, e in SIM.log do if e.remote == "StateSync" then last = e.data end end
 check(last.state == "Dead", "death is synced to the owner")
+
+---------------------------------------------------------------- Phase 1: data, death, equipment, security
+local Data = LOAD("DataService")
+local function data() return Data.peek(player) end
+local function invoke(name, payload) return remotes:FindFirstChild(name).OnServerInvoke(player, packet(name, payload)) end
+local function uidOf(itemId) for _, slot in data().Inventory do if slot.itemId == itemId then return slot.uid end end end
+
+check(SIM.groups.OzPlayers.OzEnemies == false and SIM.groups.OzPlayers.OzPhantoms == false, "players cannot shove enemies or phantoms")
+check(root.CollisionGroup == "OzPlayers" and find("OZYMANDIAS").PrimaryPart.CollisionGroup == "OzEnemies", "collision groups assigned")
+check(#data().Inventory == 5 and data().Equipment.MainHand ~= nil, "starter kit granted once")
+
+-- The boss kill paid out, and that death (with essence in hand) left it all in a marker.
+check(data().DeathMarker.Exists and data().DeathMarker.LostEssenceAmount == 2000 and data().Essence == 0, "death drops the boss reward into the marker")
+local dead = char
+run(4.5)
+check(player.Character ~= dead and humanoid.Health == 100 and #Combat.alivePlayers() == 1, "respawns after death")
+check((root.Position - Vector3.new(16, 4, 16)).Magnitude < 0.5, "respawns at the current monolith")
+
+-- Dying again with nothing keeps the old marker.
+humanoid:TakeDamage(1000); run(4.5)
+check(data().DeathMarker.LostEssenceAmount == 2000, "empty-handed death keeps the old marker")
+
+local at = data().DeathMarker.Position
+char:PivotTo(CFrame.new(at[1] + 30, at[2], at[3])); run(0.2)
+check(data().Essence == 0, "no pickup from 30 studs")
+char:PivotTo(CFrame.new(at[1], at[2], at[3])); run(0.2)
+check(data().Essence == 2000 and not data().DeathMarker.Exists, "walking onto the marker recovers the essence")
+
+-- Equipment and weight tiers.
+char:PivotTo(CFrame.new(40, 3, 40)); run(6)
+check(player:GetAttribute("OZ_Tier") == "Medium", "starter load is Medium")
+check(invoke("EquipItem", { uid = uidOf("colossus_plate") }).ok and player:GetAttribute("OZ_Tier") == "Overloaded", "plate overloads")
+check(invoke("EquipItem", { uid = uidOf("legion_mail") }).ok and player:GetAttribute("OZ_Tier") == "Heavy", "mail is Heavy")
+check(invoke("UnequipItem", { slot = "Armor" }).ok and invoke("UnequipItem", { slot = "OffHand" }).ok, "unequip armor and shield")
+check(player:GetAttribute("OZ_Tier") == "Light" and char:FindFirstChild("OzShield") == nil, "bare load is Light, shield removed")
+check(invoke("UnequipItem", { slot = "MainHand" }).error == "Required", "cannot go unarmed")
+check(invoke("EquipItem", { uid = "i999" }).error == "NotOwned", "cannot equip what you do not own")
+local mine = Combat.combatantOf(player)
+send("Dodge", Vector3.new(1, 0, 0)); run(0.05)
+check(mine.machine.state == "Dodging" and mine.machine.tier == "Light" and mine.machine.stamina == 82, "light roll costs 18")
+check(invoke("EquipItem", { uid = uidOf("wanderer_wraps") }).error == "InCombat", "no gear changes mid-action")
+run(2)
+
+-- Spatial feasibility and hostile packets.
+char:PivotTo(CFrame.new(40, 80, 40)); send("Dodge", Vector3.new(1, 0, 0)); run(0.05)
+check(mine.machine.state ~= "Dodging", "no dodging in mid-air")
+char:PivotTo(CFrame.new(40, 3, 40)); run(3)
+local stamina = mine.machine.stamina
+action.OnServerEvent:Fire(player, packet("CombatAction", { intent = "Dodge", dir = Vector3.new(0/0, 0, 0) }))
+action.OnServerEvent:Fire(player, packet("CombatAction", { intent = "Dodge", dir = Vector3.new(9e9, 0, 0) }))
+action.OnServerEvent:Fire(player, packet("CombatAction", { intent = "Dodge", extra = true }))
+action.OnServerEvent:Fire(player, packet("CombatAction", { intent = "GodMode" }))
+action.OnServerEvent:Fire(player, { name = "CombatAction", payload = { intent = "Dodge" } })
+action.OnServerEvent:Fire(player, packet("CombatAction", { intent = "Dodge" }), "extra")
+action.OnServerEvent:Fire(player, "Dodge")
+run(0.05)
+check(mine.machine.state == "Idle" and mine.machine.stamina == stamina, "malformed packets change nothing")
+local limited = 0
+for _ = 1, 40 do if invoke("GetProfile", {}).error == "RateLimited" then limited += 1 end end
+check(limited >= 30 and player.kicked == nil, "floods are throttled")
+for _ = 1, 200 do invoke("GetProfile", {}) end
+check(player.kicked ~= nil, "sustained abuse is removed")
+
+-- Speed hack: two impossible windows in a row snap the character back.
+char:PivotTo(CFrame.new(40, 3, 40)); run(1.2)
+humanoid.SeatPart = nil
+for i = 1, 4 do char:PivotTo(CFrame.new(40 + i * 120, 3, 40)); run(0.55) end
+check(root.Position.X < 400, "server rejects impossible movement")
+humanoid.SeatPart = true
+run(2)
+-- Resting, persistence.
+player.kicked = nil
+run(12)
+char:PivotTo(CFrame.new(180, 3, -66)); run(0.1)
+local Characters = LOAD("CharacterService")
+humanoid.Health = 10
+Characters.rest(player, "CourtGate")
+check(data().CurrentMonolith == "Threshold", "cannot rest at a distant monolith")
+Characters.rest(player, "Pilgrim")
+check(data().CurrentMonolith == "Pilgrim" and humanoid.Health == 100 and data().DiscoveredLocations["Monolith:Pilgrim"], "resting sets respawn and heals")
+data().DiscoveredLocations.Legs = true
+Players.PlayerRemoving:Fire(player)
+check(SIM.saves.Player_1.Essence == 2000 and SIM.profiles.Player_1:IsActive() == false, "profile saved and released on leave")
+player:SetAttribute("OzStanzas", 0)
+Players.PlayerAdded:Fire(player); run(0.5)
+check(data().CurrentMonolith == "Pilgrim" and #data().Inventory == 5 and player:GetAttribute("OzStanzas") == 1, "rejoin restores progress without duplicating gear")
+check((root.Position - Vector3.new(180, 4, -64)).Magnitude < 0.5, "spawns at the saved monolith")
+
+Players.PlayerRemoving:Fire(player)
+SIM.failLoad = true
+Players.PlayerAdded:Fire(player); run(0.2)
+check(player.kicked ~= nil and data() == nil and SIM.saves.Player_1.Essence == 2000, "a failed load never overwrites the save")
 print(`{checks} server scenario checks passed`)

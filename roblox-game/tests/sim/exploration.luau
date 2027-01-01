@@ -23,6 +23,7 @@ char.PrimaryPart = root; char.Parent = workspace
 
 local player = Instance.new("Player"); player.Name = "Tester"
 player.CharacterAdded = SIM.signal(); player.CharacterRemoving = SIM.signal(); player.Character = char
+player.UserId = 1; player.Parent = Players
 local gui = Instance.new("PlayerGui"); gui.Parent = player
 table.insert(SIM.players, player); Players.LocalPlayer = player
 
@@ -45,7 +46,7 @@ end
 local server = function() return char:GetAttribute("OZ_State") end
 
 local Collection = game:GetService("CollectionService")
-local lock = CLIENT("TargetLockController")
+local lock = CLIENT("LockOnController")
 local discovery = CLIENT("DiscoveryController")
 local state = CLIENT("LockState")
 
@@ -73,10 +74,19 @@ local function press(name)
 	return SIM.actions[name].f(name, Enum.UserInputState.Begin)
 end
 local camera = workspace.CurrentCamera
+humanoid.SeatPart = true -- exempt from the server anti-teleport check while the test jumps around
+-- Lock-on only takes what is near the middle of the screen, so point the camera first.
+local function aim(point)
+	local flat = (point - root.Position) * Vector3.new(1, 0, 1)
+	local eye = root.Position - flat.Unit * 12 + Vector3.new(0, 5, 0)
+	camera.CFrame = CFrame.lookAt(eye, Vector3.new(point.X, eye.Y, point.Z))
+end
 
-stand("Legs", -95); press("OzLockOn")
+stand("Legs", -95); aim(focus("Legs").Position); press("OzLockOn")
 check(not lock.isLocked(), "nothing beyond 80 studs")
-stand("Legs", -60); press("OzLockOn"); run(1)
+stand("Legs", -60); aim(Vector3.new(0, 3, 400)); press("OzLockOn")
+check(not lock.isLocked(), "nothing behind the camera is taken")
+stand("Legs", -60); aim(focus("Legs").Position); press("OzLockOn"); run(1)
 check(lock.isLocked() and state.target == focus("Legs"), "Q locks the nearest monument")
 check(camera.CameraType == Enum.CameraType.Scriptable and humanoid.AutoRotate == false, "camera taken, auto-rotate off")
 local toTarget = (focus("Legs").Position - root.Position) * Vector3.new(1, 0, 1)
@@ -87,7 +97,7 @@ check(lock.isLocked(), "lock holds between 80 and 100")
 stand("Legs", -105); run(0.3)
 check(not lock.isLocked() and camera.CameraType == Enum.CameraType.Custom, "breaks beyond 100")
 
-stand("Visage", 30); press("OzLockOn"); run(0.2)
+stand("Visage", 30); aim(focus("Visage").Position); press("OzLockOn"); run(0.2)
 workspace.Raycast = function() return { Position = Vector3.zero, Instance = workspace } end
 run(0.4); check(lock.isLocked(), "brief occlusion is tolerated")
 run(0.8); check(not lock.isLocked(), "lost line of sight breaks the lock")
@@ -102,7 +112,7 @@ UIS.TouchTapInWorld:Fire({ X = 10, Y = 10 }, false)
 check(state.target == focus("Visage"), "tapping a monument locks it")
 UIS.TouchTapInWorld:Fire({ X = 10, Y = 10 }, false)
 check(not lock.isLocked(), "tapping it again releases")
-workspace.Raycast = function() return nil end
+workspace.Raycast = SIM.raycast
 
 -- touch buttons
 local touch = player.PlayerGui.OzTouch
@@ -118,6 +128,7 @@ end
 local function lift(input) UIS.InputEnded:Fire(input); run(0.1) end
 
 stand("Pedestal", 20)
+aim(focus("Pedestal").Position)
 check(button("Jump").Visible and not button("Attack").Visible, "combat buttons hidden out in the desert")
 lift(finger(button("Lock"), 0.05)); check(lock.isLocked(), "LOCK button locks")
 lift(finger(button("Lock"), 0.05)); check(not lock.isLocked(), "LOCK button releases")
@@ -159,28 +170,39 @@ check(game:GetService("Lighting") ~= nil and journal.Enabled, "climax runs with 
 -- enemies are lockable, and the court swaps the HUD to combat
 char:PivotTo(CFrame.new(-9, 3, -10)); run(0.2)
 check(button("Attack").Visible and not button("Jump").Visible, "combat buttons appear beside an enemy")
-press("OzLockOn")
+local dummies = {}
+for _, name in { "Straw Sentinel", "Ashen Duelist" } do dummies[name] = workspace:FindFirstChild(name).PrimaryPart end
+aim(dummies["Straw Sentinel"].Position); press("OzLockOn")
+check(state.target == dummies["Straw Sentinel"], "screen alignment picks the dummy in view")
+run(0.4); lock.switch(1); run(0.1)
+check(state.target == dummies["Ashen Duelist"], "flick right switches target")
+run(0.4); lock.switch(-1); run(0.1)
+check(state.target == dummies["Straw Sentinel"], "flick left switches back")
 check(lock.isLocked() and state.target.Name == "HumanoidRootPart", "enemies can be locked too")
 local dummy = state.target.Parent
 dummy:FindFirstChildOfClass("Humanoid").Health = 0; run(0.1)
-check(not lock.isLocked(), "lock drops when the enemy dies")
+check(state.target == dummy.PrimaryPart, "holds the kill briefly")
+run(0.3)
+check(state.target == dummies["Ashen Duelist"], "auto re-targets the next enemy when the target dies")
+workspace:FindFirstChild("Ashen Duelist"):FindFirstChildOfClass("Humanoid").Health = 0; run(0.4)
+check(not lock.isLocked(), "lock drops when nothing is left to re-target")
 
 -- the Colossus: tagged OZ_Boss only, and further from the court entrance than normal lock range
 local colossus = workspace:FindFirstChild("OZYMANDIAS")
-local aim = colossus.PrimaryPart
+local aim_ = colossus.PrimaryPart
 check(Collection:HasTag(colossus, "OZ_Boss") and not Collection:HasTag(colossus, "OZ_Combatant"), "boss carries only its own tag")
 humanoid.SeatPart = true -- exempt from the server anti-teleport check while the test jumps around
-local function from(distance) char:PivotTo(CFrame.new(aim.Position.X, 3, aim.Position.Z + distance)); run(0.1) end
-char:PivotTo(CFrame.new(0, 3, -70)); run(0.1); press("OzLockOn")
-check(state.target == aim, "from the court entrance the boss beats a nearer dummy outside")
+local function from(distance) char:PivotTo(CFrame.new(aim_.Position.X, 3, aim_.Position.Z + distance)); run(0.1) end
+char:PivotTo(CFrame.new(0, 3, -70)); run(0.1); aim(aim_.Position); press("OzLockOn")
+check(state.target == aim_, "from the court entrance the boss beats a nearer dummy outside")
 press("OzLockOn")
 for _, m in Collection:GetTagged("OZ_Combatant") do
 	if m ~= char then Collection:RemoveTag(m, "OZ_Combatant") end -- dummies out of the way for the range checks
 end
-from(125); press("OzLockOn")
+from(125); aim(aim_.Position); press("OzLockOn")
 check(not lock.isLocked(), "boss not lockable beyond 120 studs")
-from(100); press("OzLockOn"); run(0.2)
-check(lock.isLocked() and state.target == aim, "Q locks the boss")
+from(100); aim(aim_.Position); press("OzLockOn"); run(0.2)
+check(lock.isLocked() and state.target == aim_, "Q locks the boss")
 from(130); run(0.2)
 check(lock.isLocked(), "boss lock holds between 120 and 135")
 from(140); run(0.2)
@@ -194,9 +216,10 @@ workspace.Raycast = function(_, origin, direction, params)
 	return { Instance = limb, Position = limb.Position }
 end
 UIS.TouchTapInWorld:Fire({ X = 10, Y = 10 }, false)
-check(state.target == aim and tapCollideOnly == false, "tapping a non-collidable boss limb locks it")
-workspace.Raycast = function() return nil end
+check(state.target == aim_ and tapCollideOnly == false, "tapping a non-collidable boss limb locks it")
+workspace.Raycast = SIM.raycast
 colossus:FindFirstChildOfClass("Humanoid").Health = 0; run(0.1)
+run(0.4)
 check(not lock.isLocked(), "lock drops when the boss dies")
 humanoid.SeatPart = nil
 run(160) -- one full storm cycle

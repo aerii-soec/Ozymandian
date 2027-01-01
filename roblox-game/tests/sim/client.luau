@@ -18,11 +18,13 @@ local upper = part("RightUpperArm", Vector3.new(1.5, 3.5, 0))
 local motor = Instance.new("Motor6D"); motor.Part1 = upper; motor.Parent = upper
 local humanoid = Instance.new("Humanoid"); humanoid.RigType = Enum.HumanoidRigType.R15; humanoid.Parent = char
 humanoid.MoveDirection = Vector3.zero; humanoid.HipHeight = 2; humanoid.FloorMaterial = Enum.Material.Sand
+humanoid.SeatPart = true -- the scenario teleports; anti-teleport is covered in scenario.luau
 local animator = Instance.new("Animator"); animator.Parent = humanoid
 char.PrimaryPart = root; char.Parent = workspace
 
 local player = Instance.new("Player"); player.Name = "Tester"
 player.CharacterAdded = SIM.signal(); player.CharacterRemoving = SIM.signal(); player.Character = char
+player.UserId = 1; player.Parent = Players
 local gui = Instance.new("PlayerGui"); gui.Parent = player
 table.insert(SIM.players, player); Players.LocalPlayer = player
 
@@ -45,20 +47,20 @@ end
 local server = function() return char:GetAttribute("OZ_State") end
 
 click(Enum.UserInputType.MouseButton1, true); run(0.05)
-check(l.machine.state == "LightAttackCombo" and server() == "LightAttackCombo", "click predicts and server agrees")
+check(l.machine.state == "LightAttacking" and server() == "LightAttacking", "click predicts and server agrees")
 run(0.5); click(Enum.UserInputType.MouseButton1, true); run(0.3)
 check(l.machine.action == "Light2" and char:GetAttribute("OZ_Action") == "Light2", "combo stays in step")
 run(1.2)
 key(Enum.KeyCode.Space, true); run(0.1)
-check(l.machine.state ~= "DodgeRoll", "Space away from enemies is left to jumping")
+check(l.machine.state ~= "Dodging", "Space away from enemies is left to jumping")
 key(Enum.KeyCode.Space, false)
 char:PivotTo(CFrame.new(-9, 3, -12)); run(0.1) -- beside the straw dummy
 key(Enum.KeyCode.Space, true); run(0.1)
-check(l.machine.state == "DodgeRoll" and l.dash.Enabled and server() == "DodgeRoll", "dodge roll moves the character")
+check(l.machine.state == "Dodging" and l.dash.Enabled and server() == "Dodging", "dodge roll moves the character")
 check(l.machine.stamina <= 80, "stamina spent and synced")
 run(1)
 click(Enum.UserInputType.MouseButton2, true); run(0.5)
-check(l.machine.state == "Block" and server() == "Block", "held guard")
+check(l.machine.state == "Blocking" and server() == "Blocking", "held guard")
 click(Enum.UserInputType.MouseButton2, false); run(0.1)
 check(l.machine.state == "Idle" and server() == "Idle", "guard released")
 key(Enum.KeyCode.R, true); run(0.9); key(Enum.KeyCode.R, false); run(0.1)
@@ -84,7 +86,7 @@ local rendered = workspace:FindFirstChild("OzTelegraphs")
 local function draw()
 	rendered:Destroy()
 	rendered.Parent = workspace
-	game:GetService("ReplicatedStorage").Events.BossStateSync.OnClientEvent:Fire({
+	game:GetService("ReplicatedStorage").Ozymandian.Remotes.BossStateSync.OnClientEvent:Fire({
 		type = "Telegraph", shape = "Arc", cframe = CFrame.new(0, 0.25, -124), radius = 18, angle = 150, duration = 1,
 	})
 	local total, lowest = 0, math.huge
@@ -109,6 +111,40 @@ for _ = 1, 10 do
 end
 run(60, function() humanoid.Health = 100 end)
 check(count("BossStateSync", "type", "Shockwave") > 0, "phase two effects render")
+-- Phase 1: gear panel, weight on the client, directional dodge.
+-- far from the court, dummies and essence
+humanoid.SeatPart = true
+char:PivotTo(CFrame.new(60, 3, 60)); run(8, function() humanoid.Health = 100 end)
+local profile = CLIENT("ProfileController")
+check(profile.get() ~= nil and player.PlayerGui.OzProfile ~= nil, "client receives its profile")
+SIM.actions.OzGear.f("OzGear", Enum.UserInputState.Begin); run(0.1)
+local gear = player.PlayerGui.OzGear
+local function gearButton(itemId)
+	for _, d in gear:GetDescendants() do
+		if d.Name == itemId then return d:FindFirstChildOfClass("TextButton") end
+	end
+end
+check(gear.Enabled and gearButton("colossus_plate") ~= nil, "gear panel lists the inventory")
+check(gearButton("ruin_sword") == nil, "the weapon cannot be removed")
+gearButton("colossus_plate").Activated:Fire(); run(0.3)
+check(player:GetAttribute("OZ_Tier") == "Overloaded" and l.machine.tier == "Overloaded", "client adopts the server's load tier")
+humanoid.MoveDirection = Vector3.new(0, 0, -1)
+key(Enum.KeyCode.LeftShift, true); run(0.2)
+check(humanoid.WalkSpeed == 9, "overloaded cannot sprint")
+key(Enum.KeyCode.LeftShift, false)
+gearButton("wanderer_wraps").Activated:Fire(); run(0.3)
+check(l.machine.tier == "Medium", "back to Medium")
+SIM.actions.OzGear.f("OzGear", Enum.UserInputState.Begin)
+humanoid.MoveDirection = Vector3.zero; run(1)
+character.send("Dodge"); run(0.05)
+check(l.machine.action == "Backstep" and l.dodgeDirection == "Back", "no input backsteps")
+run(1.5)
+char:PivotTo(CFrame.new(60, 3, 60))
+humanoid.MoveDirection = Vector3.new(1, 0, 0)
+character.send("Dodge"); run(0.05)
+check(l.machine.action == "Roll" and l.dodgeDirection == "Right" and l.dash.Enabled and l.dash.PlaneVelocity.X > 20, "directional roll to the right")
+check(char:GetAttribute("OZ_Action") == "Roll", "server agrees on the roll")
+humanoid.MoveDirection = Vector3.zero; run(1.5)
 humanoid:TakeDamage(1000); run(1)
 check(l.machine.state == "Dead", "client shows death")
 print(`{checks} client/server checks passed ({SIM.sent} inputs sent)`)

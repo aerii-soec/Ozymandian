@@ -59,7 +59,7 @@ for _ = 1, 30 do
 	now += DT
 	expired = SM.step(m, now, DT, false) or expired
 end
-check(expired == "Dodge" and m.state == "HeavyAttack", "stale buffered input expires")
+check(expired == "Dodge" and m.state == "HeavyAttacking", "stale buffered input expires")
 
 -- roll queued in endlag, and i-frames
 m = fresh()
@@ -67,7 +67,7 @@ SM.send(m, "Light", nil, now)
 run(m, 0.5)
 SM.send(m, "Dodge", nil, now)
 run(m, 0.15)
-check(m.state == "DodgeRoll", "roll buffered out of attack recovery")
+check(m.state == "Dodging", "roll buffered out of attack recovery")
 local outcome, damage = SM.resolveHit(m, hit(), now + 0.15, true, 0, true)
 check(outcome == "Evaded" and damage == 0, "i-frames evade")
 outcome = SM.resolveHit(m, hit(), m.enteredAt + 0.5, true, 0, true)
@@ -82,7 +82,7 @@ check(SM.send(m, "Dodge", nil, now) == "Executed", "startup can be cancelled ear
 -- parry window, lingering block, anti-mash
 m = fresh()
 SM.send(m, "BlockStart", nil, now)
-check(m.state == "Parry", "block starts in parry window")
+check(m.state == "Parrying", "block starts in parry window")
 outcome, damage = SM.resolveHit(m, hit(), now + 0.1, true, 0, true)
 check(outcome == "Parried" and damage == 0, "parry inside window")
 check(m.rebukeUntil > now, "parry opens rebuke")
@@ -92,16 +92,16 @@ check(m.action == "Rebuke", "heavy after parry is a rebuke")
 m = fresh()
 SM.send(m, "BlockStart", nil, now)
 run(m, 0.4)
-check(m.state == "Block", "held guard lingers")
+check(m.state == "Blocking", "held guard lingers")
 outcome, damage = SM.resolveHit(m, hit(), now, true, 0, true)
-check(outcome == "Blocked" and damage == 2 and m.state == "BlockStun", "late block chips 10%")
+check(outcome == "Blocked" and damage == 2 and m.state == "Blocking" and m.action == "Stun", "late block chips 10%")
 run(m, 0.3)
-check(m.state == "Block", "returns to guard after block stun")
+check(m.state == "Blocking", "returns to guard after block stun")
 
 m = fresh()
 SM.send(m, "BlockStart", nil, now)
 SM.send(m, "BlockEnd", nil, now + 0.02)
-check(m.state == "Parry", "tap still plays its parry window")
+check(m.state == "Parrying", "tap still plays its parry window")
 SM.send(m, "BlockStart", nil, now + 0.1)
 run(m, 0.3)
 SM.send(m, "BlockEnd", nil, now)
@@ -158,10 +158,10 @@ check(SM.send(m, "Light", nil, now) == "Buffered", "no stamina no attack")
 m = fresh()
 SM.send(m, "SprintStart", nil, now)
 run(m, 0.1, true)
-check(m.state == "Sprinting", "sprinting")
+check(m.gait == "Sprint", "sprinting")
 SM.send(m, "SprintEnd", nil, now)
 run(m, 0.1, true)
-check(m.state == "Walking", "walking")
+check(m.gait == "Walk", "walking")
 SM.kill(m, now)
 check(SM.send(m, "Light", nil, now) == "Ignored", "dead is dead")
 
@@ -196,5 +196,87 @@ for _, move in Boss.Moves do
 		check(st.windup * Boss.PhaseTwoWindupScale >= 0.5, move.name .. " stays readable in phase two")
 	end
 end
+
+-- equip load tiers and derived stats
+check(Formulas.tier(15, 50) == "Light" and Formulas.tier(15.1, 50) == "Medium", "light boundary")
+check(Formulas.tier(35, 50) == "Medium" and Formulas.tier(50, 50) == "Heavy" and Formulas.tier(50.1, 50) == "Overloaded", "heavy boundaries")
+check(Formulas.effective(20) == 20 and Formulas.effective(40) == 30 and Formulas.effective(60) == 35, "diminishing returns")
+
+-- weight changes the dodge
+local function dodge(tier)
+	local w = SM.new(now, tier)
+	SM.send(w, "Dodge", {}, now)
+	return w
+end
+local heavy, over = dodge("Heavy"), dodge("Overloaded")
+check(heavy.stamina == 74 and heavy.duration > dodge("Light").duration, "heavy rolls cost more and recover slower")
+check(SM.resolveHit(heavy, hit(), now + 0.1, true, 0, true) == "Hit", "heavy i-frames start late")
+check(over.action == "Stumble" and SM.resolveHit(over, hit(), now + 0.2, true, 0, true) == "Hit", "overloaded has no i-frames")
+m = SM.new(now, "Medium")
+SM.send(m, "Dodge", nil, now)
+check(m.action == "Backstep", "no direction is a backstep")
+m = SM.new(now, "Overloaded")
+SM.send(m, "SprintStart", nil, now)
+run(m, 0.1, true)
+check(m.gait == "Walk", "overloaded cannot sprint")
+m = SM.new(now, "Medium", 160)
+check(m.stamina == 160, "endurance raises the stamina cap")
+SM.setLoad(m, "Light", 100)
+check(m.stamina == 100 and m.tier == "Light", "load change clamps stamina")
+
+-- profile rules
+local profile = ProfileSchema.template()
+ProfileSchema.grantStarter(profile)
+ProfileSchema.grantStarter(profile)
+check(#profile.Inventory == 5 and Formulas.derive(profile).tier == "Medium", "starter kit granted once")
+check(ProfileSchema.die(profile, 1, 2, 3) == 0 and not profile.DeathMarker.Exists, "dying with nothing leaves no marker")
+ProfileSchema.addEssence(profile, 500)
+check(ProfileSchema.die(profile, 1, 2, 3) == 500 and profile.Essence == 0, "death moves essence to the marker")
+check(ProfileSchema.die(profile, 9, 9, 9) == 0 and profile.DeathMarker.Position[1] == 1, "empty death keeps the marker")
+ProfileSchema.addEssence(profile, 40)
+ProfileSchema.die(profile, 4, 5, 6)
+check(profile.DeathMarker.LostEssenceAmount == 40, "a second loss replaces the marker")
+check(ProfileSchema.recover(profile) == 40 and ProfileSchema.recover(profile) == 0 and profile.Essence == 40, "recovery pays once")
+
+local broken: any = ProfileSchema.template()
+broken.Essence = 0 / 0
+broken.Stats = { Vigor = -4, Strength = "9" }
+broken.Inventory = { { uid = "i1", itemId = "ruin_sword", quantity = 99 }, { uid = "i1", itemId = "ruin_sword" }, { uid = "i7", itemId = "cheat" }, 5 }
+broken.Equipment = { Armor = "i1", OffHand = "i404" }
+broken.DeathMarker = { Position = { 1 }, LostEssenceAmount = 10, Exists = true }
+ProfileSchema.sanitize(broken)
+check(broken.Essence == 0 and broken.Stats.Vigor == 0 and broken.Stats.Strength == 0 and broken.Level == 1, "bad numbers repaired")
+check(#broken.Inventory == 1 and broken.Inventory[1].quantity == 1 and broken.NextUid == 2, "duplicate and unknown items dropped")
+check(broken.Equipment.Armor == nil and broken.Equipment.OffHand == nil and broken.Equipment.MainHand == "i1", "equipment repaired")
+check(not broken.DeathMarker.Exists, "corrupt marker discarded")
+check(ProfileSchema.isFromFuture({ Version = 2 }) and not ProfileSchema.isFromFuture({}), "newer saves are detected")
+
+-- validators and rate limiting
+local shape = Guard.shape({ n = Guard.integer(0, 10), s = Guard.optional(Guard.string(4)) })
+check(shape({ n = 3 }) and shape({ n = 3, s = "abcd" }), "valid payloads pass")
+check(not shape({ n = 3.5 }) and not shape({ n = 0 / 0 }) and not shape({ n = math.huge }) and not shape({ n = 3, x = 1 })
+	and not shape({ n = 3, s = "abcde" }) and not shape("n") and not shape(setmetatable({ n = 1 }, {})), "hostile payloads fail")
+local limiter = RateLimiter.new()
+local allowed = 0
+for _ = 1, 20 do
+	if limiter:allow("p", "c", { rate = 2, burst = 5 }, 0) then allowed += 1 end
+end
+check(allowed == 5, "burst is capped")
+check(limiter:allow("p", "c", { rate = 2, burst = 5 }, 1) and limiter:allow("q", "c", { rate = 2, burst = 5 }, 0), "refills, per player")
+
+-- janitor
+local order = {}
+local j = Janitor.new()
+j:Add(function() table.insert(order, 1) end)
+j:Add({ Destroy = function() table.insert(order, 2) end })
+j:Add(function() error("boom") end)
+j:Add(function() table.insert(order, 9) end, nil, "slot")
+j:Add(function() table.insert(order, 3) end, nil, "slot")
+local realWarn = warn
+warn = function() end
+j:Destroy()
+warn = realWarn
+j:Add(function() table.insert(order, 4) end)
+check(table.concat(order) == "93214", "newest first, survives errors, no leaks after destroy")
 
 print(`{passed} checks passed`)

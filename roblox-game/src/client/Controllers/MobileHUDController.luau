@@ -10,10 +10,11 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Layout = require(Shared.UI.TouchLayout)
 local SM = require(Shared.Combat.CharacterStateMachine)
-local Maid = require(Shared.Util.Maid)
+local Janitor = require(Shared.Util.Janitor)
 local CharacterController = require(script.Parent.CharacterController)
-local TargetLockController = require(script.Parent.TargetLockController)
+local LockOnController = require(script.Parent.LockOnController)
 local DiscoveryController = require(script.Parent.DiscoveryController)
+local InventoryController = require(script.Parent.InventoryController)
 local LockState = require(script.Parent.LockState)
 
 local IDLE = Color3.fromRGB(40, 32, 22)
@@ -29,7 +30,7 @@ local COMBAT: { [string]: { down: SM.Intent, up: SM.Intent? } } = {
 }
 
 local player = Players.LocalPlayer
-local maid = Maid.new()
+local janitor = Janitor.new()
 local buttons: { [string]: TextButton } = {}
 local held: { [InputObject]: () -> () } = {}
 local prompt: ProximityPrompt? = nil
@@ -77,7 +78,7 @@ end
 
 -- `down` may return a function to run when that same finger lifts, even if it slid off the button.
 local function bind(b: TextButton, down: () -> (() -> ())?)
-	maid:Give(b.InputBegan:Connect(function(input)
+	janitor:Add(b.InputBegan:Connect(function(input)
 		if not isPress(input) or input.UserInputState ~= Enum.UserInputState.Begin then
 			return
 		end
@@ -102,16 +103,16 @@ local function actions(id: string): () -> (() -> ())?
 		local combat = COMBAT[id]
 		if combat then
 			CharacterController.send(combat.down)
-			local up = combat.up
+			local up: SM.Intent? = combat.up
 			if up then
 				return function()
-					CharacterController.send(up)
+					CharacterController.send(up :: SM.Intent)
 				end
 			end
 		elseif id == "Sprint" then
 			setSprint(not sprinting)
 		elseif id == "Lock" then
-			TargetLockController.toggle()
+			LockOnController.toggle()
 		elseif id == "Jump" then
 			local l = CharacterController.get()
 			if l then
@@ -157,7 +158,7 @@ local function buildTouch(gui: ScreenGui)
 	resize()
 	local camera = workspace.CurrentCamera
 	if camera then
-		maid:Give(camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize))
+		janitor:Add(camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize))
 	end
 end
 
@@ -172,8 +173,8 @@ local function update()
 	end
 	buttons.Jump.Visible = not combat
 	buttons.Examine.Visible = prompt ~= nil
-	buttons.Examine.Text = "HOLD TO\nEXAMINE"
-	buttons.Lock.BackgroundColor3 = if TargetLockController.isLocked() then ACTIVE else IDLE
+	buttons.Examine.Text = if prompt then "HOLD TO\n" .. string.upper(prompt.ActionText) else ""
+	buttons.Lock.BackgroundColor3 = if LockOnController.isLocked() then ACTIVE else IDLE
 
 	-- we draw our own jump button, so hide the built-in one
 	local playerGui = player:FindFirstChildOfClass("PlayerGui")
@@ -188,7 +189,7 @@ end
 function MobileHUDController.Init() end
 
 function MobileHUDController.Start()
-	local gui = maid:Give(Instance.new("ScreenGui"))
+	local gui = janitor:Add(Instance.new("ScreenGui"))
 	gui.Name = "OzTouch"
 	gui.ResetOnSpawn = false
 	-- keeps everything clear of notches, home indicators and the Roblox top bar
@@ -197,9 +198,15 @@ function MobileHUDController.Start()
 
 	local touch = UserInputService.TouchEnabled
 	local book = make(gui, if touch then "JOURNAL" else "JOURNAL [J]", UDim2.fromOffset(104, 40), UDim2.new(1, -62, 0, 60), false)
-	maid:Give(book.Activated:Connect(function()
+	janitor:Add(book.Activated:Connect(function()
 		buzz()
 		DiscoveryController.toggle()
+	end))
+
+	local gear = make(gui, if touch then "GEAR" else "GEAR [I]", UDim2.fromOffset(104, 40), UDim2.new(1, -174, 0, 60), false)
+	janitor:Add(gear.Activated:Connect(function()
+		buzz()
+		InventoryController.toggle()
 	end))
 
 	if not touch then
@@ -209,34 +216,34 @@ function MobileHUDController.Start()
 		local effect = Instance.new("HapticEffect")
 		effect.Type = Enum.HapticEffectType.UIClick
 		effect.Parent = workspace
-		haptic = maid:Give(effect)
+		haptic = janitor:Add(effect)
 	end)
 	buildTouch(gui)
 
-	maid:Give(UserInputService.InputEnded:Connect(function(input)
+	janitor:Add(UserInputService.InputEnded:Connect(function(input)
 		local up = held[input]
 		if up then
 			held[input] = nil
 			up()
 		end
 	end))
-	maid:Give(ProximityPromptService.PromptShown:Connect(function(shown)
+	janitor:Add(ProximityPromptService.PromptShown:Connect(function(shown)
 		prompt = shown
 	end))
-	maid:Give(ProximityPromptService.PromptHidden:Connect(function(hidden)
+	janitor:Add(ProximityPromptService.PromptHidden:Connect(function(hidden)
 		if prompt == hidden then
 			prompt = nil
 		end
 	end))
-	maid:Give(player.CharacterAdded:Connect(function()
+	janitor:Add(player.CharacterAdded:Connect(function()
 		sprinting = false
 		buttons.Sprint.BackgroundColor3 = IDLE
 	end))
-	maid:Give(RunService.Heartbeat:Connect(update))
+	janitor:Add(RunService.Heartbeat:Connect(update))
 end
 
 function MobileHUDController.Destroy()
-	maid:Clean()
+	janitor:Cleanup()
 end
 
 return MobileHUDController

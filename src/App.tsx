@@ -1,28 +1,25 @@
+const files = [
+  { href: "./Ozymandian-Latest.rbxlx", name: "Ozymandian-Latest.rbxlx", note: "Open in Roblox Studio and press Play." },
+  { href: "./ozymandian-roblox-game.zip", name: "ozymandian-roblox-game.zip", note: "Rojo project: sources, tests and README." },
+];
+
 export default function App() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-white to-zinc-100 p-8">
-      <div className="space-y-6 text-center">
-        <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 shadow-lg shadow-indigo-200">
-          <svg
-            className="h-8 w-8 text-white"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="2" y="4" width="20" height="16" rx="2" />
-            <path d="M10 4v4" />
-            <path d="M2 8h20" />
-            <path d="M6 4v4" />
-          </svg>
-        </div>
-        <div className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Ready to build</h1>
-          <p className="text-slate-500">Start prompting to build your app.</p>
-        </div>
+    <main className="min-h-screen bg-stone-950 px-6 py-16 text-stone-200">
+      <div className="mx-auto max-w-lg">
+        <h1 className="text-3xl font-semibold text-amber-200">Ozymandian</h1>
+        <p className="mt-2 text-stone-400">Roblox project files, Phase 1: architecture and data engine.</p>
+        <ul className="mt-8 space-y-3">
+          {files.map((file) => (
+            <li key={file.name}>
+              <a href={file.href} download={file.name} className="block rounded-lg border border-stone-700 p-4 hover:border-amber-300">
+                <span className="font-mono text-amber-100">{file.name}</span>
+                <span className="mt-1 block text-sm text-stone-400">{file.note}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
       </div>
-    </div>
+    </main>
   );
 }

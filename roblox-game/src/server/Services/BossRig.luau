@@ -74,8 +74,8 @@ function BossRig.Build(name: string, home: CFrame, health: number): (Model, Huma
 		weld(head, part)
 	end
 
-	for _, side in { { "Right", 1 }, { "Left", -1 } } do
-		local label, x = side[1] :: string, side[2] :: number
+	for _, side in { { "Right" :: any, 1 :: any }, { "Left" :: any, -1 :: any } } do
+		local label, x = (side[1] :: any) :: string, (side[2] :: any) :: number
 		local arm = piece(model, label .. "Arm", Vector3.new(2.4, 9, 2.4), Vector3.new(x * 5.4, 0, 0), SANDSTONE, Enum.Material.Sandstone)
 		joint(label .. "Shoulder", torso, arm, Vector3.new(x * 5.4, 4, 0))
 		local pauldron = piece(model, label .. "Pauldron", Vector3.new(3.4, 2, 3.4), Vector3.new(x * 5.4, 4.2, 0), SLATE, Enum.Material.Basalt)

@@ -11,10 +11,12 @@ local Geometry = require(Shared.Combat.Geometry)
 local Hitbox = require(Shared.Combat.HitboxService)
 local SM = require(Shared.Combat.CharacterStateMachine)
 local Bridge = require(Shared.Network.NetworkBridge)
-local Maid = require(Shared.Util.Maid)
+local Janitor = require(Shared.Util.Janitor)
 local CombatService = require(script.Parent.CombatService)
 local ArenaBuilder = require(script.Parent.ArenaBuilder)
 local BossRig = require(script.Parent.BossRig)
+local CollisionService = require(script.Parent.CollisionService)
+local Progression = require(Shared.Config.ProgressionConfig)
 
 export type BossState =
 	"Idle" | "DetectTarget" | "ClosingDistance" | "TelegraphedAttack" | "AoESlam"
@@ -28,7 +30,7 @@ type Boss_ = {
 	humanoid: Humanoid,
 	root: BasePart,
 	align: AlignOrientation,
-	maid: Maid.Maid,
+	janitor: Janitor.Janitor,
 	state: BossState,
 	since: number,
 	phase: number,
@@ -58,7 +60,7 @@ local BossAIService = {}
 local arena: ArenaBuilder.Arena
 local boss: Boss_? = nil
 local random = Random.new()
-local maid = Maid.new()
+local janitor = Janitor.new()
 
 local FLAT = Vector3.new(1, 0, 1)
 
@@ -166,11 +168,12 @@ local function die(b: Boss_)
 	setState(b, "Dead", "Dead", 2)
 	setDust(false)
 	CombatService.unregister(b.model)
+	CombatService.defeated(b.combatant, Progression.Reward.boss)
 	Bridge.syncBoss({ type = "Strike", shape = "None", duration = 0 })
 	Bridge.syncBoss({ type = "Defeated", name = Boss.Name })
 	broadcast(b)
 	boss = nil
-	b.maid:Clean()
+	b.janitor:Cleanup()
 	task.delay(Boss.RespawnAfter, function()
 		b.model:Destroy()
 		spawnBoss()
@@ -390,7 +393,7 @@ local function reset(b: Boss_)
 	Bridge.syncBoss({ type = "Reset" })
 	setDust(false)
 	CombatService.unregister(b.model)
-	b.maid:Clean()
+	b.janitor:Cleanup()
 	b.model:Destroy()
 	boss = nil
 	spawnBoss()
@@ -514,7 +517,7 @@ function spawnBoss()
 
 	local b: Boss_ = {
 		combatant = combatant, model = model, humanoid = humanoid, root = root, align = align,
-		maid = Maid.new(), state = "Idle", since = os.clock(), phase = 1, poise = Boss.Poise, lastPoiseHit = 0,
+		janitor = Janitor.new(), state = "Idle", since = os.clock(), phase = 1, poise = Boss.Poise, lastPoiseHit = 0,
 		target = nil, move = nil, stepIndex = 1, stepStart = 0, struck = false, zones = {},
 		nextMoveAt = 0, cooldowns = {}, emptySince = nil, waypoints = {}, waypoint = 1, lastPath = 0,
 		pathBusy = false, wave = nil, dirty = true, lastStatus = 0, lastStep = 0,
@@ -525,6 +528,7 @@ function spawnBoss()
 	combatant.onParried = function()
 		damagePoise(b, Boss.ParryPoiseDamage)
 	end
+	CollisionService.assign(model, CollisionService.Enemies, b.janitor)
 	boss = b
 	setState(b, "Idle", "Idle")
 end
@@ -537,7 +541,7 @@ end
 
 function BossAIService.Start()
 	spawnBoss()
-	maid:Give(RunService.Heartbeat:Connect(function(dt)
+	janitor:Add(RunService.Heartbeat:Connect(function(dt)
 		local b = boss
 		if not b then
 			return
@@ -556,7 +560,7 @@ function BossAIService.Start()
 end
 
 function BossAIService.Destroy()
-	maid:Clean()
+	janitor:Cleanup()
 end
 
 return BossAIService

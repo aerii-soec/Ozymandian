@@ -1,11 +1,12 @@
 --!strict
 -- Deterministic combat rules shared by client prediction and server authority.
 -- Time is always passed in, and there are no Instances, so the whole file runs headless.
-local Config = require(script.Parent.Parent.Config.CombatConfig)
+local Shared = script.Parent.Parent
+local Config = require(Shared.Config.CombatConfig)
+local EquipLoad = require(Shared.Config.EquipLoadConfig)
+local Types = require(Shared.Types.GameTypes)
 
-export type State =
-	"Idle" | "Walking" | "Sprinting" | "LightAttackCombo" | "HeavyAttack" | "DodgeRoll" | "Slide"
-	| "Parry" | "Block" | "BlockStun" | "Staggered" | "Dead"
+export type State = Types.CombatState
 
 export type Intent =
 	"Light" | "HeavyStart" | "HeavyRelease" | "Dodge" | "Slide" | "BlockStart" | "BlockEnd"
@@ -15,6 +16,9 @@ export type Buffered = { intent: Intent, dir: any, expires: number, released: bo
 
 export type Machine = {
 	state: State,
+	gait: Types.Gait, -- locomotion speed class, only meaningful while Idle
+	tier: Types.EquipLoadTier,
+	maxStamina: number,
 	enteredAt: number,
 	duration: number,
 	action: string?,
@@ -53,25 +57,36 @@ export type Outcome = "Evaded" | "Parried" | "Blocked" | "GuardBroken" | "Hit" |
 
 local SM = {}
 
-local LOCOMOTION: { [string]: boolean } = { Idle = true, Walking = true, Sprinting = true }
-
+-- Walking and sprinting are gaits of Idle, so Idle is the only free-movement state.
 function SM.isLocomotion(state: State): boolean
-	return LOCOMOTION[state] == true
+	return state == "Idle"
 end
 
-function SM.new(now: number): Machine
+function SM.profile(m: Machine): EquipLoad.Profile
+	return EquipLoad.Tiers[m.tier]
+end
+
+function SM.new(now: number, tier: Types.EquipLoadTier?, maxStamina: number?): Machine
 	return {
-		state = "Idle", enteredAt = now, duration = 0, action = nil, startup = 0, motion = 1,
+		state = "Idle", gait = "Still", tier = tier or "Medium", maxStamina = maxStamina or Config.Stamina.max,
+		enteredAt = now, duration = 0, action = nil, startup = 0, motion = 1,
 		charging = false, dir = nil, seq = 0, swingId = 0, combo = 0, comboExpire = 0, rebukeUntil = 0,
-		stamina = Config.Stamina.max, poise = Config.Poise.max,
+		stamina = maxStamina or Config.Stamina.max, poise = Config.Poise.max,
 		lastSpend = -100, lastPoiseHit = -100, lastCombat = -100,
 		sprintHeld = false, blockHeld = false, blockStart = -100, lastBlockEnd = -100, parryArmed = false,
 		buffer = nil, onChanged = nil,
 	}
 end
 
+-- Equipment or stats changed.
+function SM.setLoad(m: Machine, tier: Types.EquipLoadTier, maxStamina: number)
+	m.tier = tier
+	m.maxStamina = maxStamina
+	m.stamina = math.min(m.stamina, maxStamina)
+end
+
 function SM.enter(m: Machine, state: State, now: number, duration: number?, action: string?, charging: boolean?)
-	local previous = m.state
+	local previous: State = m.state
 	m.state = state
 	m.enteredAt = now
 	m.duration = duration or 0
@@ -89,7 +104,8 @@ function SM.elapsed(m: Machine, now: number): number
 end
 
 function SM.isAttacking(m: Machine): boolean
-	return (m.state == "LightAttackCombo" or m.state == "HeavyAttack") and not m.charging
+	local state = m.state
+	return (state == "LightAttacking" or state == "HeavyAttacking" or state == "Riposting") and not m.charging
 end
 
 -- Progress (0..1) through the active window, or nil when the weapon is not live.
@@ -111,17 +127,20 @@ function SM.canStart(m: Machine, intent: Intent, now: number): boolean
 		return false
 	end
 	if intent == "HeavyStart" and now <= m.rebukeUntil
-		and (state == "Parry" or state == "Block" or state == "BlockStun" or LOCOMOTION[state]) then
+		and (state == "Parrying" or state == "Blocking" or state == "Idle") then
 		return true
 	end
-	if LOCOMOTION[state] then
-		return intent ~= "Slide" or (m.sprintHeld and state == "Sprinting")
+	if state == "Idle" then
+		if intent == "Slide" then
+			return SM.profile(m).canSlide and m.sprintHeld and m.gait == "Sprint"
+		end
+		return true
 	end
-	if state == "Parry" or state == "Block" then
+	if state == "Parrying" or (state == "Blocking" and m.action ~= "Stun") then
 		return intent == "Dodge"
 	end
-	if state == "Slide" then
-		return intent == "Light" and now - m.enteredAt > 0.3
+	if state == "Dodging" then
+		return (m.action :: string?) == "Slide" and intent == "Light" and now - m.enteredAt > 0.3
 	end
 	if SM.isAttacking(m) and m.action then
 		local attack = Config.Attacks[m.action]
@@ -156,38 +175,40 @@ local function execute(m: Machine, intent: Intent, dir: any, now: number): boole
 	end
 
 	if intent == "Light" then
-		local chaining = m.state == "LightAttackCombo" or now <= m.comboExpire
+		local chaining = m.state == "LightAttacking" or now <= m.comboExpire
 		m.combo = if chaining then m.combo % Config.Combo.length + 1 else 1
 		local name = "Light" .. m.combo
 		local attack = Config.Attacks[name]
 		spend(m, attack.stamina, now)
-		startSwing(m, "LightAttackCombo", name, attack.startup, attack.motion, now)
+		startSwing(m, "LightAttacking", name, attack.startup, attack.motion, now)
 	elseif intent == "HeavyStart" then
 		m.combo = 0
 		if now <= m.rebukeUntil then
 			m.rebukeUntil = 0
 			local attack = Config.Attacks.Rebuke
 			spend(m, attack.stamina, now)
-			startSwing(m, "HeavyAttack", "Rebuke", attack.startup, attack.motion, now)
+			startSwing(m, "Riposting", "Rebuke", attack.startup, attack.motion, now)
 		else
 			local attack = Config.Attacks.Heavy
 			spend(m, attack.stamina, now)
 			m.startup = attack.startup
-			SM.enter(m, "HeavyAttack", now, Config.Heavy.maxCharge, "Heavy", true)
+			SM.enter(m, "HeavyAttacking", now, Config.Heavy.maxCharge, "Heavy", true)
 		end
 	elseif intent == "Dodge" then
 		m.combo = 0
-		spend(m, Config.Stamina.dodge, now)
+		local profile = SM.profile(m)
+		spend(m, profile.dodgeCost, now)
 		m.dir = dir
-		SM.enter(m, "DodgeRoll", now, Config.Dodge.duration)
+		local action = if profile.iEnd <= profile.iStart then "Stumble" elseif dir == nil then "Backstep" else "Roll"
+		SM.enter(m, "Dodging", now, profile.dodgeDuration, action)
 	elseif intent == "Slide" then
 		spend(m, Config.Stamina.slide, now)
 		m.dir = dir
-		SM.enter(m, "Slide", now, Config.Slide.duration)
+		SM.enter(m, "Dodging", now, Config.Slide.duration, "Slide")
 	elseif intent == "BlockStart" then
 		m.blockStart = now
 		m.parryArmed = now - m.lastBlockEnd >= Config.Parry.rearm -- mashing never parries
-		SM.enter(m, "Parry", now, Config.Parry.window)
+		SM.enter(m, "Parrying", now, Config.Parry.window)
 	else
 		return false
 	end
@@ -195,14 +216,14 @@ local function execute(m: Machine, intent: Intent, dir: any, now: number): boole
 end
 
 local function releaseHeavy(m: Machine, now: number)
-	if not (m.state == "HeavyAttack" and m.charging) then
+	if not (m.state == "HeavyAttacking" and m.charging) then
 		return
 	end
 	local held = now - m.enteredAt
 	local base = Config.Attacks.Heavy
 	local startup = math.max(Config.Heavy.minRelease, base.startup - held)
 	local charge = math.clamp((held - base.startup) / (Config.Heavy.maxCharge - base.startup), 0, 1)
-	startSwing(m, "HeavyAttack", "Heavy", startup, base.motion + Config.Heavy.bonusMotion * charge, now)
+	startSwing(m, "HeavyAttacking", "Heavy", startup, base.motion + Config.Heavy.bonusMotion * charge, now)
 end
 
 -- Single entry point for input. Illegal-now actions go into a one-slot buffer (newest wins).
@@ -233,7 +254,7 @@ function SM.send(m: Machine, intent: Intent, dir: any, now: number): "Executed" 
 			m.buffer = nil
 		end
 		-- A tapped parry still plays out its window; a lingering block drops at once.
-		if m.state == "Block" then
+		if m.state == "Blocking" and m.action ~= "Stun" then
 			SM.enter(m, "Idle", now)
 		end
 		return "Executed"
@@ -274,38 +295,37 @@ function SM.step(m: Machine, now: number, dt: number, moving: boolean): Intent?
 	local elapsed = now - m.enteredAt
 	local state = m.state
 
-	if state == "HeavyAttack" and m.charging then
+	if state == "HeavyAttacking" and m.charging then
 		if elapsed >= Config.Heavy.maxCharge then
 			releaseHeavy(m, now)
 		end
-	elseif state == "LightAttackCombo" or state == "HeavyAttack" then
+	elseif SM.isAttacking(m) then
 		if elapsed >= m.duration then
 			m.comboExpire = now + Config.Combo.resetAfter
 			SM.enter(m, "Idle", now)
 		end
-	elseif state == "Parry" then
+	elseif state == "Parrying" then
 		if elapsed >= m.duration then
-			SM.enter(m, if m.blockHeld then "Block" else "Idle", now)
+			SM.enter(m, if m.blockHeld then "Blocking" else "Idle", now)
 		end
-	elseif state == "BlockStun" then
+	elseif state == "Blocking" and m.action == "Stun" then
 		if elapsed >= m.duration then
 			m.parryArmed = false
-			SM.enter(m, if m.blockHeld then "Block" else "Idle", now)
+			SM.enter(m, if m.blockHeld then "Blocking" else "Idle", now)
 		end
-	elseif state == "DodgeRoll" or state == "Slide" or state == "Staggered" then
+	elseif state == "Dodging" or state == "Staggered" then
 		if elapsed >= m.duration then
 			SM.enter(m, "Idle", now)
 		end
 	end
 
-	if SM.isLocomotion(m.state) then
-		local goal: State = "Idle"
-		if moving then
-			goal = if m.sprintHeld and m.stamina > 0 then "Sprinting" else "Walking"
-		end
-		if goal ~= m.state then
-			SM.enter(m, goal, now)
-		end
+	local profile = SM.profile(m)
+	if not moving then
+		m.gait = "Still"
+	elseif m.sprintHeld and profile.canSprint and m.stamina > 0 then
+		m.gait = "Sprint"
+	else
+		m.gait = "Walk"
 	end
 
 	local expired: Intent? = nil
@@ -324,15 +344,16 @@ function SM.step(m: Machine, now: number, dt: number, moving: boolean): Intent?
 		-- Block still held after an action: return to guard (never re-arms a parry).
 		m.blockStart = now
 		m.parryArmed = false
-		SM.enter(m, "Block", now)
+		SM.enter(m, "Blocking", now)
 	end
 
 	local inCombat = now - m.lastCombat < Config.CombatTimeout
-	if m.state == "Sprinting" and inCombat then
+	local guarding = m.state == "Blocking" and m.action ~= "Stun"
+	if m.state == "Idle" and m.gait == "Sprint" and inCombat then
 		spend(m, Config.Stamina.sprint * dt, now)
-	elseif (SM.isLocomotion(m.state) or m.state == "Block") and now - m.lastSpend >= Config.Stamina.delay then
-		local rate = if m.state == "Block" then Config.Stamina.blockRegen else Config.Stamina.regen
-		m.stamina = math.min(Config.Stamina.max, m.stamina + rate * dt)
+	elseif (m.state == "Idle" or guarding) and now - m.lastSpend >= Config.Stamina.delay then
+		local rate = if guarding then Config.Stamina.blockRegen else Config.Stamina.regen
+		m.stamina = math.min(m.maxStamina, m.stamina + rate * profile.staminaRegen * dt)
 	end
 	if m.poise < Config.Poise.max and now - m.lastPoiseHit >= Config.Poise.resetTimeout then
 		m.poise = Config.Poise.max
@@ -345,22 +366,23 @@ function SM.resolveHit(m: Machine, hit: HitInfo, now: number, facingOk: boolean,
 	if m.state == "Dead" then
 		return "Ignored", 0
 	end
-	if m.state == "DodgeRoll" then
+	if m.state == "Dodging" and m.action ~= "Slide" then
 		local t = now - m.enteredAt
-		if t >= Config.Dodge.iStart and t <= Config.Dodge.iEnd then
+		local profile = SM.profile(m)
+		if profile.iEnd > profile.iStart and t >= profile.iStart and t <= profile.iEnd then
 			return "Evaded", 0
 		end
 	end
 	m.lastCombat = now
 
-	local guarding = (m.state == "Parry" or m.state == "Block" or m.state == "BlockStun") and facingOk
+	local guarding = (m.state == "Parrying" or m.state == "Blocking") and facingOk
 	if guarding and not hit.unblockable then
 		local bonus = math.clamp(ping, 0, Config.Parry.maxPingBonus)
 		if m.parryArmed and not hit.unparryable and now - m.blockStart <= Config.Parry.window + bonus then
 			m.rebukeUntil = now + Config.Parry.rebukeWindow + 0.15 + bonus
 			return "Parried", 0
 		end
-		if m.state == "BlockStun" or now - m.blockStart >= Config.Block.raise then
+		if m.action == "Stun" or now - m.blockStart >= Config.Block.raise then
 			local reduction = if hasShield then Config.Block.shieldReduction else Config.Block.weaponReduction
 			spend(m, hit.guard * (if hasShield then 1 else Config.Block.weaponCostMult), now)
 			local chip = math.floor(hit.damage * (1 - reduction) + 1e-6) -- 20 * (1 - 0.9) is 1.999...
@@ -369,7 +391,7 @@ function SM.resolveHit(m: Machine, hit: HitInfo, now: number, facingOk: boolean,
 				return "GuardBroken", chip
 			end
 			m.rebukeUntil = now + Config.Parry.rebukeWindow + bonus
-			SM.enter(m, "BlockStun", now, Config.Block.stun)
+			SM.enter(m, "Blocking", now, Config.Block.stun, "Stun")
 			return "Blocked", chip
 		end
 	end

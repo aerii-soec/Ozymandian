@@ -44,6 +44,14 @@ WorldConfig.Lock = {
 	bossAcquire = 120,
 	bossBreakAt = 135,
 	losGrace = 0.8, -- seconds of blocked sight before the lock breaks
+	cone = 35, -- degrees either side of screen centre
+	bossBonus = 0.2, -- score advantage for the Colossus
+	retargetDelay = 0.2, -- after the locked enemy dies
+	retargetRange = 30,
+	retargetCone = 60,
+	switchCooldown = 0.25,
+	mouseFlick = 70, -- pixels within a flick
+	touchFlick = 90,
 }
 
 WorldConfig.Prompt = { distance = 16, hold = 0.6 }

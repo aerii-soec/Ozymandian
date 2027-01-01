@@ -1,84 +1,72 @@
 --!strict
--- Remote sanitising, rate limiting and movement sanity checks.
-local Config = require(game:GetService("ReplicatedStorage").Ozymandian.Shared.Config.CombatConfig)
-local Machine = require(game:GetService("ReplicatedStorage").Ozymandian.Shared.Combat.CharacterStateMachine)
+-- Spatial feasibility. Packet shape and rate are already enforced by NetworkBridge; this checks the world.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Config = require(Shared.Config.CombatConfig)
+local EquipLoad = require(Shared.Config.EquipLoadConfig)
+local Types = require(Shared.Types.GameTypes)
 
 export type Record = {
-	tokens: number,
-	refill: number,
-	checkPos: Vector3,
-	checkTime: number,
+	checkPos: Vector3, -- last position that was reachable
+	goodTime: number, -- when it was recorded
+	checkTime: number, -- last evaluation
 	burstUntil: number,
 	strikes: number,
 }
 
-local INTENTS: { [string]: boolean } = {
-	Light = true, HeavyStart = true, HeavyRelease = true, Dodge = true, Slide = true,
-	BlockStart = true, BlockEnd = true, SprintStart = true, SprintEnd = true,
-}
--- Releases always pass the rate limit so that nothing can stick "held".
-local RELEASES: { [string]: boolean } = { HeavyRelease = true, BlockEnd = true, SprintEnd = true }
-
-local MAX_TOKENS = 30
-local REFILL_PER_SECOND = 20
+local GROUND_SLACK = 6 -- studs of leeway for slopes and latency
 
 local ValidationService = {}
 
 function ValidationService.newRecord(position: Vector3, now: number): Record
-	return { tokens = MAX_TOKENS, refill = now, checkPos = position, checkTime = now, burstUntil = 0, strikes = 0 }
+	return { checkPos = position, goodTime = now, checkTime = now, burstUntil = 0, strikes = 0 }
 end
 
-function ValidationService.action(record: Record, root: BasePart, intent: unknown, dir: unknown, seq: unknown, now: number): (Machine.Intent?, Vector3, number)
-	local fallback = -root.CFrame.LookVector
-	if type(intent) ~= "string" or not INTENTS[intent] then
-		return nil, fallback, 0
+-- Flat unit direction, or nil for "no input".
+function ValidationService.direction(dir: Vector3?): Vector3?
+	if not dir then
+		return nil
 	end
-	record.tokens = math.min(MAX_TOKENS, record.tokens + (now - record.refill) * REFILL_PER_SECOND)
-	record.refill = now
-	if not RELEASES[intent] then
-		if record.tokens < 1 then
-			return nil, fallback, 0
-		end
-		record.tokens -= 1
+	local flat = Vector3.new(dir.X, 0, dir.Z)
+	if flat.Magnitude <= 0.1 then
+		return nil
 	end
-
-	local direction = fallback
-	if typeof(dir) == "Vector3" then
-		local flat = Vector3.new(dir.X, 0, dir.Z)
-		local magnitude = flat.Magnitude
-		if magnitude == magnitude and magnitude > 0.1 and magnitude < 10 then -- x == x rejects NaN
-			direction = flat.Unit
-		end
-	end
-	local sequence = 0
-	if type(seq) == "number" and seq == seq and seq >= 0 and seq < 2 ^ 31 then
-		sequence = math.floor(seq)
-	end
-	return intent :: any, direction, sequence
+	return flat.Unit
 end
 
--- Horizontal speed check; snaps back after two consecutive violations.
-function ValidationService.movement(record: Record, character: Model, humanoid: Humanoid, root: BasePart, now: number)
-	local dt = now - record.checkTime
-	if dt < 0.5 then
+function ValidationService.groundBelow(character: Model, humanoid: Humanoid, root: BasePart): RaycastResult?
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.RespectCanCollide = true
+	local reach = root.Size.Y / 2 + humanoid.HipHeight + GROUND_SLACK
+	return workspace:Raycast(root.Position, Vector3.new(0, -reach, 0), params)
+end
+
+-- Horizontal speed check against the player's load tier; snaps back after two consecutive violations.
+function ValidationService.movement(
+	record: Record, character: Model, humanoid: Humanoid, root: BasePart, tier: Types.EquipLoadTier, now: number
+)
+	if now - record.checkTime < 0.5 then
 		return
 	end
+	record.checkTime = now
 	local delta = root.Position - record.checkPos
 	local distance = Vector3.new(delta.X, 0, delta.Z).Magnitude
-	local top = if now < record.burstUntil then Config.Slide.startSpeed else Config.Move.sprint
-	if distance > top * dt * 1.35 + 6 and not humanoid.SeatPart then
+	local top = if now < record.burstUntil then Config.Slide.startSpeed else EquipLoad.Tiers[tier].sprint
+	if distance > top * (now - record.goodTime) * 1.35 + 6 and not humanoid.SeatPart then
+		-- The baseline does not advance, so an impossible jump never becomes the new "good" position.
 		record.strikes += 1
-		if record.strikes >= 2 then
-			character:PivotTo(root.CFrame.Rotation + record.checkPos)
-			record.strikes = 0
-			record.checkTime = now
+		if record.strikes < 2 then
 			return
 		end
+		character:PivotTo(root.CFrame.Rotation + record.checkPos)
 	else
-		record.strikes = 0
+		record.checkPos = root.Position
 	end
-	record.checkPos = root.Position
-	record.checkTime = now
+	record.goodTime = now
+	record.strikes = 0
 end
 
 return ValidationService

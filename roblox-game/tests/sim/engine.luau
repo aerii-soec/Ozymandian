@@ -1,8 +1,15 @@
 -- A deliberately small stand-in for the Roblox engine: just enough to execute the server scripts.
 SIM = { time = 100, threads = {}, log = {}, remotes = {} }
+local luauTypeof = typeof
+local vectorMeta
+typeof = function(v)
+	if vectorMeta and getmetatable(v) == vectorMeta then return "Vector3" end
+	return luauTypeof(v)
+end
 os = { clock = function() return SIM.time end }
 
 local V = {}
+vectorMeta = V
 V.__index = function(v, k)
 	if k == "Magnitude" then return math.sqrt(v.X^2 + v.Y^2 + v.Z^2) end
 	if k == "Unit" then local m = v.Magnitude; return Vector3.new(v.X/m, v.Y/m, v.Z/m) end
@@ -101,6 +108,8 @@ local function signal()
 end
 SIM.signal = signal
 
+warn = function(...) print("      [warn]", ...) end
+
 task = {}
 function task.spawn(f, ...)
 	local co = coroutine.create(f)
@@ -160,7 +169,7 @@ function Methods.FindFirstAncestorOfClass(s, n) local p = s.Parent; while p do i
 function Methods.GetPivot(s) return (s.PrimaryPart or s:FindFirstChild("HumanoidRootPart")).CFrame end
 function Methods.FindFirstChildWhichIsA(s, n) for _, c in Methods.GetDescendants(s) do if c.ClassName == n then return c end end return nil end
 function Methods.IsDescendantOf(s, a) local p = s.Parent; while p do if p == a then return true end p = p.Parent end return false end
-function Methods.Destroy(s) s.Parent = nil; for _, c in table.clone(rawget(s, "children")) do Methods.Destroy(c) end end
+function Methods.Destroy(s) local d = rawget(s, "props").Destroying; if d then d:Fire() end; s.Parent = nil; for _, c in table.clone(rawget(s, "children")) do Methods.Destroy(c) end end
 local changed = setmetatable({}, { __mode = "k" })
 local function attributeSignal(s, n) changed[s] = changed[s] or {}; changed[s][n] = changed[s][n] or signal(); return changed[s][n] end
 function Methods.SetAttribute(s, n, v)
@@ -193,6 +202,9 @@ function Methods.FireAllClients(s, payload) table.insert(SIM.log, { remote = s.N
 function Methods.FireServer(s, ...) SIM.sent += 1; s.OnServerEvent:Fire(SIM.players[1], ...) end
 SIM.sent = 0
 function Methods.Play() end
+function Methods.Kick(s, reason) s.kicked = reason end
+function Methods.LoadCharacterAsync(s) if SIM.spawner then SIM.spawner(s) end end
+function Methods.InvokeServer(s, ...) return s.OnServerInvoke(SIM.players[1], ...) end
 function Methods.Stop() end
 function Methods.Emit() end
 function Methods.AdjustSpeed() end
@@ -202,7 +214,10 @@ function Methods.LoadAnimation() local t = Instance.new("AnimationTrack"); t.Len
 Instance = { new = function(class)
 	local o = setmetatable({ props = { ClassName = class, Name = class }, children = {}, attributes = {} }, Meta)
 	if PARTS[class] then o.CFrame = CFrame.identity; o.Size = Vector3.one; o.CanQuery = true end
-	if class == "Humanoid" then o.Health = 100; o.MaxHealth = 100; o.WalkSpeed = 16; o.Died = signal() end
+	if class == "Humanoid" then o.Health = 100; o.MaxHealth = 100; o.WalkSpeed = 16; o.HipHeight = 2; o.Died = signal() end
+	o.Destroying = signal()
+	if PARTS[class] then o.AncestryChanged = signal() end
+	if class == "Model" then o.DescendantAdded = signal() end
 	if class == "RemoteEvent" then o.OnServerEvent = signal(); o.OnClientEvent = signal() end
 	if class == "TextButton" then o.InputBegan = signal(); o.InputEnded = signal(); o.Activated = signal() end
 	if class == "ProximityPrompt" then o.Triggered = signal() end
@@ -212,7 +227,14 @@ Instance = { new = function(class)
 end }
 
 workspace = Instance.new("Workspace")
-workspace.Raycast = function() return nil end
+-- Flat ground at y = 0 for straight-down rays; nothing else is solid.
+SIM.raycast = function(_, origin, direction)
+	if direction.X == 0 and direction.Z == 0 and direction.Y < 0 and origin.Y + direction.Y <= 0 then
+		return { Position = Vector3.new(origin.X, 0, origin.Z), Instance = workspace }
+	end
+	return nil
+end
+workspace.Raycast = SIM.raycast
 workspace.GetServerTimeNow = function() return SIM.time end
 workspace.GetPartBoundsInBox = function(_, box, size, params)
 	local found = {}
@@ -240,6 +262,9 @@ local function service(name)
 end
 service("RunService").Heartbeat = signal()
 service("RunService").IsServer = function() return true end
+service("RunService").IsStudio = function() return true end
+service("PhysicsService").RegisterCollisionGroup = function(_, name) SIM.groups = SIM.groups or {}; SIM.groups[name] = {} end
+service("PhysicsService").CollisionGroupSetCollidable = function(_, a, b, v) SIM.groups[a][b] = v end
 service("Players").PlayerAdded = signal()
 service("Players").PlayerRemoving = signal()
 service("CollectionService").AddTag = function() end
@@ -263,6 +288,7 @@ run.UnbindFromRenderStep = function(_, name) SIM.bound[name] = nil end
 service("Players").GetPlayerFromCharacter = function(_, m) for _, p in SIM.players do if p.Character == m then return p end end return nil end
 local uis = service("UserInputService")
 uis.InputBegan, uis.InputEnded, uis.TouchEnabled = signal(), signal(), true
+uis.InputChanged = signal()
 uis.GetFocusedTextBox = function() return nil end
 service("TweenService").Create = function(_, object, _, goals)
 	local t = { Completed = signal() }

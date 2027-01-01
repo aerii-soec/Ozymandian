@@ -1,0 +1,30 @@
+--!strict
+-- Essence, death and respawn numbers. Pure data.
+
+local ProgressionConfig = {}
+
+ProgressionConfig.Reward = { dummy = 25, boss = 2000 }
+ProgressionConfig.RespawnDelay = 4
+ProgressionConfig.RecoverRadius = 7 -- studs from the dropped essence
+ProgressionConfig.RestRange = 16 -- server tolerance around a monolith prompt
+
+export type Monolith = { id: string, title: string, x: number, z: number }
+
+-- Respawn points. All sit on level sand (see WorldConfig.flats).
+local monoliths: { Monolith } = {
+	{ id = "Threshold", title = "Threshold Monolith", x = 16, z = 10 },
+	{ id = "CourtGate", title = "Monolith of the Court", x = -20, z = -50 },
+	{ id = "Pilgrim", title = "Pilgrim's Monolith", x = 180, z = -70 },
+}
+ProgressionConfig.Monoliths = monoliths
+
+function ProgressionConfig.monolith(id: string): Monolith
+	for _, monolith in monoliths do
+		if monolith.id == id then
+			return monolith
+		end
+	end
+	return monoliths[1]
+end
+
+return ProgressionConfig

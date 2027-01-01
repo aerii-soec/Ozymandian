@@ -5,7 +5,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Hitbox = require(Shared.Combat.HitboxService)
 local WeaponBuilder = require(Shared.Assets.WeaponBuilder)
+local Progression = require(Shared.Config.ProgressionConfig)
+local Janitor = require(Shared.Util.Janitor)
 local CombatService = require(script.Parent.CombatService)
+local CollisionService = require(script.Parent.CollisionService)
 
 local DummyService = {}
 local origin = Vector3.zero
@@ -22,18 +25,23 @@ local function spawnDummy(name: string, position: Vector3, color: Color3, aggres
 	end
 	CombatService.giveMachine(c)
 
-	c.humanoid.Died:Connect(function()
+	local janitor = Janitor.new()
+	janitor:LinkToInstance(model)
+	CollisionService.assign(model, CollisionService.Enemies, janitor)
+	janitor:Add(c.humanoid.Died:Connect(function()
+		CombatService.defeated(c, Progression.Reward.dummy)
 		task.delay(3, function()
 			CombatService.unregister(model)
+			janitor:Destroy()
 			model:Destroy()
 			spawnDummy(name, position, color, aggressive)
 		end)
-	end)
+	end))
 
 	if not aggressive then
 		return
 	end
-	task.spawn(function()
+	janitor:Add(task.spawn(function()
 		while model.Parent and c.humanoid.Health > 0 do
 			task.wait(2.2)
 			local m = c.machine
@@ -63,13 +71,13 @@ local function spawnDummy(name: string, position: Vector3, color: Color3, aggres
 			for _, other in CombatService.alivePlayers() do
 				if (other.root.Position - c.root.Position).Magnitude <= 8 and Hitbox.isFacing(c.root, other.root.Position, 110) then
 					CombatService.dealDamage(c, other, { damage = 14, poise = 34, guard = 20, unblockable = false, unparryable = false }, false)
-					if m.state == "Staggered" then
+					if (m.state :: string) == "Staggered" then
 						break -- parried
 					end
 				end
 			end
 		end
-	end)
+	end))
 end
 
 function DummyService.Init()

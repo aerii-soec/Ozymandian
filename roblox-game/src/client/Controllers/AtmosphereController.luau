@@ -10,9 +10,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Assets = require(Shared.Config.AssetIds)
 local DuneMath = require(Shared.World.DuneMath)
-local Maid = require(Shared.Util.Maid)
+local Janitor = require(Shared.Util.Janitor)
 
-local maid = Maid.new()
+local janitor = Janitor.new()
 local atmosphere: Atmosphere
 local grade: ColorCorrectionEffect
 local source: Part
@@ -44,26 +44,26 @@ local function emitter(texture: string, size: NumberSequence, opacity: number, l
 end
 
 function AtmosphereController.Init()
-	atmosphere = maid:Give(Instance.new("Atmosphere"))
+	atmosphere = janitor:Add(Instance.new("Atmosphere"))
 	atmosphere.Color = Color3.fromRGB(226, 190, 140)
 	atmosphere.Decay = Color3.fromRGB(150, 100, 70)
 	atmosphere.Glare = 0.4
 	atmosphere.Parent = Lighting
 
-	local sky = maid:Give(Instance.new("Sky"))
+	local sky = janitor:Add(Instance.new("Sky"))
 	sky.SunAngularSize = 26
 	sky.StarCount = 3000
 	sky.Parent = Lighting
 
-	grade = maid:Give(Instance.new("ColorCorrectionEffect"))
+	grade = janitor:Add(Instance.new("ColorCorrectionEffect"))
 	grade.Name = "OzGrade"
 	grade.Parent = Lighting
 
-	local rays = maid:Give(Instance.new("SunRaysEffect"))
+	local rays = janitor:Add(Instance.new("SunRaysEffect"))
 	rays.Intensity = 0.08
 	rays.Parent = Lighting
 
-	source = maid:Give(Instance.new("Part"))
+	source = janitor:Add(Instance.new("Part"))
 	source.Name = "OzSandWind"
 	source.Anchored = true
 	source.CanCollide = false
@@ -76,7 +76,7 @@ function AtmosphereController.Init()
 	grains = emitter(Assets.Textures.Spark, NumberSequence.new(0.18), 0.3, NumberRange.new(1.5, 2.5), NumberRange.new(14, 22))
 	clouds = emitter(Assets.Textures.Smoke, NumberSequence.new(5, 12), 0.86, NumberRange.new(3, 5), NumberRange.new(8, 14))
 
-	wind = maid:Give(Instance.new("Sound"))
+	wind = janitor:Add(Instance.new("Sound"))
 	wind.Name = "OzWind"
 	wind.SoundId = Assets.WindLoop
 	wind.Looped = true
@@ -114,11 +114,11 @@ end
 
 function AtmosphereController.Start()
 	wind:Play()
-	maid:Give(RunService.Heartbeat:Connect(update))
+	janitor:Add(RunService.Heartbeat:Connect(update))
 end
 
 function AtmosphereController.Destroy()
-	maid:Clean()
+	janitor:Cleanup()
 end
 
 return AtmosphereController

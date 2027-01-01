@@ -10,7 +10,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Assets = require(Shared.Config.AssetIds)
 local Bridge = require(Shared.Network.NetworkBridge)
-local Maid = require(Shared.Util.Maid)
+local Janitor = require(Shared.Util.Janitor)
 local SoundController = require(script.Parent.SoundController)
 local CameraController = require(script.Parent.CameraController)
 local HudController = require(script.Parent.HudController)
@@ -21,7 +21,7 @@ local AMBER = Color3.fromRGB(255, 165, 50)
 local PALE = Color3.fromRGB(255, 225, 160)
 local STEEL = Color3.fromRGB(190, 200, 220)
 
-local maid = Maid.new()
+local janitor = Janitor.new()
 local telegraphs: Folder
 local tint: ColorCorrectionEffect
 local predicted: { [Model]: number } = {}
@@ -383,18 +383,18 @@ function CombatVFXController.Init()
 	tint = Instance.new("ColorCorrectionEffect")
 	tint.Name = "OzPhaseTint"
 	tint.Parent = Lighting
-	maid:Give(telegraphs)
-	maid:Give(tint)
+	janitor:Add(telegraphs)
+	janitor:Add(tint)
 end
 
 function CombatVFXController.Start()
-	maid:Give(Bridge.onHit(onHit))
-	maid:Give(Bridge.onBoss(onBoss))
-	maid:Give(RunService.RenderStepped:Connect(stepWaves))
+	janitor:Add(Bridge.onHit(onHit))
+	janitor:Add(Bridge.onBoss(onBoss))
+	janitor:Add(RunService.RenderStepped:Connect(stepWaves))
 end
 
 function CombatVFXController.Destroy()
-	maid:Clean()
+	janitor:Cleanup()
 end
 
 return CombatVFXController

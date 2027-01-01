@@ -9,7 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Config = require(Shared.Config.CombatConfig)
 local Bridge = require(Shared.Network.NetworkBridge)
-local Maid = require(Shared.Util.Maid)
+local Janitor = require(Shared.Util.Janitor)
 
 local PANEL = Color3.fromRGB(16, 13, 10)
 local TRIM = Color3.fromRGB(122, 100, 66)
@@ -17,7 +17,7 @@ local PARCHMENT = Color3.fromRGB(228, 212, 178)
 
 type Bar = { frame: Frame, fill: Frame, ghost: Frame, value: number, trail: number }
 
-local maid = Maid.new()
+local janitor = Janitor.new()
 local gui: ScreenGui
 local health: Bar
 local stamina: Bar
@@ -78,9 +78,9 @@ local function set(b: Bar, ratio: number)
 	end
 end
 
-function HudController.vitals(hp: number, maxHp: number, sta: number, poise: number)
+function HudController.vitals(hp: number, maxHp: number, sta: number, poise: number, maxSta: number?)
 	set(health, hp / math.max(1, maxHp))
-	set(stamina, sta / Config.Stamina.max)
+	set(stamina, sta / math.max(1, maxSta or Config.Stamina.max))
 	-- Posture grows from the centre as it is damaged, and hides while intact.
 	local damage = math.clamp(1 - poise / Config.Poise.max, 0, 1)
 	posture.Visible = damage > 0.01
@@ -178,7 +178,7 @@ function HudController.Init()
 	local touch = game:GetService("UserInputService").TouchEnabled
 	gui.ResetOnSpawn = false
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-	maid:Give(gui)
+	janitor:Add(gui)
 
 	health = bar(gui, UDim2.new(0, 280, 0, 14), UDim2.fromOffset(20, 16), Color3.fromRGB(158, 40, 34))
 	stamina = bar(gui, UDim2.new(0, 230, 0, 10), UDim2.fromOffset(20, 36), Color3.fromRGB(86, 146, 78))
@@ -213,7 +213,7 @@ function HudController.Init()
 
 	local hint = text(gui, UDim2.fromOffset(640, 20), UDim2.new(1, -650, 0, 12), 16)
 	hint.TextXAlignment = Enum.TextXAlignment.Right
-	hint.Text = "Q lock · E examine · J journal · LMB combo · R heavy · RMB block · Space jump/roll · Shift sprint"
+	hint.Text = "Q lock · E examine · J journal · LMB combo · R heavy · RMB block · Space jump/roll · Shift sprint · I gear"
 	hint.Visible = not touch
 	task.delay(20, function()
 		TweenService:Create(hint, TweenInfo.new(2), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
@@ -221,8 +221,8 @@ function HudController.Init()
 end
 
 function HudController.Start()
-	maid:Give(Bridge.onBoss(onBoss))
-	maid:Give(RunService.RenderStepped:Connect(function(dt)
+	janitor:Add(Bridge.onBoss(onBoss))
+	janitor:Add(RunService.RenderStepped:Connect(function(dt: number)
 		for _, b in { health, stamina, bossBar } do
 			b.trail += (b.value - b.trail) * math.min(1, dt * 2.5)
 			b.ghost.Size = UDim2.fromScale(b.trail, 1)
@@ -231,7 +231,7 @@ function HudController.Start()
 end
 
 function HudController.Destroy()
-	maid:Clean()
+	janitor:Cleanup()
 end
 
 return HudController

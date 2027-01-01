@@ -238,8 +238,8 @@ function Animator.update(self: Rig, dt: number, view: View)
 		self.feet = self.feet:Lerp(Vector3.zero, math.min(1, dt * 10))
 	end
 	local legLength = 2
-	for _, side in { { "R", self.feet.Y }, { "L", self.feet.Z } } do
-		local prefix, lift = side[1] :: string, side[2] :: number
+	for _, side in { { "R" :: any, self.feet.Y :: any }, { "L" :: any, self.feet.Z :: any } } do
+		local prefix, lift = (side[1] :: any) :: string, (side[2] :: any) :: number
 		if lift > 0.02 then
 			local bend = math.deg(math.acos(math.clamp(1 - lift / legLength, -1, 1)))
 			add(prefix .. "Hip", v(bend, 0, 0))

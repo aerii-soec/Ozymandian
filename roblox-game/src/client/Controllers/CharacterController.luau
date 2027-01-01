@@ -1,5 +1,6 @@
 --!strict
--- Local prediction: runs the shared state machine, drives movement and reconciles with the server.
+-- Locomotion (walk, sprint, directional dodge) weighted by equip load, plus local combat prediction.
+-- The client predicts with the shared state machine; only intent is sent, and the server decides.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -9,7 +10,10 @@ local Config = require(Shared.Config.CombatConfig)
 local SM = require(Shared.Combat.CharacterStateMachine)
 local Hitbox = require(Shared.Combat.HitboxService)
 local Bridge = require(Shared.Network.NetworkBridge)
-local Maid = require(Shared.Util.Maid)
+local EquipLoad = require(Shared.Config.EquipLoadConfig)
+local Locomotion = require(Shared.Movement.Locomotion)
+local Types = require(Shared.Types.GameTypes)
+local Janitor = require(Shared.Util.Janitor)
 local LockState = require(script.Parent.LockState)
 local SoundController = require(script.Parent.SoundController)
 local CameraController = require(script.Parent.CameraController)
@@ -17,8 +21,8 @@ local HudController = require(script.Parent.HudController)
 local VFX = require(script.Parent.CombatVFXController)
 
 local player = Players.LocalPlayer
-local maid = Maid.new()
-local characterMaid = Maid.new()
+local janitor = Janitor.new()
+local characterJanitor = Janitor.new()
 
 export type Local = {
 	character: Model,
@@ -31,7 +35,10 @@ export type Local = {
 	seenSwing: number,
 	seenSeq: number,
 	serverState: string,
+	serverAction: string?,
 	frozenUntil: number,
+	heading: Vector3, -- flat unit direction of the current dodge or slide
+	dodgeDirection: Types.DodgeDirection,
 }
 
 local current: Local? = nil
@@ -64,9 +71,14 @@ function CharacterController.send(intent: SM.Intent)
 	if not l or l.humanoid.Health <= 0 then
 		return
 	end
-	local dir = moveDirection(l)
-	dir = if dir.Magnitude > 0.1 then dir.Unit else -l.root.CFrame.LookVector * Vector3.new(1, 0, 1)
-	if intent == "Slide" and (l.humanoid.FloorMaterial == Enum.Material.Air or moveDirection(l).Magnitude < 0.5) then
+	local move = moveDirection(l)
+	-- nil means "no input": a dodge becomes a backstep
+	local dir: Vector3? = if move.Magnitude > 0.1 then move.Unit else nil
+	local airborne = l.humanoid.FloorMaterial == Enum.Material.Air
+	if (intent == "Dodge" or intent == "Slide") and airborne then
+		return
+	end
+	if intent == "Slide" and move.Magnitude < 0.5 then
 		return
 	end
 	SM.send(l.machine, intent, dir, os.clock())
@@ -95,8 +107,12 @@ local function onState(p: Bridge.StatePayload)
 	end
 	local m = l.machine
 	local now = os.clock()
-	local entered = p.state ~= l.serverState
+	local entered = p.state ~= l.serverState or p.action ~= l.serverAction
 	l.serverState = p.state
+	l.serverAction = p.action
+	if p.maxStamina ~= m.maxStamina then
+		SM.setLoad(m, m.tier, p.maxStamina)
+	end
 
 	-- Server authority wins for interruptions.
 	if p.state == "Dead" then
@@ -107,17 +123,17 @@ local function onState(p: Bridge.StatePayload)
 		if entered and m.state ~= "Staggered" then
 			SM.stagger(m, now, p.duration)
 		end
-	elseif p.state == "BlockStun" then
-		if entered and m.state ~= "BlockStun" then
-			SM.enter(m, "BlockStun", now, p.duration)
+	elseif p.state == "Blocking" and p.action == "Stun" then
+		if entered and m.action ~= "Stun" then
+			SM.enter(m, "Blocking", now, p.duration, "Stun")
 		end
-	elseif p.rejected and p.ack >= l.sentSeq and not SM.isLocomotion(m.state) and m.state ~= "Block" and m.state ~= "Staggered" then
+	elseif p.rejected and p.ack >= l.sentSeq and m.state ~= "Idle" and m.state ~= "Blocking" and m.state ~= "Staggered" then
 		m.buffer = nil
 		SM.enter(m, "Idle", now)
 	end
 
-	if p.rebuke > 0 then
-		m.rebukeUntil = math.max(m.rebukeUntil, now + p.rebuke)
+	if p.riposte > 0 then
+		m.rebukeUntil = math.max(m.rebukeUntil, now + p.riposte)
 	end
 	-- Only accept stamina once the server has seen our latest input, otherwise the bar jitters.
 	if p.ack >= l.sentSeq then
@@ -136,7 +152,8 @@ local function preSimulation(dt: number)
 	if h.Health <= 0 and m.state ~= "Dead" then
 		SM.kill(m, now)
 	end
-	SM.step(m, now, dt, moveDirection(l).Magnitude > 0.1)
+	local move = moveDirection(l)
+	SM.step(m, now, dt, move.Magnitude > 0.1)
 
 	-- One-shot feedback on transitions.
 	if m.swingId ~= l.seenSwing then
@@ -154,11 +171,16 @@ local function preSimulation(dt: number)
 	end
 	if m.seq ~= l.seenSeq then
 		l.seenSeq = m.seq
-		if m.state == "DodgeRoll" or m.state == "Slide" then
+		if m.state == "Dodging" then
+			local look = r.CFrame.LookVector * Vector3.new(1, 0, 1)
+			look = if look.Magnitude > 0.05 then look.Unit else Vector3.new(0, 0, -1)
+			local dir: Vector3? = m.dir
+			l.heading = dir or -look
+			l.dodgeDirection = Locomotion.direction(look.X, look.Z, l.heading.X, l.heading.Z)
 			SoundController.play("Dodge", r.Position)
-			VFX.dashWind(r, m.dir)
+			VFX.dashWind(r, l.heading)
 		end
-		if m.state == "DodgeRoll" or m.state == "Staggered" or m.state == "Dead" then
+		if m.state == "Dodging" or m.state == "Staggered" or m.state == "Dead" then
 			if attackListener then
 				attackListener(nil, 0)
 			end
@@ -168,40 +190,42 @@ local function preSimulation(dt: number)
 		end
 	end
 
-	local t = now - m.enteredAt
+	local profile = SM.profile(m)
+	local state = m.state
 	local speed = 0
-	local dir: Vector3 = m.dir or Vector3.zero
-	if m.state == "DodgeRoll" and t < Config.Dodge.travel then
-		-- linear ease-out whose integral equals Config.Dodge.distance
-		speed = 2 * Config.Dodge.distance / Config.Dodge.travel * (1 - math.max(0, t) / Config.Dodge.travel)
-	elseif m.state == "Slide" then
-		speed = Config.Slide.startSpeed + (Config.Slide.endSpeed - Config.Slide.startSpeed) * t / Config.Slide.duration
+	if state == "Dodging" then
+		local t = now - m.enteredAt
+		if m.action == "Slide" then
+			speed = Config.Slide.startSpeed + (Config.Slide.endSpeed - Config.Slide.startSpeed) * t / Config.Slide.duration
+		else
+			speed = Locomotion.dodgeSpeed(m.tier, m.action == "Backstep", t)
+		end
 	end
 	l.dash.Enabled = speed > 0
-	l.dash.PlaneVelocity = Vector2.new(dir.X, dir.Z) * speed
+	l.dash.PlaneVelocity = Vector2.new(l.heading.X, l.heading.Z) * speed
 
-	local move = Config.Move
-	local state = m.state
-	if state == "LightAttackCombo" then
-		h.WalkSpeed = move.attack
-	elseif state == "HeavyAttack" then
-		h.WalkSpeed = move.charge
-	elseif state == "Parry" or state == "Block" or state == "BlockStun" then
-		h.WalkSpeed = move.block
+	local tuning = Config.Move
+	if state == "LightAttacking" or state == "Riposting" then
+		h.WalkSpeed = math.min(tuning.attack, profile.walk)
+	elseif state == "HeavyAttacking" then
+		h.WalkSpeed = math.min(tuning.charge, profile.walk)
+	elseif state == "Parrying" or state == "Blocking" then
+		h.WalkSpeed = math.min(tuning.block, profile.walk)
 	elseif state == "Staggered" or state == "Dead" then
-		h.WalkSpeed = move.stagger
-	elseif m.sprintHeld and m.stamina > 0 then
-		h.WalkSpeed = move.sprint
+		h.WalkSpeed = tuning.stagger
+	elseif m.gait == "Sprint" then
+		h.WalkSpeed = profile.sprint
 	else
-		h.WalkSpeed = move.walk
+		h.WalkSpeed = profile.walk
 	end
 
 	-- Face the camera while fighting so that strafing and hit volumes line up with aim.
-	local fighting = state == "LightAttackCombo" or state == "HeavyAttack" or state == "Parry" or state == "Block" or state == "BlockStun"
-	-- Locked on: always face the target so that A/D circle it. Rolls and slides keep their own heading.
+	local fighting = SM.isAttacking(m) or m.charging or state == "Parrying" or state == "Blocking"
+	-- Locked on: face the target so that A/D circle it. Sprinting and dodging keep their own heading.
 	local target = LockState.target
-	local free = state ~= "DodgeRoll" and state ~= "Slide" and state ~= "Staggered" and state ~= "Dead"
-	h.AutoRotate = SM.isLocomotion(state) and target == nil
+	local sprinting = state == "Idle" and m.gait == "Sprint"
+	local free = state ~= "Dodging" and state ~= "Staggered" and state ~= "Dead" and not sprinting
+	h.AutoRotate = state == "Idle" and (target == nil or sprinting)
 	local camera = workspace.CurrentCamera
 	local look: Vector3? = nil
 	if target and free then
@@ -213,19 +237,19 @@ local function preSimulation(dt: number)
 		r.CFrame = r.CFrame:Lerp(CFrame.lookAt(r.Position, r.Position + look), math.min(1, dt * 14))
 	end
 
-	-- No jumping near enemies (Space rolls there instead).
-	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, not LockState.inCombatZone(r.Position))
+	-- No jumping near enemies (Space rolls there instead) or when overloaded.
+	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, m.tier ~= "Overloaded" and not LockState.inCombatZone(r.Position))
 
 	local fov = 70
-	if state == "DodgeRoll" or state == "Slide" then
+	if state == "Dodging" and m.action ~= "Stumble" then
 		fov = 80
-	elseif state == "Sprinting" then
+	elseif sprinting then
 		fov = 77
 	elseif m.charging then
 		fov = 63
 	end
 	CameraController.setFov(fov)
-	HudController.vitals(h.Health, h.MaxHealth, m.stamina, m.poise)
+	HudController.vitals(h.Health, h.MaxHealth, m.stamina, m.poise, m.maxStamina)
 end
 
 -- Blade tracing runs after physics so attachments reflect this frame's pose.
@@ -247,17 +271,29 @@ local function postSimulation()
 	end)
 end
 
+local function loadFromAttributes(): (Types.EquipLoadTier, number)
+	local tier = player:GetAttribute("OZ_Tier")
+	local maxStamina = player:GetAttribute("OZ_MaxStamina")
+	local known: any = "Medium"
+	if type(tier) == "string" and (EquipLoad.Tiers :: any)[tier] then
+		known = tier
+	end
+	return known, if type(maxStamina) == "number" then maxStamina else Config.Stamina.max
+end
+
 local function onCharacter(character: Model)
-	characterMaid:Clean()
-	current = nil
-	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
-	local root = character:WaitForChild("HumanoidRootPart") :: BasePart
+	characterJanitor:Cleanup()
+	local humanoid = character:WaitForChild("Humanoid", 15)
+	local root = character:WaitForChild("HumanoidRootPart", 15)
+	if player.Character ~= character or not humanoid or not humanoid:IsA("Humanoid") or not root or not root:IsA("BasePart") then
+		return
+	end
 	humanoid.UseJumpPower = true
 	humanoid.JumpPower = Config.Move.jumpPower
 
-	local attachment = characterMaid:Give(Instance.new("Attachment"))
+	local attachment = characterJanitor:Add(Instance.new("Attachment"))
 	attachment.Parent = root
-	local dash = characterMaid:Give(Instance.new("LinearVelocity"))
+	local dash = characterJanitor:Add(Instance.new("LinearVelocity"))
 	dash.Attachment0 = attachment
 	dash.RelativeTo = Enum.ActuatorRelativeTo.World
 	dash.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
@@ -267,11 +303,24 @@ local function onCharacter(character: Model)
 	dash.Enabled = false
 	dash.Parent = root
 
+	local tier: any, maxStamina = loadFromAttributes()
 	local l: Local = {
-		character = character, humanoid = humanoid, root = root, machine = SM.new(os.clock()), dash = dash,
-		trace = nil, sentSeq = sequence, seenSwing = 0, seenSeq = 0, serverState = "Idle", frozenUntil = 0,
+		character = character, humanoid = humanoid, root = root, machine = SM.new(os.clock(), tier, maxStamina), dash = dash,
+		trace = nil, sentSeq = sequence, seenSwing = 0, seenSeq = 0, serverState = "Idle", serverAction = nil,
+		frozenUntil = 0, heading = Vector3.new(0, 0, 1), dodgeDirection = "Back",
 	}
 	current = l
+	local function reload()
+		local newTier: any, newMax = loadFromAttributes()
+		SM.setLoad(l.machine, newTier, newMax)
+	end
+	characterJanitor:Add(player:GetAttributeChangedSignal("OZ_Tier"):Connect(reload))
+	characterJanitor:Add(player:GetAttributeChangedSignal("OZ_MaxStamina"):Connect(reload))
+	characterJanitor:Add(function()
+		if current == l then
+			current = nil
+		end
+	end)
 
 	local weapon = character:WaitForChild("OzWeapon", 10)
 	if weapon and current == l then
@@ -283,18 +332,21 @@ end
 function CharacterController.Init() end
 
 function CharacterController.Start()
-	maid:Give(Bridge.onState(onState))
-	maid:Give(RunService.PreSimulation:Connect(preSimulation))
-	maid:Give(RunService.PostSimulation:Connect(postSimulation))
-	maid:Give(player.CharacterAdded:Connect(onCharacter))
+	janitor:Add(Bridge.onState(onState))
+	janitor:Add(RunService.PreSimulation:Connect(preSimulation))
+	janitor:Add(RunService.PostSimulation:Connect(postSimulation))
+	janitor:Add(player.CharacterAdded:Connect(onCharacter))
+	janitor:Add(player.CharacterRemoving:Connect(function()
+		characterJanitor:Cleanup()
+	end))
+	janitor:Add(characterJanitor)
 	if player.Character then
-		task.spawn(onCharacter, player.Character)
+		janitor:Add(task.spawn(onCharacter, player.Character))
 	end
 end
 
 function CharacterController.Destroy()
-	characterMaid:Clean()
-	maid:Clean()
+	janitor:Cleanup()
 end
 
 return CharacterController

@@ -32,6 +32,68 @@ function LockMath.frame(player: Vector3, target: Vector3): Framing
 	return { position = position, lookAt = position + look.Unit * 10 }
 end
 
+export type Target = {
+	point: Vector3,
+	range: number, -- acquire distance along the ground
+	bonus: number, -- subtracted from the score (bosses)
+}
+
+-- Signed ground-plane angle in degrees between the camera's facing and `point`: positive is to the right.
+function LockMath.screenAngle(eye: Vector3, look: Vector3, point: Vector3): number
+	local fx, fz = look.X, look.Z
+	local tx, tz = point.X - eye.X, point.Z - eye.Z
+	local f, t = math.sqrt(fx * fx + fz * fz), math.sqrt(tx * tx + tz * tz)
+	if f < 1e-4 or t < 1e-4 then
+		return 0
+	end
+	fx, fz, tx, tz = fx / f, fz / f, tx / t, tz / t
+	local dot = math.clamp(fx * tx + fz * tz, -1, 1)
+	local side = fx * tz - fz * tx -- facing -Z, +X is to the right
+	local angle = math.deg(math.acos(dot))
+	return if side < 0 then -angle else angle
+end
+
+-- Lowest score wins: 0.6 * (screen angle / cone) + 0.4 * (distance / range) - bonus.
+-- `visible` (a raycast) is only asked about targets that would otherwise win.
+function LockMath.best(
+	origin: Vector3, eye: Vector3, look: Vector3, targets: { Target }, cone: number, visible: ((number) -> boolean)?
+): number?
+	local scored: { { index: number, score: number } } = {}
+	for i, target in targets do
+		local dx, dz = target.point.X - origin.X, target.point.Z - origin.Z
+		local distance = math.sqrt(dx * dx + dz * dz)
+		local angle = math.abs(LockMath.screenAngle(eye, look, target.point))
+		if distance <= target.range and angle <= cone then
+			table.insert(scored, { index = i, score = 0.6 * angle / cone + 0.4 * distance / target.range - target.bonus })
+		end
+	end
+	table.sort(scored, function(a, b)
+		return a.score < b.score
+	end)
+	for _, entry in scored do
+		if not visible or visible(entry.index) then
+			return entry.index
+		end
+	end
+	return nil
+end
+
+-- The next target across the screen from `current`, in `direction` (1 = right, -1 = left).
+function LockMath.adjacent(
+	eye: Vector3, current: Vector3, points: { Vector3 }, direction: number, visible: ((number) -> boolean)?
+): number?
+	local look = current - eye
+	local best: number? = nil
+	local bestAngle = 120
+	for i, point in points do
+		local angle = LockMath.screenAngle(eye, look, point) * direction
+		if angle > 0.5 and angle < bestAngle and (not visible or visible(i)) then
+			best, bestAngle = i, angle
+		end
+	end
+	return best
+end
+
 local COMPASS = { "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west" }
 
 -- Compass name of the direction from `from` to `to` (north is -Z).

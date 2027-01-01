@@ -15,6 +15,8 @@ for f in sorted((src / "shared").rglob("*.luau")):
 for f in sorted((src / "server" / "Services").glob("*.luau")):
     register(f, "Server/Services/" + f.stem)
 register(src / "server" / "Main.server.luau", "Server/Main")
+register(src / "server" / "Data" / "ProfileSchema.luau", "Server/Data/ProfileSchema")
+register(here / "fake_profileservice.luau", "Server/Vendor/ProfileService")
 register(src / "StanzaData.luau", "Stanzas/StanzaData")
 for f in sorted((src / "client" / "Controllers").glob("*.luau")):
     register(f, "Client/Controllers/" + f.stem)

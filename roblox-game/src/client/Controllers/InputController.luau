@@ -3,7 +3,7 @@
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Maid = require(ReplicatedStorage.Ozymandian.Shared.Util.Maid)
+local Janitor = require(ReplicatedStorage.Ozymandian.Shared.Util.Janitor)
 local SM = require(ReplicatedStorage.Ozymandian.Shared.Combat.CharacterStateMachine)
 local CharacterController = require(script.Parent.CharacterController)
 local LockState = require(script.Parent.LockState)
@@ -28,7 +28,7 @@ local MOUSE: { [Enum.UserInputType]: Binding } = {
 	[Enum.UserInputType.MouseButton2] = block,
 }
 
-local maid = Maid.new()
+local janitor = Janitor.new()
 local InputController = {}
 
 local function lookup(input: InputObject): Binding?
@@ -38,7 +38,7 @@ end
 function InputController.Init() end
 
 function InputController.Start()
-	maid:Give(UserInputService.InputBegan:Connect(function(input, processed)
+	janitor:Add(UserInputService.InputBegan:Connect(function(input, processed)
 		-- Default bindings mark Space, Shift and gamepad buttons "processed", so only UI clicks are filtered.
 		if processed and input.UserInputType == Enum.UserInputType.MouseButton1 then
 			return
@@ -58,7 +58,7 @@ function InputController.Start()
 		end
 		CharacterController.send(binding.down)
 	end))
-	maid:Give(UserInputService.InputEnded:Connect(function(input)
+	janitor:Add(UserInputService.InputEnded:Connect(function(input)
 		local binding = lookup(input)
 		if binding and binding.up then
 			CharacterController.send(binding.up)
@@ -67,7 +67,7 @@ function InputController.Start()
 end
 
 function InputController.Destroy()
-	maid:Clean()
+	janitor:Cleanup()
 end
 
 return InputController

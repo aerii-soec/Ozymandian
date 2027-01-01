@@ -1,6 +1,5 @@
 --!strict
 -- Server authority: state machines, hit registration, damage, posture and replication.
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
@@ -10,8 +9,8 @@ local Config = require(Shared.Config.CombatConfig)
 local SM = require(Shared.Combat.CharacterStateMachine)
 local Hitbox = require(Shared.Combat.HitboxService)
 local Bridge = require(Shared.Network.NetworkBridge)
-local Maid = require(Shared.Util.Maid)
-local WeaponBuilder = require(Shared.Assets.WeaponBuilder)
+local Janitor = require(Shared.Util.Janitor)
+local Types = require(Shared.Types.GameTypes)
 local Validation = require(script.Parent.ValidationService)
 
 export type Combatant = {
@@ -25,6 +24,8 @@ export type Combatant = {
 	onParried: ((defender: Combatant) -> ())?,
 	record: Validation.Record?,
 	reach: number,
+	damageMultiplier: number,
+	contributors: { [Player]: boolean }, -- everyone who damaged this enemy
 	hits: { [Model]: boolean }, -- whitelist: one registration per target per swing
 	swingId: number,
 	sweptTo: number,
@@ -37,7 +38,8 @@ export type Combatant = {
 
 local combatants: { [Model]: Combatant } = {}
 local byPlayer: { [Player]: Combatant } = {}
-local maid = Maid.new()
+local janitor = Janitor.new()
+local defeatedListeners: { (Combatant, number) -> () } = {}
 
 local CombatService = {}
 
@@ -58,7 +60,7 @@ local function publish(c: Combatant, m: SM.Machine, previous: SM.State)
 	model:SetAttribute("OZ_Seq", m.seq) -- set last: clients react to this
 	c.dirty = true
 
-	if (m.state == "DodgeRoll" or m.state == "Slide") and previous ~= m.state then
+	if m.state == "Dodging" and previous ~= m.state then
 		if c.record then
 			c.record.burstUntil = os.clock() + 1.2
 		end
@@ -75,7 +77,7 @@ function CombatService.register(model: Model, player: Player?): Combatant?
 	local c: Combatant = {
 		model = model, humanoid = humanoid, root = root, player = player, machine = nil,
 		receive = nil, onParried = nil, record = nil,
-		reach = Config.Weapon.fallbackReach, hits = {}, swingId = 0, sweptTo = 0,
+		reach = Config.Weapon.fallbackReach, damageMultiplier = 1, contributors = {}, hits = {}, swingId = 0, sweptTo = 0,
 		ack = 0, dirty = true, rejected = false, lastSync = 0, snapshot = "",
 	}
 	combatants[model] = c
@@ -83,8 +85,8 @@ function CombatService.register(model: Model, player: Player?): Combatant?
 	return c
 end
 
-function CombatService.giveMachine(c: Combatant)
-	local machine = SM.new(os.clock())
+function CombatService.giveMachine(c: Combatant, tier: Types.EquipLoadTier?, maxStamina: number?)
+	local machine = SM.new(os.clock(), tier, maxStamina)
 	machine.onChanged = function(m, previous)
 		publish(c, m, previous)
 	end
@@ -93,7 +95,30 @@ function CombatService.giveMachine(c: Combatant)
 end
 
 function CombatService.unregister(model: Model)
+	local c = combatants[model]
 	combatants[model] = nil
+	if c and c.player and byPlayer[c.player] == c then
+		byPlayer[c.player] = nil
+	end
+end
+
+function CombatService.setPlayerCombatant(player: Player, c: Combatant)
+	byPlayer[player] = c
+end
+
+function CombatService.combatantOf(player: Player): Combatant?
+	return byPlayer[player]
+end
+
+function CombatService.onDefeated(listener: (Combatant, number) -> ())
+	table.insert(defeatedListeners, listener)
+end
+
+-- Called once by whoever owns an enemy's death.
+function CombatService.defeated(enemy: Combatant, reward: number)
+	for _, listener in defeatedListeners do
+		task.spawn(listener, enemy, reward)
+	end
 end
 
 function CombatService.alivePlayers(): { Combatant }
@@ -123,6 +148,9 @@ function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: S
 	local now = os.clock()
 	if attacker.machine then
 		attacker.machine.lastCombat = now
+	end
+	if attacker.player and not victim.player then
+		victim.contributors[attacker.player] = true
 	end
 	if victim.receive then
 		victim.receive(attacker, hit, heavy, where)
@@ -207,7 +235,7 @@ local function resolveSwing(c: Combatant, m: SM.Machine, now: number, dt: number
 		c.hits[model] = true
 		local contact = part.Position:Lerp(c.root.Position, math.min(0.5, 1.5 / math.max(1, (part.Position - c.root.Position).Magnitude)))
 		CombatService.dealDamage(c, other, {
-			damage = Config.damage(m.motion), poise = attack.poise, guard = attack.guard,
+			damage = math.floor(Config.damage(m.motion) * c.damageMultiplier), poise = attack.poise, guard = attack.guard,
 			unblockable = false, unparryable = false,
 		}, attack.heavy, contact)
 		if not SM.isAttacking(m) then
@@ -222,14 +250,14 @@ local function sync(c: Combatant, m: SM.Machine, now: number)
 		return
 	end
 	local health = math.ceil(c.humanoid.Health)
-	local snapshot = `{math.floor(m.stamina)}:{math.floor(m.poise)}:{health}`
+	local snapshot = `{math.floor(m.stamina)}:{math.floor(m.poise)}:{health}:{m.maxStamina}`
 	if not c.dirty and (snapshot == c.snapshot or now - c.lastSync < 0.1) then
 		return
 	end
 	Bridge.syncState(player, {
-		state = m.state, duration = m.duration, stamina = m.stamina, poise = m.poise,
+		state = m.state, action = m.action, duration = m.duration, stamina = m.stamina, maxStamina = m.maxStamina, poise = m.poise,
 		health = c.humanoid.Health, maxHealth = c.humanoid.MaxHealth, ack = c.ack,
-		rebuke = math.max(0, m.rebukeUntil - now), rejected = c.rejected,
+		riposte = math.max(0, m.rebukeUntil - now), rejected = c.rejected,
 	})
 	c.dirty, c.rejected, c.lastSync, c.snapshot = false, false, now, snapshot
 end
@@ -253,100 +281,31 @@ local function step(dt: number)
 		if c.player then
 			resolveSwing(c, m, now, dt)
 			if c.record and c.humanoid.Health > 0 then
-				Validation.movement(c.record, model, c.humanoid, c.root, now)
+				Validation.movement(c.record, model, c.humanoid, c.root, m.tier, now)
 			end
 		end
 		sync(c, m, now)
 	end
 end
 
-local function onCharacter(player: Player, character: Model)
-	while not character:IsDescendantOf(workspace) do
-		character.AncestryChanged:Wait()
-	end
-	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
-	local root = character:WaitForChild("HumanoidRootPart") :: BasePart
-	character:WaitForChild(if humanoid.RigType == Enum.HumanoidRigType.R15 then "RightHand" else "Right Arm")
-	task.wait(0.2) -- let avatar scaling settle before welding
-	if player.Character ~= character then
-		return
-	end
-	local regen = character:FindFirstChild("Health") -- default passive regeneration
-	if regen then
-		regen:Destroy()
-	end
-	humanoid.MaxHealth = Config.Health
-	humanoid.Health = Config.Health
-	humanoid.UseJumpPower = true
-	humanoid.JumpPower = Config.Move.jumpPower
-	WeaponBuilder.equip(character, Config.HasShield)
-
-	local c = CombatService.register(character, player)
-	if not c then
-		return
-	end
-	c.record = Validation.newRecord(root.Position, os.clock())
-	c.reach = Hitbox.measureReach(character)
-	byPlayer[player] = c
-	CombatService.giveMachine(c)
-	humanoid.Died:Connect(function()
-		if c.machine then
-			SM.kill(c.machine, os.clock())
-			sync(c, c.machine, os.clock())
-		end
-	end)
-end
-
-local function onPlayer(player: Player)
-	player.DevEnableMouseLock = false -- Shift is sprint, not shift-lock
-	player.CharacterAdded:Connect(function(character)
-		onCharacter(player, character)
-	end)
-	player.CharacterRemoving:Connect(function(character)
-		combatants[character] = nil
-		byPlayer[player] = nil
-	end)
-	if player.Character then
-		task.spawn(onCharacter, player, player.Character)
-	end
-end
-
-local function onAction(player: Player, intent: unknown, dir: unknown, seq: unknown)
-	local c = byPlayer[player]
-	if not c or c.humanoid.Health <= 0 then
-		return
-	end
-	local m, record = c.machine, c.record
-	if not m or not record then
-		return
-	end
-	local now = os.clock()
-	local valid, direction, sequence = Validation.action(record, c.root, intent, dir, seq, now)
-	if not valid then
-		return
-	end
-	c.ack = math.max(c.ack, sequence)
-	SM.send(m, valid, direction, now)
-end
-
+-- Remotes are created here; player lifecycle and intent intake live in CharacterService.
 function CombatService.Init()
 	Bridge.Init()
 end
 
 function CombatService.Start()
-	maid:Give(Bridge.onAction(onAction))
-	maid:Give(RunService.Heartbeat:Connect(step))
-	maid:Give(Players.PlayerAdded:Connect(onPlayer))
-	maid:Give(Players.PlayerRemoving:Connect(function(player)
-		byPlayer[player] = nil
-	end))
-	for _, player in Players:GetPlayers() do
-		task.spawn(onPlayer, player)
+	janitor:Add(RunService.Heartbeat:Connect(step))
+end
+
+function CombatService.sync(c: Combatant)
+	local m = c.machine
+	if m then
+		sync(c, m, os.clock())
 	end
 end
 
 function CombatService.Destroy()
-	maid:Clean()
+	janitor:Cleanup()
 end
 
 return CombatService

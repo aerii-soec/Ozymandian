@@ -9,12 +9,12 @@ local Shared = ReplicatedStorage.Ozymandian.Shared
 local Config = require(Shared.Config.CombatConfig)
 local Assets = require(Shared.Config.AssetIds)
 local Animator = require(Shared.Assets.ProceduralAnimator)
-local Maid = require(Shared.Util.Maid)
+local Janitor = require(Shared.Util.Janitor)
 local CharacterController = require(script.Parent.CharacterController)
 local BossAnimator = require(script.Parent.BossAnimator)
 
 local player = Players.LocalPlayer
-local maid = Maid.new()
+local janitor = Janitor.new()
 
 local tracks: { [string]: AnimationTrack } = {}
 local rigs: { [Model]: Animator.Rig } = {}
@@ -24,9 +24,19 @@ local remote: { [Model]: { seq: number, at: number } } = {}
 local AnimationController = {}
 
 local VIEW_STATE: { [string]: string } = {
-	LightAttackCombo = "Attack", HeavyAttack = "Attack", DodgeRoll = "Dodge", Slide = "Slide",
-	Parry = "Block", Block = "Block", BlockStun = "BlockStun", Staggered = "Stagger",
+	LightAttacking = "Attack", HeavyAttacking = "Attack", Riposting = "Attack",
+	Parrying = "Block", Blocking = "Block", Staggered = "Stagger",
 }
+
+-- The procedural pose names for states that depend on the action as well.
+local function viewState(state: string, action: string?): string
+	if state == "Dodging" then
+		return if action == "Slide" then "Slide" elseif action == "Stumble" then "Free" else "Dodge"
+	elseif state == "Blocking" and action == "Stun" then
+		return "BlockStun"
+	end
+	return VIEW_STATE[state] or "Free"
+end
 
 local function loadTracks(character: Model)
 	table.clear(tracks)
@@ -35,7 +45,7 @@ local function loadTracks(character: Model)
 	if not animator or not animator:IsA("Animator") then
 		return
 	end
-	local ids = if humanoid.RigType == Enum.HumanoidRigType.R15 then Assets.Animations.R15 else Assets.Animations.R6
+	local ids: any = if humanoid.RigType == Enum.HumanoidRigType.R15 then Assets.Animations.R15 else Assets.Animations.R6
 	for name, id in ids do
 		if id == "" then
 			continue
@@ -94,15 +104,15 @@ local function viewFor(model: Model, humanoid: Humanoid, now: number): Animator.
 	local l = CharacterController.get()
 	if l and model == l.character then
 		local m = l.machine
-		local state = if m.charging then "Charge" else VIEW_STATE[m.state] or "Free"
+		local state = if m.charging then "Charge" else viewState(m.state, m.action)
 		return {
 			state = state, action = m.action, t = now - m.enteredAt, startup = m.startup,
-			dodgeDir = m.dir or Vector3.zero, strafe = not humanoid.AutoRotate,
+			dodgeDir = l.heading, strafe = not humanoid.AutoRotate,
 		}
 	end
 	local seq = model:GetAttribute("OZ_Seq")
 	local sequence = if type(seq) == "number" then seq else 0
-	local info = remote[model]
+	local info: any = remote[model]
 	if not info or info.seq ~= sequence then
 		info = { seq = sequence, at = now }
 		remote[model] = info
@@ -112,7 +122,7 @@ local function viewFor(model: Model, humanoid: Humanoid, now: number): Animator.
 	local startup = model:GetAttribute("OZ_Startup")
 	local dir = model:GetAttribute("OZ_Dir")
 	local state = if model:GetAttribute("OZ_Charging") == true then "Charge"
-		else VIEW_STATE[if type(raw) == "string" then raw else "Idle"] or "Free"
+		else viewState(if type(raw) == "string" then raw else "Idle", if type(action) == "string" then action else nil)
 	return {
 		state = state, action = if type(action) == "string" then action else nil, t = now - info.at,
 		startup = if type(startup) == "number" then startup else 0,
@@ -186,15 +196,15 @@ function AnimationController.Init()
 end
 
 function AnimationController.Start()
-	maid:Give(RunService.PreSimulation:Connect(preSimulation))
-	maid:Give(player.CharacterAdded:Connect(loadTracks))
+	janitor:Add(RunService.PreSimulation:Connect(preSimulation))
+	janitor:Add(player.CharacterAdded:Connect(loadTracks))
 	if player.Character then
 		task.spawn(loadTracks, player.Character)
 	end
 end
 
 function AnimationController.Destroy()
-	maid:Clean()
+	janitor:Cleanup()
 end
 
 return AnimationController
