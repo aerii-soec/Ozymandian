@@ -123,6 +123,10 @@ local function spawnInto(enemy: Enemy)
 		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	end)
 	model.Parent = workspace
+	if spec.mobile or spec.persistentDeath then
+		local at = enemy.home.Position
+		model:SetAttribute("OZ_MasterySource", `{spec.name}/{math.round(at.X)}/{math.round(at.Z)}`)
+	end
 	local c = CombatService.register(model, nil)
 	if not c then
 		return

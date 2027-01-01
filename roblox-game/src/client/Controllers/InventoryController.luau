@@ -170,7 +170,7 @@ local function setOpen(open: boolean)
 end
 
 function InventoryController.toggle()
-	setOpen(not gui.Enabled)
+	if game:GetService("Players").LocalPlayer:GetAttribute("OZ_SlotEpoch") then setOpen(not gui.Enabled) end
 end
 
 function InventoryController.Init()
@@ -226,6 +226,7 @@ end
 
 function InventoryController.Start()
 	janitor:Add(ProfileController.onChanged(render))
+	janitor:Add(game:GetService("Players").LocalPlayer.CharacterRemoving:Connect(function() setOpen(false) end))
 	ContextActionService:BindAction(ACTION, function(_, state)
 		if state ~= Enum.UserInputState.Begin or UserInputService:GetFocusedTextBox() then
 			return Enum.ContextActionResult.Pass

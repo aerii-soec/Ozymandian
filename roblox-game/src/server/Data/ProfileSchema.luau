@@ -26,7 +26,7 @@ function ProfileSchema.template(): Types.ProfileData
 		Version = VERSION,
 		ClassId = "Legacy", Appearance = "Ochre", Baseline = Classes.baseline("Legacy"),
 		Created = true, IntroCompleted = true, ChapterCompleted = false,
-		Unspent = 0, Mastery = {}, Avatar = {},
+		Unspent = 0, Mastery = {}, MasteryHistory = {}, Avatar = {},
 		StarterGranted = false,
 		Progression = ProgressionFlags.template(),
 		NextUid = 1,

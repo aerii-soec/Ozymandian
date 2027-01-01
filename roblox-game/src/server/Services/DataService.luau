@@ -27,6 +27,10 @@ local loading: { [Player]: boolean } = {}
 local listeners: { [string]: { Listener } } = { loaded = {}, changed = {}, releasing = {} }
 
 local DataService = {}
+local returnAllowed: ((Player) -> boolean)? = nil
+function DataService.setReturnGuard(guard: (Player) -> boolean)
+	returnAllowed = guard
+end
 local selected: { [Player]: { slot: number, epoch: number } } = {}
 local pending: { [Player]: { index: number, revision: number, nonce: number, expires: number } } = {}
 local writing: { [Player]: boolean } = {}
@@ -225,7 +229,7 @@ local function rosterRequest(player: Player, request: any): any
 	if action == "List" then return roster(account) end
 	if request.revision ~= account.Revision then return {ok=false, error="StaleCharacter"} end
 	if action == "Return" then
-		if not selected[player] or not player:GetAttribute("OZ_Resting") or player:GetAttribute("OZ_Arena")
+		if not selected[player] or not returnAllowed or not returnAllowed(player) or not player:GetAttribute("OZ_Resting") or player:GetAttribute("OZ_Arena")
 			or player:GetAttribute("OZ_Role") ~= "Solo" then return {ok=false, error="NotResting"} end
 		local character = player.Character
 		local hum = character and character:FindFirstChildOfClass("Humanoid")

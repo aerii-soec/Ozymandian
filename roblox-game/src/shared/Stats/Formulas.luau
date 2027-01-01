@@ -139,6 +139,7 @@ function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
 	local weight = Formulas.weight(data.Inventory, data.Equipment)
 	return {
 		maxHealth = math.floor(health),
+		artMana = if class == "Mace" then 12 elseif class == "Staff" or class == "Catalyst" then 15 else 0,
 		maxMana = math.floor(50 + intellect * 5),
 		magicMultiplier = (1 + 0.035 * intellect) * (if weaponMet then 1 else Formulas.UnmetEffectiveness),
 		resistance = resistance,

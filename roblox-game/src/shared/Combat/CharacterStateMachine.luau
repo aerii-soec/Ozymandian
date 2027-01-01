@@ -56,6 +56,7 @@ export type HitInfo = {
 	guard: number,
 	unblockable: boolean,
 	unparryable: boolean,
+	magic: boolean?,
 }
 
 export type Outcome = "Evaded" | "Parried" | "Blocked" | "GuardBroken" | "Hit" | "Staggered" | "Ignored"

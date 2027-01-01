@@ -5,6 +5,12 @@ local Mastery = {}
 Mastery.Families = {"Blade","Dagger","Spear","Great","Axe","Warhammer","Bow","Mace","Staff","Catalyst"}
 Mastery.Thresholds = {10,20,30,40}
 Mastery.Max = 50
+-- Provisional discovery routes use existing personal monuments, independent of acquisition order.
+Mastery.Discovery = {
+	ruin_sword = "Pedestal", sand_dagger = "Visage", pilgrim_spear = "Colonnade",
+	colossus_greatsword = "Legs", threshold_bow = "Obelisk", pilgrim_censer_mace = "Visage",
+	glass_apprentice_staff = "Obelisk", rite_of_embers = "Colonnade",
+} :: { [string]: string }
 
 function Mastery.cost(rank: number): number
 	return 40 + rank * 4
@@ -51,8 +57,10 @@ function Mastery.allowed(data: Types.ProfileData, weaponId: string, index: numbe
 	local family, slot = Mastery.equipped(data)
 	local required = Mastery.Thresholds[index]
 	if not family or not slot or slot.itemId ~= weaponId or not required then return false end
+	local site = Mastery.Discovery[weaponId]
 	local row = data.Mastery[family]
 	return row ~= nil and row.rank >= required and (index ~= 4 or slot.upgradeLevel >= 1
+		or (site ~= nil and data.DiscoveredLocations[site] == true)
 		or data.DiscoveredLocations["Signature:" .. weaponId] == true)
 end
 

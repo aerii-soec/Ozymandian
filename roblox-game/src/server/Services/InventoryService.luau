@@ -8,6 +8,7 @@ local Config = require(Shared.Config.CombatConfig)
 local Types = require(Shared.Types.GameTypes)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Formulas = require(Shared.Stats.Formulas)
+local Classes = require(Shared.Data.ClassDatabase)
 local SM = require(Shared.Combat.CharacterStateMachine)
 local ItemDatabase = require(Shared.Data.ItemDatabase)
 local ItemLore = require(Shared.Data.ItemLoreDatabase)
@@ -31,6 +32,10 @@ function InventoryService.recalculate(player: Player, heal: boolean?)
 		return
 	end
 	local derived = Formulas.derive(data)
+	player:SetAttribute("OZ_MaxMana", derived.maxMana)
+	player:SetAttribute("OZ_ArtMana", derived.artMana)
+	local mana = player:GetAttribute("OZ_Mana")
+	player:SetAttribute("OZ_Mana", if heal or not mana then derived.maxMana else math.min(mana, derived.maxMana))
 	player:SetAttribute("OZ_Tier", derived.tier)
 	player:SetAttribute("OZ_MaxStamina", derived.maxStamina)
 	player:SetAttribute("OZ_Weight", derived.equipWeight)
@@ -51,6 +56,7 @@ function InventoryService.recalculate(player: Player, heal: boolean?)
 	m.maxPoise = derived.maxPoise
 	m.poise = math.min(m.poise, derived.maxPoise)
 	m.flask = data.FlaskCharges
+	c.derived = derived
 	c.damageMultiplier = derived.damageMultiplier
 	c.impact = if derived.weaponMet then 1 else Formulas.UnmetEffectiveness
 	c.defense = derived.defense
@@ -67,6 +73,14 @@ function InventoryService.recalculate(player: Player, heal: boolean?)
 	end
 	c.dirty = true
 
+	local palette = (Classes.Colors :: any)[data.Appearance] or Classes.Colors.Ochre
+	local worn: {[string]: string} = {}
+	for _, item in data.Inventory do
+		for key, uid in data.Equipment :: any do
+			if uid == item.uid then worn[key] = item.itemId end
+		end
+	end
+	WeaponBuilder.dress(c.model, worn, Color3.fromRGB(palette[1], palette[2], palette[3]))
 	local shield = c.model:FindFirstChild("OzShield")
 	local wanted = data.Equipment.OffHand ~= nil
 	if shield and not wanted then

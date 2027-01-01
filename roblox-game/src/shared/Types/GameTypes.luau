@@ -110,6 +110,7 @@ export type ProfileData = {
 	Baseline: PlayerStats,
 	Unspent: number,
 	Mastery: { [string]: Mastery },
+	MasteryHistory: { [string]: number },
 	Avatar: { [string]: string },
 	Created: boolean,
 	IntroCompleted: boolean,
@@ -134,6 +135,7 @@ export type ProfileData = {
 
 export type DerivedStats = {
 	maxMana: number,
+	artMana: number,
 	magicMultiplier: number,
 	resistance: number,
 	critChance: number,

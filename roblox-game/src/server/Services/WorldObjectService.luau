@@ -279,6 +279,7 @@ function WorldObjectService.Start()
 			openDoor()
 		end
 	end))
+	janitor:Add(DataService.onReleasing(function(player) spoken[player] = nil end))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		spoken[player] = nil
 	end))

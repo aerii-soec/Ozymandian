@@ -202,7 +202,18 @@ local function attackPose(view: View): (Pose, number, number)
 	target.Neck = (target.Neck or Vector3.zero) + v(4*step, -turn*12, 2*turn)
 	local waist = target.Waist
 	target.Waist = v(waist.X - 7*follow, waist.Y*style.wind + sign*7*follow, waist.Z - 5*turn)
-	if view.class == "Dagger" then
+	if view.class == "Bow" and name == "ArtGale" then
+		target.Waist = v(-4, -24, 0)
+		target.RShoulder = v(90, 10, 12)
+		target.RWrist = v(-85, 0, 0)
+		target.LShoulder = v(76 - 36*load, 30, -18)
+		target.LElbow = v(38 + 76*load, 0, 0)
+	elseif (view.class == "Staff" or view.class == "Catalyst") and name == "ArtGale" then
+		target.RShoulder = v(96 + 32*load, -8, 12)
+		target.RElbow = v(46*load, 0, 0)
+		target.LShoulder = v(84*stroke, 30, -40)
+		target.Waist += v(-11*stroke, 0, 3)
+	elseif view.class == "Dagger" then
 		-- Lead with the elbow and snap the wrist from a low guard.
 		target.RElbow = (target.RElbow or Vector3.zero) + v(31*load, 0, 0)
 		target.RShoulder += v(-16*load, -4*turn, 16*sign*load)
@@ -215,7 +226,7 @@ local function attackPose(view: View): (Pose, number, number)
 		target.LElbow = v(48*load, 0, 0)
 		target.Waist += v(-12*stroke, -8*sign*load, 0)
 		if not down then target.RWrist = v(-93 + 18*load, 0, 0) end
-	elseif view.class == "Great" then
+	elseif view.class == "Great" or view.class == "Mace" then
 		-- The free arm braces the lift and opens as the blade carries through.
 		target.LShoulder = v((if down then 140 else 83)*load + 34*stroke, -51*load, -22*stroke)
 		target.LElbow = v(65*load, 0, 0)

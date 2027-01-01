@@ -80,7 +80,7 @@ function ItemInspectUI.statsText(item: Types.ItemDefinition, data: Types.Profile
 		table.insert(lines, `Weapon art: {weapon.artName}`)
 	end
 	if item.defense then
-		table.insert(lines, `Defence {item.defense}   Poise {item.poise or 0}`)
+		table.insert(lines, `Defence {item.defense}   Poise {item.poise or 0}   Resistance {item.resistance or 0}`)
 	end
 	local effects = item.effects
 	if effects then
@@ -102,8 +102,8 @@ function ItemInspectUI.statsText(item: Types.ItemDefinition, data: Types.Profile
 	table.insert(lines, `Weight {item.weight}`)
 	local need = item.requirements
 	if need then
-		local met = Formulas.meets(data.Stats, item)
-		table.insert(lines, `Requires STR {need.Strength or 0}  DEX {need.Dexterity or 0}  ({if met then "met" else "NOT MET"})`)
+		local met = Formulas.meets(Formulas.offsets(data), item)
+		table.insert(lines, `Requires STR {need.Strength or 0}  DEX {need.Dexterity or 0}  INT {need.Intelligence or 0}  ({if met then "met" else "NOT MET"})`)
 	else
 		table.insert(lines, "Requires nothing")
 	end

@@ -156,6 +156,10 @@ function FirstSteps.Init()
 end
 
 function FirstSteps.Start()
+	janitor:Add(player:GetAttributeChangedSignal("OZ_SlotEpoch"):Connect(function()
+		hidden, struck, rolled, guarded, striderUntil = false, false, false, false, 0
+		Compass.guideTo(nil)
+	end))
 	janitor:Add(Bridge.onEncounter(function(event)
 		if event.kind == "Felled" and event.boss == "khem_ra" then
 			striderUntil = os.clock() + 20

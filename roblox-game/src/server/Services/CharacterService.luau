@@ -245,6 +245,11 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 	end
 	local now = os.clock()
 	-- Stun, stagger and recovery reject the packet outright (nothing is buffered).
+	if intent == "Art" and c.derived and (player:GetAttribute("OZ_Mana") or 0) < c.derived.artMana then
+		c.rejected, c.dirty = true, true
+		Bridge.notify(player, {kind="Denied", message="Not enough mana"})
+		return
+	end
 	if not Guard.admit(player, m, intent, now) then
 		c.rejected, c.dirty = true, true
 		return
@@ -296,6 +301,8 @@ local function drink(player: Player, c: CombatService.Combatant, m: SM.Machine, 
 	end
 	if m.state == "Drinking" and healed[m] ~= m.seq and now - m.enteredAt >= Config.Flask.healAt then
 		healed[m] = m.seq
+		local maximum = player:GetAttribute("OZ_MaxMana") or 0
+		player:SetAttribute("OZ_Mana", math.min(maximum, (player:GetAttribute("OZ_Mana") or 0) + math.ceil(maximum * 0.35)))
 		c.humanoid.Health = math.min(c.humanoid.MaxHealth, c.humanoid.Health + c.humanoid.MaxHealth * Config.Flask.heal)
 		c.dirty = true
 	end

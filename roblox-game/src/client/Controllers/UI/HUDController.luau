@@ -31,6 +31,8 @@ local gui: ScreenGui
 local scales: { UIScale } = {}
 local health: Bar
 local stamina: Bar
+local mana: Bar
+local manaLabel: TextLabel
 local poise: Bar
 local posture: Frame
 local postureFill: Frame
@@ -103,6 +105,11 @@ function HudController.vitals(hp: number, maxHp: number, sta: number, poiseValue
 	local maxPoise = player:GetAttribute("OZ_MaxPoise")
 	local poiseMax = if type(maxPoise) == "number" then maxPoise else Config.Poise.max
 	GhostBar.set(health.state, hp / math.max(1, maxHp))
+	local available = player:GetAttribute("OZ_Mana") or 0
+	local maximum = player:GetAttribute("OZ_MaxMana") or 1
+	GhostBar.set(mana.state, available / math.max(1, maximum))
+	local caption = `MP {available}/{maximum}`
+	if manaLabel.Text ~= caption then manaLabel.Text = caption end
 	GhostBar.set(stamina.state, sta / math.max(1, maxSta or Config.Stamina.max))
 	GhostBar.set(poise.state, poiseValue / math.max(1, poiseMax))
 	-- Posture also grows from the centre of the screen as it is damaged, and hides while intact.
@@ -224,7 +231,7 @@ local function onProfile(snapshot: Types.ProfileSnapshot)
 	for _, slot in data.Inventory do
 		local item = ItemDatabase.get(slot.itemId)
 		if slot.uid == data.Equipment.MainHand and item and item.weapon then
-			art = item.weapon.artName
+			art = item.weapon.artName .. (if derived.artMana > 0 then ` · {derived.artMana} MP` else "")
 		end
 	end
 	slots.Art.Text = art
@@ -272,6 +279,7 @@ end
 local function step(dt: number)
 	draw(health, dt)
 	draw(stamina, dt)
+	draw(mana, dt)
 	draw(poise, dt)
 	draw(bossBar, dt)
 	essenceShown += (essenceTarget - essenceShown) * math.min(1, dt * 8)
@@ -315,8 +323,10 @@ function HudController.Init()
 
 	local vitals = panel("Vitals", isTouch)
 	health = bar(vitals, UDim2.fromOffset(280, 14), UDim2.new(), Color3.fromRGB(158, 40, 34))
-	stamina = bar(vitals, UDim2.fromOffset(230, 10), UDim2.fromOffset(0, 20), Color3.fromRGB(86, 146, 78))
-	poise = bar(vitals, UDim2.fromOffset(180, 5), UDim2.fromOffset(0, 36), Color3.fromRGB(120, 150, 190))
+	mana = bar(vitals, UDim2.fromOffset(195, 9), UDim2.fromOffset(0, 17), Color3.fromRGB(64,136,210))
+	manaLabel = text(vitals, UDim2.fromOffset(112,18), UDim2.fromOffset(202,12), 14)
+	stamina = bar(vitals, UDim2.fromOffset(230, 9), UDim2.fromOffset(0, 29), Color3.fromRGB(86, 146, 78))
+	poise = bar(vitals, UDim2.fromOffset(180, 5), UDim2.fromOffset(0, 41), Color3.fromRGB(120, 150, 190))
 	statusLabel = text(vitals, UDim2.fromOffset(340, 18), UDim2.fromOffset(0, 48), 15)
 	statusLabel.TextColor3 = Color3.fromRGB(232, 190, 110)
 

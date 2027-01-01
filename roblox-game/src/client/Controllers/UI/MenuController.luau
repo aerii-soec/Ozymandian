@@ -19,14 +19,20 @@ local PANEL = Color3.fromRGB(20, 16, 12)
 local ROW = Color3.fromRGB(38, 31, 23)
 local TRIM = Color3.fromRGB(168, 138, 84)
 local PARCHMENT = Color3.fromRGB(236, 220, 186)
-local STATS = { "Vigor", "Endurance", "Strength", "Dexterity", "Resonance" }
+local Classes = require(Shared.Data.ClassDatabase)
+local Mastery = require(Shared.Stats.Mastery)
+local Select = require(script.Parent.CharacterSelect)
+local Gui = game:GetService("GuiService")
+local STATS = Classes.Stats
+local chosen: string? = nil
 local EFFECT: { [string]: string } = {
-	Vigor = "health", Endurance = "stamina, equip load", Strength = "weapon scaling",
+	Critical = "crit chance and power", Intelligence = "mana and magic", Vigor = "health", Endurance = "stamina, equip load", Strength = "weapon scaling",
 	Dexterity = "weapon scaling", Resonance = "essence found",
 }
 local REASONS: { [string]: string } = {
 	NotEnoughEssence = "Not enough essence.", NotResting = "You must be resting.", Equipped = "Unequip it first.",
 	NoWorlds = "No worlds can be invaded right now.", Unavailable = "Not now.", NotJoined = "You are alone already.",
+	LevelCap = "Level limit reached.", NoPoints = "No invested points.", InCombat = "Leave combat first.", StaleCharacter = "Profile changed. Try again.",
 	Maxed = "That attribute can grow no further.", Undiscovered = "Kindle it first.", RateLimited = "Slow down.",
 }
 
@@ -94,6 +100,11 @@ local function request(name: string, payload: any)
 		local result = Bridge.call(name, payload)
 		busy = false
 		if result.ok then
+			if name == "Roster" then
+				mode, monolith, snapshot = "Closed", nil, nil
+				gui.Enabled = false
+				Select.open(result)
+			end
 			SoundController.play("Journal")
 		else
 			status.Text = REASONS[result.error or ""] or "That did not work."
@@ -106,17 +117,20 @@ local function row(order: number, caption: string, action: string?, activate: ((
 	local f = rows:Add(Instance.new("Frame"))
 	f.Name = action or "Info"
 	f.LayoutOrder = order
-	f.Size = UDim2.new(1, -8, 0, 40)
+	f.Size = UDim2.new(1, -8, 0, 62)
 	f.BackgroundColor3 = ROW
 	f.BorderSizePixel = 0
-	label(f, UDim2.fromOffset(10, 0), UDim2.new(1, -120, 1, 0), 16).Text = caption
+	label(f, UDim2.fromOffset(10, 0), UDim2.new(1, if action then -120 else -20, 1, 0), 15).Text = caption
 	if action and activate then
-		local b = button(f, action, UDim2.new(1, -104, 0.5, -15), UDim2.fromOffset(96, 30))
+		local b = button(f, action, UDim2.new(1, -104, 0.5, -24), UDim2.fromOffset(96, 48))
 		rows:Add(b.Activated:Connect(function()
 			activate()
 		end))
 	end
 	f.Parent = list
+	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and not Gui.SelectedObject and action then
+		Gui.SelectedObject = f:FindFirstChildOfClass("TextButton")
+	end
 end
 
 local function nameOf(itemId: string): string
@@ -125,6 +139,7 @@ local function nameOf(itemId: string): string
 end
 
 function render()
+	if Gui.SelectedObject and Gui.SelectedObject:IsDescendantOf(list) then Gui.SelectedObject = nil end
 	rows:Cleanup()
 	gui.Enabled = mode ~= "Closed"
 	if mode == "Closed" then
@@ -135,14 +150,70 @@ function render()
 	heading.Text = if atMonolith then string.upper((monolith and monolith.title) or "Monolith") else "WORLDS"
 	summary.Text = if data then `Level {data.Level}   Essence {data.Essence}` else ""
 
-	if mode == "Level" and data then
-		local cost = Formulas.levelCost(data.Level)
-		summary.Text ..= `   Next level costs {cost}`
-		for i, stat in STATS do
-			local points = (data.Stats :: any)[stat]
-			row(i, `{stat}  {Formulas.attribute(points)}   ({EFFECT[stat]})`, "RAISE", function()
-				request("LevelUp", { stat = stat })
+	if mode == "Level" and data and snapshot then
+		local revision = snapshot.revision
+		local cost = if data.Unspent > 0 then 0 else Formulas.levelCost(data.Level)
+		local capped = data.Level >= Classes.Limit and data.Unspent == 0
+		summary.Text ..= if data.Unspent > 0 then `   {data.Unspent} free points` elseif capped then "   MAX" else `   Next {cost}`
+		local offsets = Formulas.offsets(data) :: any
+		local stat = chosen
+		if stat then
+			if stat == "Respec" then
+				row(1, `Reassign {Formulas.level(data.Stats)-1} invested points. Your level, class, mastery and Essence stay the same.`)
+			else
+				local preview = table.clone(data)
+				preview.Stats = table.clone(data.Stats)
+				local stats = preview.Stats :: any
+				stats[stat] += 1
+				local before, after = snapshot.derived, Formulas.derive(preview)
+				row(1, `{stat}   {offsets[stat]+10} → {offsets[stat]+11}     ·     Cost {cost}\nEssence   {data.Essence} → {data.Essence-cost}`)
+				local function compare(key: string, labelText: string, factor: number)
+					local old, new = (before :: any)[key], (after :: any)[key]
+					if old ~= new then
+						row(3 + #list:GetChildren(), string.format("%s   %.2f  →  %.2f",labelText,old*factor,new*factor))
+					end
+				end
+				compare("maxHealth","Health",1)
+				compare("maxStamina","Stamina",1)
+				compare("equipCapacity","Capacity",1)
+				compare("damageMultiplier","Weapon power %",100)
+				compare("critChance","Critical chance %",100)
+				compare("critMultiplier","Critical power %",100)
+				compare("maxMana","Mana",1)
+				compare("magicMultiplier","Magic power %",100)
+				compare("resistance","Resistance",1)
+				compare("essenceMultiplier","Essence %",100)
+			end
+			row(2,"Keep current stats","BACK",function() chosen = nil render() end)
+			row(3,if stat == "Respec" then "Return points" else "Invest one point","CONFIRM",function()
+				chosen = nil
+				request("LevelUp",{stat=stat,revision=revision})
 			end)
+			return
+		end
+		row(0,`{data.ClassId}   ·   Change character`,"SLOTS",function() request("Roster",{action="Return",revision=revision}) end)
+		for i, name in STATS do
+			row(i, `{name}  {10+offsets[name]}\n{EFFECT[name]}`, if capped then nil else "PREVIEW", function()
+				chosen = name
+				list.CanvasPosition = Vector2.zero
+				render()
+			end)
+		end
+		row(10,"Reassign invested points","RESPEC",function() chosen = "Respec" list.CanvasPosition = Vector2.zero render() end)
+	elseif mode == "Mastery" and data then
+		local family, item = Mastery.equipped(data)
+		summary.Text = "Skills at 10 / 20 / 30 • Signature at 40 + discovery or upgrade"
+		for i, name in Mastery.Families do
+			local record = data.Mastery[name]
+			if not record then continue end
+			local progress = if record.rank == 50 then "MAX" else `{record.xp} / {Mastery.cost(record.rank)} XP`
+			local count = math.min(3, math.floor(record.rank/10))
+			local special = if family == name and item and Mastery.allowed(data,item.itemId,4) then " • Signature ready" else ""
+			if family == name and item and special == "" then
+				local site = Mastery.Discovery[item.itemId]
+				special = if site then ` • Rank 40 + {site}` else " • Rank 40 + upgrade"
+			end
+			row(if family == name then 0 else i, `{if family == name then "◆ " else ""}{name}    Rank {record.rank}    ·    {progress}\n{count} / 3 family thresholds{special}`)
 		end
 	elseif mode == "Storage" and data then
 		local order = 0
@@ -199,6 +270,8 @@ end
 
 function MenuController.open(value: string)
 	mode = value
+	chosen = nil
+	list.CanvasPosition = Vector2.zero
 	status.Text = ""
 	render()
 end
@@ -214,6 +287,7 @@ function MenuController.close()
 end
 
 function MenuController.toggleWorlds()
+	if not player:GetAttribute("OZ_SlotEpoch") then return end
 	if mode == "Worlds" then
 		MenuController.close()
 	elseif mode == "Closed" then
@@ -246,13 +320,13 @@ function MenuController.Init()
 	local panel = Instance.new("Frame")
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.new(0.9, 0, 0.82, 0)
+	panel.Size = UDim2.new(0.97, 0, 0.96, 0)
 	panel.BackgroundColor3 = PANEL
 	panel.BackgroundTransparency = 0.08
 	panel.Active = true
 	panel.Parent = gui
 	local limit = Instance.new("UISizeConstraint")
-	limit.MaxSize = Vector2.new(500, 430)
+	limit.MaxSize = Vector2.new(560, 610)
 	limit.Parent = panel
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = TRIM
@@ -262,8 +336,8 @@ function MenuController.Init()
 	summary = label(panel, UDim2.fromOffset(16, 40), UDim2.new(1, -32, 0, 22), 15)
 	status = label(panel, UDim2.new(0, 16, 1, -26), UDim2.new(1, -32, 0, 20), 15)
 	status.TextColor3 = Color3.fromRGB(232, 170, 90)
-	for i, tab in { "Level", "Storage", "Travel" } do
-		local b = button(panel, string.upper(tab), UDim2.fromOffset(16 + (i - 1) * 104, 68), UDim2.fromOffset(98, 30))
+	for i, tab in { "Level", "Mastery", "Storage", "Travel" } do
+		local b = button(panel, string.upper(tab), UDim2.new((i-1)/4,5,0,66), UDim2.new(0.25,-10,0,48))
 		b.Name = "Tab" .. tab
 		janitor:Add(b.Activated:Connect(function()
 			if monolith then
@@ -273,8 +347,8 @@ function MenuController.Init()
 	end
 
 	list = Instance.new("ScrollingFrame")
-	list.Position = UDim2.fromOffset(12, 106)
-	list.Size = UDim2.new(1, -24, 1, -136)
+	list.Position = UDim2.fromOffset(12, 122)
+	list.Size = UDim2.new(1, -24, 1, -152)
 	list.BackgroundTransparency = 1
 	list.BorderSizePixel = 0
 	list.ScrollBarThickness = 6
@@ -296,6 +370,8 @@ end
 function MenuController.Start()
 	janitor:Add(Bridge.onWorld(onWorld))
 	janitor:Add(Bridge.onProfile(function(value)
+		if snapshot and value.revision < snapshot.revision then return end
+		chosen = nil
 		snapshot = value
 		if mode ~= "Closed" then
 			render()

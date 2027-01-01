@@ -85,6 +85,10 @@ local function perform(intent: SM.Intent)
 	local airborne = l.humanoid.FloorMaterial == Enum.Material.Air
 	-- Sand-Strider: one dash per jump once Khem-Ra has fallen
 	local me = game:GetService("Players").LocalPlayer
+	if intent == "Art" and (me:GetAttribute("OZ_Mana") or 0) < (me:GetAttribute("OZ_ArtMana") or 0) then
+		HudController.banner("Not enough mana", Color3.fromRGB(158,202,242), 1)
+		return
+	end
 	if not airborne then
 		airDashed = false
 	end

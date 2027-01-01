@@ -14,7 +14,7 @@ export type Entry = {
 	era: Era,
 	summary: string,
 	lore: string,
-	requirements: { Strength: number?, Dexterity: number? }, -- mirrors ItemDatabase; empty when none
+	requirements: { Strength: number?, Dexterity: number?, Intelligence: number? }, -- mirrors ItemDatabase; empty when none
 	affinities: string,
 	pieces: { string }?,
 	transpose: { Transpose }?,
@@ -35,7 +35,21 @@ local function pieces(prefix: string): { string }
 	return { prefix .. "_helm", prefix .. "_chest", prefix .. "_gauntlets", prefix .. "_greaves" }
 end
 
----------------------------------------------------------------- weapons (8)
+---------------------------------------------------------------- starter equipment
+local function starter(id: string, name: string, category: Category, summary: string, lore: string, need: any?)
+	add({id=id, name=name, category=category, era="The Long Silence", summary=summary, lore=lore,
+		requirements=need or {}, affinities=if category == "Weapon" then "Threshold training" else "Travel attire"})
+end
+starter("threshold_bow", "Threshold Bow", "Weapon", "A short bow of pale horn.", "Scouts strung these with thread from the very banners they were ordered to defend.", {Dexterity=14})
+starter("pilgrim_censer_mace", "Pilgrim's Censer Mace", "Weapon", "A bronze censer on a leather haft.", "Its last coal has burned since the roads were open. Each swing sends a prayer into the dust.", {Strength=12,Intelligence=12})
+starter("glass_apprentice_staff", "Glass Apprentice Staff", "Weapon", "A rod of singing glass.", "A pupil once turned the noon light on a locked door. The door is gone. The lesson remains.", {Intelligence=14})
+starter("rite_of_embers", "Rite of Embers", "Weapon", "A palm-sized bronze reliquary.", "A fire keeper carried this spark from the sanctum in the hollow of her hand.", {Intelligence=12})
+starter("body_legion", "Legion Harness", "ArmorSet", "Lightened plates over a woven sash.", "The legion struck its crest from every breastplate on the long retreat.", nil)
+starter("body_scout", "Dune Scout Leathers", "ArmorSet", "Oiled leather with a dust mantle.", "The stitching marks the distance between two wells, both long buried.", nil)
+starter("body_sanctum", "Sanctum Vestments", "ArmorSet", "Layers of ivory linen.", "A hem of golden thread keeps the names of the absent.", nil)
+starter("body_scholar", "Glass-Scholar Robes", "ArmorSet", "Indigo cloth lined with glass beads.", "Every bead bears a single letter of the first observatory charter.", nil)
+
+---------------------------------------------------------------- weapons
 
 add({
 	id = "ruin_sword", name = "Ruin Sword", category = "Weapon", era = "The Long Silence",

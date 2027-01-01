@@ -39,6 +39,10 @@ local GLOW = Color3.fromRGB(255, 196, 90)
 
 -- Blade proportions per weapon class: length, width, thickness, blade colour.
 local CLASSES: { [string]: { length: number, width: number, depth: number, color: Color3 } } = {
+	Staff = {length=3.7,width=0.18,depth=0.18,color=LEATHER},
+	Bow = {length=1.9,width=0.15,depth=0.16,color=LEATHER},
+	Mace = {length=2.1,width=0.22,depth=0.22,color=LEATHER},
+	Catalyst = {length=1.2,width=0.24,depth=0.24,color=BRONZE},
 	Blade = { length = 3.4, width = 0.42, depth = 0.12, color = Color3.fromRGB(205, 205, 210) },
 	Dagger = { length = 1.8, width = 0.34, depth = 0.1, color = Color3.fromRGB(214, 186, 128) },
 	Spear = { length = 4.4, width = 0.22, depth = 0.22, color = Color3.fromRGB(150, 112, 70) },
@@ -69,12 +73,33 @@ function Builder.buildSword(character: Model, class: string?): Model?
 	local length, width, depth = shape.length, shape.width, shape.depth
 	local centre = 0.73 + length / 2
 	local blade = add("Blade", Vector3.new(depth, length, width), CFrame.new(0, centre, 0), shape.color, Enum.Material.Metal)
-	add("Fuller", Vector3.new(depth + 0.03, length * 0.88, 0.08), CFrame.new(0, centre - length * 0.05, 0), GLOW, Enum.Material.Neon)
-	-- Two wedges form the pointed tip.
-	local tipY = centre + length / 2 + 0.27
-	add("TipA", Vector3.new(depth, 0.55, width / 2), CFrame.new(0, tipY, -width / 4), shape.color, Enum.Material.Metal, "WedgePart")
-	add("TipB", Vector3.new(depth, 0.55, width / 2), CFrame.new(0, tipY, width / 4) * CFrame.Angles(0, math.pi, 0), shape.color, Enum.Material.Metal, "WedgePart")
-
+	local endY = centre + length / 2
+	if class == "Bow" then
+		blade.Transparency = 1
+		for _, sign in {-1,1} do
+			add("Limb",Vector3.new(0.18,2.1,0.18),CFrame.new(0,sign*1.37,0.28)*CFrame.Angles(sign*0.27,0,0),LEATHER,Enum.Material.Wood)
+			add("Nock",Vector3.new(0.12,0.86,0.12),CFrame.new(0,sign*2.70,0.84)*CFrame.Angles(sign*0.78,0,0),BRONZE,Enum.Material.Metal)
+		end
+		add("String",Vector3.new(0.03,6,0.03),CFrame.new(0,0,1.14),GLOW,Enum.Material.Fabric)
+	elseif class == "Mace" or class == "Staff" or class == "Catalyst" then
+		local tint = if class == "Staff" then Color3.fromRGB(114,217,255) else GLOW
+		add("Core",Vector3.one*0.58,CFrame.new(0,endY,0)*CFrame.Angles(0.75,0,0.75),tint,Enum.Material.Neon)
+		for i = 1, 6 do
+			local angle = CFrame.Angles(0,i*math.pi/3,0)
+			add("Fin",Vector3.new(0.12,if class=="Staff" then 1.45 else 0.92,0.24),
+				CFrame.new(0,endY,0)*angle*CFrame.new(0,0,0.42)*CFrame.Angles(if class=="Mace" then 0 else 0.28,0,0),BRONZE,Enum.Material.Metal)
+		end
+		if class == "Staff" then
+			add("Heel",Vector3.new(0.18,2,0.18),CFrame.new(0,-1.6,0),LEATHER,Enum.Material.Wood)
+		end
+	else
+		add("Fuller", Vector3.new(depth + 0.03, length * 0.88, 0.08), CFrame.new(0, centre - length * 0.05, 0), GLOW, Enum.Material.Neon)
+		-- Two wedges form the pointed tip.
+		local tipY = centre + length / 2 + 0.27
+		add("TipA", Vector3.new(depth, 0.55, width / 2), CFrame.new(0, tipY, -width / 4), shape.color, Enum.Material.Metal, "WedgePart")
+		add("TipB", Vector3.new(depth, 0.55, width / 2), CFrame.new(0, tipY, width / 4) * CFrame.Angles(0, math.pi, 0), shape.color, Enum.Material.Metal, "WedgePart")
+	
+	end
 	-- Raycast damage points along the blade (blade-local space).
 	for i = 1, 6 do
 		attach(blade, "DmgPoint" .. i, Vector3.new(0, -length / 2 + 0.1 + (i - 1) * (length + 0.1) / 5, 0))
@@ -103,6 +128,7 @@ function Builder.buildSword(character: Model, class: string?): Model?
 	beam.LightEmission = 1
 	beam.Color = ColorSequence.new(GLOW)
 	beam.Transparency = NumberSequence.new(0.8)
+	beam.Enabled = class ~= "Bow"
 	beam.Parent = blade
 
 	model.Parent = character
@@ -178,6 +204,45 @@ function Builder.buildDummy(name: string, cframe: CFrame, color: Color3): Model
 	humanoid.Parent = model
 	model.PrimaryPart = root
 	return model
+end
+
+-- Size armour against actual avatar parts. No attachments are generated for talismans.
+function Builder.dress(character: Model, worn: {[string]: string}, tint: Color3)
+	local id = worn.Chest or ""
+	local key = table.concat({id, worn.Helm or "", worn.Gauntlets or "", worn.Greaves or "", tostring(tint)}, "|")
+	local old = character:FindFirstChild("OzAttire")
+	if old and old:GetAttribute("Kit") == key then return end
+	if old then old:Destroy() end
+	local kit = Instance.new("Model")
+	kit.Name = "OzAttire"
+	kit:SetAttribute("Kit", key)
+	local metal = id == "body_legion" or id:find("plate") ~= nil or id == "legion_mail"
+	local fabric = if id == "body_scholar" then Color3.fromRGB(41,55,85) elseif id == "body_sanctum" then Color3.fromRGB(223,202,156)
+		elseif metal then Color3.fromRGB(87,77,64) else LEATHER
+	local function fit(name: string, r6: string, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material)
+		local limb = character:FindFirstChild(name) or character:FindFirstChild(r6)
+		if not limb or not limb:IsA("BasePart") then return end
+		local p = part({Name=name, Size=limb.Size * size + Vector3.one*0.06, CFrame=limb.CFrame*offset, Color=color, Material=material})
+		weld(limb,p)
+		p.Parent = kit
+	end
+	if id ~= "" then
+		fit("UpperTorso","Torso",Vector3.new(1,0.94,1),CFrame.identity,fabric,if metal then Enum.Material.Metal else Enum.Material.Fabric)
+		fit("UpperTorso","Torso",Vector3.new(1.08,0.18,1.11),CFrame.new(0,0.25,0),tint,Enum.Material.Fabric)
+		fit("LowerTorso","Torso",Vector3.new(1.06,0.26,1.1),CFrame.new(0,-0.16,0),BRONZE,Enum.Material.Metal)
+	end
+	for _, side in {"Left","Right"} do
+		if id ~= "" then
+			fit(side.."UpperArm",side.." Arm",Vector3.new(1.15,0.4,1.12),CFrame.new(0,0.32,0),if metal then BRONZE else tint,if metal then Enum.Material.Metal else Enum.Material.Fabric)
+			if id == "body_scholar" or id == "body_sanctum" then
+				fit(side.."UpperLeg",side.." Leg",Vector3.new(1.01,1,1.09),CFrame.identity,fabric,Enum.Material.Fabric)
+			end
+		end
+		if worn.Gauntlets then fit(side.."LowerArm",side.." Arm",Vector3.new(1.05,0.72,1.05),CFrame.identity,BRONZE,Enum.Material.Metal) end
+		if worn.Greaves then fit(side.."LowerLeg",side.." Leg",Vector3.new(1.05,0.85,1.05),CFrame.identity,BRONZE,Enum.Material.Metal) end
+	end
+	if worn.Helm then fit("Head","Head",Vector3.new(1,0.42,1.1),CFrame.new(0,0.43,0),BRONZE,Enum.Material.Metal) end
+	kit.Parent = character
 end
 
 return Builder

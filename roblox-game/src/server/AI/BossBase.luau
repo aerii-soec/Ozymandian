@@ -130,7 +130,7 @@ function BossBase.strike(boss: Boss, zone: Types.Zone, blow: Types.Blow, once: {
 		return
 	end
 	local hit: SM.HitInfo = {
-		damage = blow.damage, poise = blow.poise, guard = 24,
+		magic = blow.magic, damage = blow.damage, poise = blow.poise, guard = 24,
 		unblockable = blow.unblockable == true, unparryable = blow.unblockable == true,
 	}
 	-- "outside the ring" only ever means the challengers, never the whole desert

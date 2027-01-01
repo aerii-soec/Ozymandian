@@ -13,6 +13,11 @@ local styles: { [string]: Style } = {
 	Great = { wind = 1.22, carry = 1.32, sink = 0.29, pitch = 0.85, trail = 0.195, swing = "GreatCut" },
 }
 
+styles.Staff = styles.Spear
+styles.Bow = styles.Dagger
+styles.Mace = styles.Great
+styles.Catalyst = styles.Blade
+
 function Presentation.style(class: string?): Style
 	return styles[class or "Blade"] or styles.Blade
 end

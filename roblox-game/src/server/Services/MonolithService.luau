@@ -219,6 +219,14 @@ local function step()
 end
 
 function MonolithService.Start()
+	DataService.setReturnGuard(function(player)
+		local c = CombatService.combatantOf(player)
+		local id = player:GetAttribute("OZ_Resting")
+		return c ~= nil and c.machine ~= nil and c.machine.state == "Idle" and c.session == nil
+			and os.clock() - c.machine.lastCombat >= Config.CombatTimeout
+			and resting[player] ~= nil and c.humanoid.Health >= resting[player]
+			and type(id) == "string" and Release.monolith(id) and near(c, Progression.monolith(id))
+	end)
 	local folder = Instance.new("Folder")
 	folder.Name = "Monoliths"
 	folder.Parent = workspace

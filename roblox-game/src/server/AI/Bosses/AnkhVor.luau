@@ -358,7 +358,7 @@ local screech: Types.Move = {
 					player:SetAttribute("OZ_InputLagUntil", now + LAG_SECONDS)
 				end
 			end
-			BossBase.strike(boss, { kind = "Circle", origin = boss.position, radius = 22 }, { damage = 8, poise = 40, unblockable = true })
+			BossBase.strike(boss, { kind = "Circle", origin = boss.position, radius = 22 }, { magic = true, damage = 8, poise = 40, unblockable = true })
 			BossBase.show(boss, { kind = "Screech", position = boss.position, radius = SCREECH_RANGE, duration = LAG_SECONDS })
 		end)
 	end,
@@ -457,7 +457,7 @@ local function ambient(boss: Boss, now: number, dt: number)
 					* CFrame.Angles(0, now * (7 - i * 0.6), math.rad(90))
 			end
 			if bite then
-				BossBase.strike(boss, { kind = "Circle", origin = vortex.at, radius = VORTEX_RADIUS }, { damage = 10, poise = 25, unblockable = true })
+				BossBase.strike(boss, { kind = "Circle", origin = vortex.at, radius = VORTEX_RADIUS }, { magic = true, damage = 10, poise = 25, unblockable = true })
 			end
 		end
 	end
