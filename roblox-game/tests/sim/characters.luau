@@ -1,0 +1,72 @@
+-- Phase 15 lifecycle using the session-locked in-memory fixture.
+local DT = 1 / 60
+local checks = 0
+local function check(c, name) if not c then error("FAILED: " .. name, 2) end checks += 1 print("  ok  " .. name) end
+local function run(seconds, each) for _ = 1, math.ceil(seconds / DT) do if each then each() end SIM.frame(DT) end end
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+UIS.TouchEnabled = false
+local spawnPad = Instance.new("SpawnLocation"); spawnPad.CFrame = CFrame.new(0, 0.5, 0); spawnPad.Parent = workspace
+
+local function makeCharacter()
+	local char = Instance.new("Model")
+	local function part(name, offset, size)
+		local p = Instance.new("Part"); p.Name = name; p.Size = size or Vector3.new(1, 1, 1); p.CFrame = CFrame.new(offset); p.Parent = char; return p
+	end
+	local root = part("HumanoidRootPart", Vector3.new(0, 3, 0), Vector3.new(2, 2, 1))
+	part("RightHand", Vector3.new(1.5, 2.5, 0)); part("LeftLowerArm", Vector3.new(-1.5, 3, 0))
+	local h = Instance.new("Humanoid"); h.RigType = Enum.HumanoidRigType.R15; h.Parent = char
+	h.MoveDirection = Vector3.zero; h.FloorMaterial = Enum.Material.Sand
+	h.SeatPart = true -- exempt from movement checks while the test jumps around
+	char.PrimaryPart = root
+	return char
+end
+
+local function makePlayer(id, name)
+	local player = Instance.new("Player"); player.Name = name; player.UserId = id
+	player.CharacterAdded = SIM.signal(); player.CharacterRemoving = SIM.signal()
+	local gui = Instance.new("PlayerGui"); gui.Parent = player
+	player.Parent = Players
+	table.insert(SIM.players, player)
+	return player
+end
+
+SIM.spawner = function(p)
+	if p.Character then p.CharacterRemoving:Fire(p.Character); p.Character:Destroy() end
+	local char = makeCharacter(); char.Parent = workspace; p.Character = char; p.CharacterAdded:Fire(char)
+end
+
+local alice = makePlayer(1, "Alice")
+Players.LocalPlayer = alice
+BOOT()
+run(0.5)
+local Data = LOAD("DataService")
+local Monolith = LOAD("MonolithService")
+local Combat = LOAD("CombatService")
+local initial = ROSTER(alice,{action="List"})
+check(initial.ok and #initial.cards == 0 and not Data.peek(alice) and not alice.Character, "no auto-grant or spawn")
+local creation = {action="Create",slot=2,class="Wizard",color="Indigo",revision=initial.revision}
+check(ROSTER(alice,creation).ok and SIM.saves.Player_1.Slots["2"].StarterGranted, "saved before activation")
+run(0.6)
+local epoch = alice:GetAttribute("OZ_SlotEpoch")
+check(not ROSTER(alice,creation).ok and Data.peek(alice).ClassId == "Wizard", "replay rejected")
+check(alice:GetAttribute("OZ_Mana") == 90 and Combat.combatantOf(alice), "wizard spawned with mana")
+check(Monolith.rest(alice,"Threshold"), "rest")
+local returned = ROSTER(alice,{action="Return",revision=Data.revision(alice)})
+check(returned.ok and not Data.peek(alice) and not Combat.combatantOf(alice), "release active slot")
+run(1)
+check(ROSTER(alice,{action="Create",slot=1,class="Hunter",color="Wine",revision=returned.revision}).ok, "new slot")
+run(1)
+local remotes = game:GetService("ReplicatedStorage").Ozymandian.Remotes
+local rejected = remotes.EquipItem.OnServerInvoke(alice,{name="EquipItem",seq=1,epoch=epoch,sentAt=SIM.time,payload={uid="i1"}})
+check(rejected.error == "StaleCharacter" and Data.peek(alice).ClassId == "Hunter", "old actions cannot affect the new slot")
+Players.PlayerRemoving:Fire(alice)
+run(0.4)
+Players.PlayerAdded:Fire(alice)
+run(0.5)
+local roster = ROSTER(alice,{action="List"})
+check(#roster.cards == 2 and not Data.peek(alice), "rejoin resumes at selection")
+local verify = ROSTER(alice,{action="Delete",slot=1,revision=roster.revision})
+check(verify.confirm and not ROSTER(alice,{action="Confirm",slot=2,revision=roster.revision,confirm=verify.confirm}).ok, "confirmation bound to one slot")
+print("Character checks", checks)

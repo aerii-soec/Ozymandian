@@ -28,7 +28,10 @@ player.UserId = 1; player.Parent = Players
 local gui = Instance.new("PlayerGui"); gui.Parent = player
 table.insert(SIM.players, player); Players.LocalPlayer = player
 
+SEED_LEGACY(player)
 BOOT()
+run(0.1)
+SELECT_SLOT(player)
 run(0.5)
 BOOT_CLIENT()
 run(0.5)

@@ -50,6 +50,27 @@ function SECURITY(name) return load(roots.Server.Security[name]) end
 function SCRIPT(side) return if side == "client" then roots.Client.Main else roots.Server.Main end
 function LOAD(name) return load(roots.Server.Services[name]) end
 function SERVER(path) local at = roots.Server; for _, name in string.split(path, "/") do at = at:FindFirstChild(name) end return load(at) end
+-- Historical scenarios start with an existing v3 character and explicitly Continue it.
+function SEED_LEGACY(player)
+    SERVER("Vendor/ProfileService")
+    local schema = SERVER("Data/ProfileSchema")
+    local legacy = schema.template()
+    schema.grantStarter(legacy)
+    legacy.Version = 3
+    SIM.saves["Player_" .. player.UserId] = legacy
+end
+function ROSTER(player, request)
+    return RS.Ozymandian.Remotes.Roster.OnServerInvoke(player, {
+        name="Roster", payload=request, sentAt=SIM.time, seq=1,
+    })
+end
+function SELECT_SLOT(player)
+    local cards = ROSTER(player, {action="List"})
+    assert(cards.ok, cards.error)
+    local action = if #cards.cards == 0 then "Create" else "Continue"
+    local result = ROSTER(player,{action=action,revision=cards.revision,slot=1,class="Knight",color="Ochre"})
+    assert(result.ok,result.error)
+end
 ''')
 out.append((here / (sys.argv[2] if len(sys.argv) > 2 else "scenario.luau")).read_text())
 

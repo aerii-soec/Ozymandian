@@ -43,6 +43,8 @@ Players.LocalPlayer = alice
 SERVER("Vendor/ProfileService")
 local Schema = SERVER("Data/ProfileSchema")
 local old = Schema.template()
+Schema.grantStarter(old)
+old.Version = 3
 old.CurrentMonolith = "Forges"
 old.Quest.kills.colossus = true
 old.Quest.bossesSlain = 4
@@ -60,6 +62,9 @@ SIM.saves.Player_1 = old
 workspace:SetAttribute("OZ_UnlockAllRegions", true)
 workspace:SetAttribute("OZ_OpenUnbuiltRegions", true)
 BOOT()
+run(0.1)
+SELECT_SLOT(alice)
+SELECT_SLOT(bob)
 run(1.6)
 
 local Release = LOADSHARED("Config/ReleaseContent")

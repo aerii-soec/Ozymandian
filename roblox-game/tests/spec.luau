@@ -406,4 +406,56 @@ do
 	check(Targeting.score(0, -15, 0, -1, 10) == nil and Targeting.score(0, 2, 0, -1, 10) ~= nil, "range, and point-blank")
 end
 
+-- Phase 15 fixtures use detached data, never a live store.
+do
+	local old = ProfileSchema.template()
+	ProfileSchema.grantStarter(old)
+	old.Version, old.Essence, old.Stats.Strength = 3, 321, 38
+	old.CurrentMonolith, old.Inventory[1].upgradeLevel = "Forges", 4
+	old.Stats.Critical, old.Stats.Intelligence = nil, nil
+	old.DeathMarker = {Exists=true, LostEssenceAmount=78, Position={640,2,0}}
+	old.Quest.flags.mika_paid = true
+	old.Progression.bossesDefeated.khem_ra = true
+	local account = assert(AccountSchema.load(old))
+	local legacy = account.Slots["1"]
+	check(old.Version == 3 and account.Version == 4 and account.MigratedFrom == 3, "migration is isolated")
+	check(legacy.ClassId == "Legacy" and legacy.Level == 39 and not ProfileSchema.levelUp(legacy,"Vigor"), "over-cap progress frozen")
+	check(legacy.CurrentMonolith == "Forges" and legacy.DeathMarker.LostEssenceAmount == 78
+		and legacy.Quest.flags.mika_paid and legacy.Inventory[1].upgradeLevel == 4, "legacy gameplay state retained")
+	check(not AccountSchema.load({Version=5}) and not AccountSchema.load({Version=4}), "future and damaged envelopes rejected")
+	local again = assert(AccountSchema.load(account))
+	check(#again.Slots["1"].Inventory == #old.Inventory and not again.Slots["2"], "idempotent migration")
+	for _, id in ClassDatabase.Order do
+		local fresh = AccountSchema.template()
+		check(AccountSchema.create(fresh,3,id,"Ochre"), "create " .. id)
+		local slot = fresh.Slots["3"]
+		local sum = 0
+		for _, value in slot.Baseline do sum += value end
+		local stats = Formulas.derive(slot)
+		check(sum == 80 and slot.Level == 1 and #stats.unmet == 0 and stats.tier ~= "Overloaded", "legal starter " .. id)
+		check(not AccountSchema.create(fresh,3,id,"Wine"), "no duplicate " .. id)
+	end
+	check(AccountSchema.create(account,2,"Wizard","Indigo") and AccountSchema.create(account,3,"Hunter","Wine"), "three slots")
+	local wizard = account.Slots["2"]
+	wizard.Essence = 999999
+	for _ = 1,29 do assert(ProfileSchema.levelUp(wizard,"Critical")) end
+	check(wizard.Level == 30 and not ProfileSchema.levelUp(wizard,"Intelligence"), "29 investments")
+	local balance = wizard.Essence
+	assert(ProfileSchema.respec(wizard))
+	check(not ProfileSchema.respec(wizard) and wizard.Unspent == 29 and wizard.Level == 30, "cannot refund twice")
+	local before = Formulas.derive(wizard)
+	assert(ProfileSchema.levelUp(wizard,"Intelligence"))
+	check(wizard.Essence == balance and Formulas.derive(wizard).maxMana > before.maxMana, "reallocate without minting currency")
+	local staff = "glass_apprentice_staff"
+	check(not Mastery.allowed(wizard,staff,1) and wizard.Mastery.Staff.rank == 5, "affinity does not skip gates")
+	for i, threshold in Mastery.Thresholds do
+		wizard.Mastery.Staff.rank = threshold
+		check(Mastery.allowed(wizard,staff,i) == (i ~= 4), "mastery threshold " .. i)
+	end
+	wizard.DiscoveredLocations.Obelisk = true
+	check(Mastery.allowed(wizard,staff,4) and not Mastery.allowed(wizard,"rite_of_embers",4), "signature needs correct equipped item")
+	check(not AccountSchema.remove(account,2,account.Revision-1) and AccountSchema.remove(account,2,account.Revision), "deletion uses current revision")
+	check(not account.Slots["2"] and account.Slots["1"].Essence == 321 and account.Slots["3"].Mastery.Staff.rank == 1, "independent slots")
+end
+
 print(`{passed} checks passed`)

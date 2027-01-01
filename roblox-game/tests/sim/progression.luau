@@ -41,7 +41,10 @@ end
 local baseline = SIM.connections()
 local alice = makePlayer(1, "Alice")
 Players.LocalPlayer = alice
+SEED_LEGACY(alice)
 BOOT()
+run(0.1)
+SELECT_SLOT(alice)
 run(0.6)
 BOOT_CLIENT()
 run(0.6)
@@ -49,10 +52,10 @@ run(0.6)
 local remotes = game:GetService("ReplicatedStorage").Ozymandian.Remotes
 local Data, Combat = LOAD("DataService"), LOAD("CombatService")
 local seq = 0
-local function packet(name, payload) seq += 1; return { name = name, seq = seq, sentAt = SIM.time, payload = payload } end
-local function invoke(p, name, payload) run(0.4); return remotes:FindFirstChild(name).OnServerInvoke(p, packet(name, payload or {})) end
-local function interact(p, id) run(0.4); remotes.Interact.OnServerEvent:Fire(p, packet("Interact", { id = id })) run(0.1) end
-local function act(p, intent) remotes.CombatAction.OnServerEvent:Fire(p, packet("CombatAction", { intent = intent })) end
+local function packet(p, name, payload) seq += 1; if name == "LevelUp" then payload.revision = Data.revision(p) end; return { name = name, epoch = p:GetAttribute("OZ_SlotEpoch"), seq = seq, sentAt = SIM.time, payload = payload } end
+local function invoke(p, name, payload) run(0.4); return remotes:FindFirstChild(name).OnServerInvoke(p, packet(p, name, payload or {})) end
+local function interact(p, id) run(0.4); remotes.Interact.OnServerEvent:Fire(p, packet(p, "Interact", { id = id })) run(0.1) end
+local function act(p, intent) remotes.CombatAction.OnServerEvent:Fire(p, packet(p, "CombatAction", { intent = intent })) end
 local function data(p) return Data.peek(p or alice) end
 local function root(p) return (p or alice).Character.HumanoidRootPart end
 local function hum(p) return (p or alice).Character:FindFirstChildOfClass("Humanoid") end
@@ -174,9 +177,9 @@ check(alice:GetAttribute("OZ_PassedFog") == nil and data().FlaskCharges == 3, "r
 
 ---------------------------------------------------------------- multiplayer
 local bob = makePlayer(2, "Bob")
-Players.PlayerAdded:Fire(bob); run(1)
+SEED_LEGACY(bob); Players.PlayerAdded:Fire(bob); run(0.1); SELECT_SLOT(bob); run(1)
 local eve = makePlayer(3, "Eve")
-Players.PlayerAdded:Fire(eve); run(1)
+SEED_LEGACY(eve); Players.PlayerAdded:Fire(eve); run(0.1); SELECT_SLOT(eve); run(1)
 local Multi = LOAD("MultiplayerService")
 check(bob.Character ~= nil and eve.Character ~= nil and #Combat.alivePlayers() == 3, "three players in the server")
 place(alice, Vector3.new(50, 3, 40), Vector3.new(50, 3, 30))
