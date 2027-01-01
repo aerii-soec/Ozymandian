@@ -186,7 +186,7 @@ local function render()
 				end
 				status.Text = ""
 				pending = { uid = uid, option = spec.option }
-				warning.Text = `Trade this memory for {spec.reward}?\n\nThis consumes it permanently. The New Sovereign ending requires all four Remembrances in this journey.`
+				warning.Text = `Trade this memory for {spec.reward}?\n\nThis consumes it permanently. This memory cannot be reclaimed here.`
 				scroll.Visible = false
 				footer.Visible = false
 				switchButton.Visible = false

@@ -5,6 +5,7 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Janitor = require(Shared.Util.Janitor)
 
 local SIDES = {
@@ -77,7 +78,7 @@ function RegionGates.update(isOpen: (regionId: string) -> boolean)
 		return
 	end
 	for region, list in seals do
-		local parent: Instance? = if isOpen(region) then nil else folder
+		local parent: Instance? = if Release.region(region) and isOpen(region) then nil else folder
 		for _, seal in list do
 			if seal.Parent ~= parent then
 				seal.Parent = parent

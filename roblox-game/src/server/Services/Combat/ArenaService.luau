@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Bridge = require(Shared.Network.NetworkBridge)
 local BossDatabase = require(Shared.Data.BossDatabase)
 local Janitor = require(Shared.Util.Janitor)
@@ -288,6 +289,11 @@ local function gatePart(name: string, at: CFrame, color: Color3, material: Enum.
 end
 
 function ArenaService.register(definition: Definition)
+	local entry = BossDatabase.get(definition.script.id)
+	if not entry or not entry.implemented or entry.arenaId ~= definition.id
+		or records[definition.id] or not Release.boss(definition.script.id, definition.id) then
+		return
+	end
 	local folder = janitor:Add(Instance.new("Folder"))
 	folder.Name = definition.id
 	folder.Parent = workspace

@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Boss = require(Shared.Config.BossConfig)
 local Geometry = require(Shared.Combat.Geometry)
 local Hitbox = require(Shared.Combat.HitboxService)
@@ -539,12 +540,18 @@ function spawnBoss()
 end
 
 function BossAIService.Init()
+	if not Release.legacyCourt then
+		return
+	end
 	local spawnPad = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
 	local origin = if spawnPad then Vector3.new(spawnPad.Position.X, 0, spawnPad.Position.Z) else Vector3.zero
 	arena = ArenaBuilder.Build(origin + Vector3.new(0, 0, -124), Boss.ArenaRadius)
 end
 
 function BossAIService.Start()
+	if not Release.legacyCourt then
+		return
+	end
 	spawnBoss()
 	janitor:Add(RunService.Heartbeat:Connect(function(dt)
 		local b = boss

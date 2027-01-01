@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Config = require(Shared.Config.CombatConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -72,7 +73,7 @@ local function spawnCharacter(player: Player)
 end
 
 local function spawnPoint(monolithId: string): Vector3
-	local monolith = Progression.monolith(monolithId)
+	local monolith = Release.spawn(monolithId)
 	return Vector3.new(monolith.x, 4, monolith.z + 6)
 end
 
@@ -303,6 +304,15 @@ local function step(dt: number)
 		local character, humanoid, root = ownedRoot(player)
 		local c = CombatService.combatantOf(player)
 		if character and humanoid and root and humanoid.Health > 0 and c and c.machine then
+			-- Physical gates can stream out. Reject out-of-bounds positions before recording safe ground.
+			if not Release.contains(root.Position.X, root.Position.Z) then
+				local back = state.safe or spawnPoint("Threshold")
+				Guard.allowTeleport(player)
+				character:PivotTo(CFrame.new(back))
+				root.AssemblyLinearVelocity = Vector3.zero
+				table.clear(c.history)
+				continue
+			end
 			if airDashed[player] and humanoid.FloorMaterial ~= Enum.Material.Air and Guard.groundBelow(character, humanoid, root) then
 				airDashed[player] = nil
 			end

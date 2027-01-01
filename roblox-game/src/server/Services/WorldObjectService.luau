@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local World = require(Shared.Config.WorldConfig)
 local Objects = require(Shared.Config.WorldObjectConfig)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -50,6 +51,9 @@ end
 ---------------------------------------------------------------- fog gate
 
 function WorldObjectService.traverseFog(player: Player)
+	if not Release.legacyCourt then
+		return
+	end
 	local c = CombatService.combatantOf(player)
 	if not c or not fogUp then
 		return
@@ -251,20 +255,24 @@ function WorldObjectService.Start()
 	janitor:Add(folder)
 	table.clear(fog)
 	fogUp, doorOpen = true, false
-	buildFog(folder)
+	if Release.legacyCourt then
+		buildFog(folder)
+		janitor:Add(RunService.Heartbeat:Connect(function()
+			local up = BossAIService.isAlive()
+			-- A returning fog never seals in someone who is still standing around after the victory.
+			if up and not fogUp and occupied() then
+				return
+			end
+			setFog(up)
+		end))
+	end
 	buildShortcut(folder)
 	for _, loot in Objects.Loot do
-		buildLoot(folder, loot)
+		if Release.contains(loot.x, loot.z) then
+			buildLoot(folder, loot)
+		end
 	end
 	buildTraveller(folder)
-	janitor:Add(RunService.Heartbeat:Connect(function()
-		local up = BossAIService.isAlive()
-		-- A returning fog never seals in someone who is still standing around after the victory.
-		if up and not fogUp and occupied() then
-			return
-		end
-		setFog(up)
-	end))
 	janitor:Add(DataService.onLoaded(function(player)
 		local data = DataService.peek(player)
 		if data and data.DiscoveredLocations["Door:" .. Objects.Shortcut.id] then

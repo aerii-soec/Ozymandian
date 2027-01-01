@@ -10,6 +10,7 @@ local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Config = require(Shared.Config.WorldConfig)
 local LockMath = require(Shared.LockOn.LockMath)
 local Maid = require(Shared.Util.Maid)
@@ -93,6 +94,9 @@ local function groundDistance(a: Vector3, b: Vector3): number
 end
 
 local function inCourt(position: Vector3): boolean
+	if not Release.legacyCourt then
+		return false
+	end
 	return groundDistance(position, Vector3.new(Config.Arena.x, 0, Config.Arena.z)) <= Config.Arena.radius
 end
 

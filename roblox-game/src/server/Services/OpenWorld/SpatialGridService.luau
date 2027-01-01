@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Regions = require(Shared.Data.RegionDatabase)
 local Bosses = require(Shared.Data.FieldBossDatabase)
 local SpatialMath = require(Shared.World.SpatialMath)
@@ -57,6 +58,7 @@ local function register()
 	table.clear(chunks)
 	local size = SpatialMath.ChunkSize
 	for _, region in Regions.List do
+		if not Release.region(region.id) then continue end
 		for x = region.minX, region.maxX - size, size do
 			for z = region.minZ, region.maxZ - size, size do
 				local cx, cz = SpatialMath.chunkOf(x, z)
@@ -86,6 +88,7 @@ local function clear(x: number, z: number): boolean
 		end
 	end
 	for _, boss in Bosses.List do
+		if not Release.fieldBosses then break end
 		if (x - boss.anchor[1]) ^ 2 + (z - boss.anchor[2]) ^ 2 < 70 * 70 then
 			return false
 		end
@@ -231,6 +234,7 @@ function SpatialGridService:SetRegionUnlocked(regionId: string, value: boolean)
 		warn(`[SpatialGridService] unknown region "{regionId}"`)
 		return
 	end
+	value = value and Release.region(regionId)
 	if unlocked[regionId] == value then
 		return
 	end
@@ -310,7 +314,7 @@ function SpatialGridService.update()
 					despawnBoss(def.id)
 				end
 			end
-		elseif unlocked[def.regionId] then
+		elseif Release.fieldBosses and unlocked[def.regionId] then
 			local tier = tierAt(Vector3.new(def.anchor[1], 0, def.anchor[2]))
 			if tier and tier ~= "Dormant" then
 				bosses[def.id] = { enemy = FieldBossBase.new(def), slainAt = nil }
@@ -335,10 +339,8 @@ function SpatialGridService.Start()
 	folder.Name = "OzHarvest"
 	folder.Parent = workspace
 	harvestFolder = folder
-	-- OZ_UnlockAllRegions is the playtest switch until ProgressionService (phase 11) drives unlocks.
-	local all = workspace:GetAttribute("OZ_UnlockAllRegions") == true
 	for _, region in Regions.List do
-		unlocked[region.id] = all or region.unlocked
+		unlocked[region.id] = Release.region(region.id)
 	end
 	janitor:Add(RunService.Heartbeat:Connect(function(dt: number)
 		elapsed += dt

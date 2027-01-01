@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Config = require(Shared.Config.CombatConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -34,7 +35,7 @@ end
 local function destinations(data: Types.ProfileData): { { id: string, title: string } }
 	local list = {}
 	for _, monolith in Progression.Monoliths do
-		if data.DiscoveredLocations[flag(monolith.id)] then
+		if Release.monolith(monolith.id) and data.DiscoveredLocations[flag(monolith.id)] then
 			table.insert(list, { id = monolith.id, title = monolith.title })
 		end
 	end
@@ -54,6 +55,9 @@ function MonolithService.isResting(player: Player): boolean
 end
 
 function MonolithService.rest(player: Player, monolithId: string): boolean
+	if not Release.monolith(monolithId) then
+		return false
+	end
 	local c = CombatService.combatantOf(player)
 	local monolith = Progression.monolith(monolithId)
 	local data = DataService.peek(player)
@@ -95,6 +99,9 @@ end
 
 -- Fast travel between kindled monoliths, only from a monolith.
 function MonolithService.travel(player: Player, monolithId: string): Types.RequestResult
+	if not Release.monolith(monolithId) then
+		return { ok = false, error = "RegionSealed" }
+	end
 	local c = CombatService.combatantOf(player)
 	local data = DataService.peek(player)
 	if not resting[player] then
@@ -118,6 +125,9 @@ end
 -- Travel from the world map: no need to be resting, but never out of a fight or a joined world.
 -- Arrival runs the ordinary rest, so the world resets exactly as it would by hand.
 function MonolithService.mapTravel(player: Player, monolithId: string): Types.RequestResult
+	if not Release.monolith(monolithId) then
+		return { ok = false, error = "RegionSealed" }
+	end
 	local c = CombatService.combatantOf(player)
 	local data = DataService.peek(player)
 	local monolith = Progression.monolith(monolithId)
@@ -128,7 +138,7 @@ function MonolithService.mapTravel(player: Player, monolithId: string): Types.Re
 	if c.session then
 		return { ok = false, error = "Joined" }
 	end
-	if os.clock() - c.machine.lastCombat < Config.CombatTimeout or player:GetAttribute("OZ_PassedFog") then
+	if os.clock() - c.machine.lastCombat < Config.CombatTimeout or player:GetAttribute("OZ_Arena") then
 		return { ok = false, error = "InCombat" }
 	end
 	MonolithService.leave(player)
@@ -136,7 +146,8 @@ function MonolithService.mapTravel(player: Player, monolithId: string): Types.Re
 		player:RequestStreamAroundAsync(Vector3.new(monolith.x, 4, monolith.z), 5)
 	end)
 	-- the request yields: make sure nothing changed in the meantime
-	if CombatService.combatantOf(player) ~= c or c.humanoid.Health <= 0 or os.clock() - c.machine.lastCombat < Config.CombatTimeout then
+	if CombatService.combatantOf(player) ~= c or c.session or player:GetAttribute("OZ_Arena")
+		or c.humanoid.Health <= 0 or os.clock() - c.machine.lastCombat < Config.CombatTimeout then
 		return { ok = false, error = "InCombat" }
 	end
 	Guard.allowTeleport(player)
@@ -213,7 +224,9 @@ function MonolithService.Start()
 	folder.Parent = workspace
 	janitor:Add(folder)
 	for _, monolith in Progression.Monoliths do
-		build(folder, monolith)
+		if Release.monolith(monolith.id) then
+			build(folder, monolith)
+		end
 	end
 	janitor:Add(RunService.Heartbeat:Connect(step))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)

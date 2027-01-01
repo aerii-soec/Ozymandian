@@ -4,6 +4,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Release = require(ReplicatedStorage.Ozymandian.Shared.Config.ReleaseContent)
 local Config = require(ReplicatedStorage.Ozymandian.Shared.Config.WorldConfig)
 local Factions = require(ReplicatedStorage.Ozymandian.Shared.Multiplayer.Factions)
 
@@ -53,7 +54,7 @@ end
 
 function LockState.inCombatZone(position: Vector3): boolean
 	local flat = Vector3.new(position.X - Config.Arena.x, 0, position.Z - Config.Arena.z)
-	if flat.Magnitude <= Config.Arena.radius + Config.CombatZone.courtMargin then
+	if Release.legacyCourt and flat.Magnitude <= Config.Arena.radius + Config.CombatZone.courtMargin then
 		return true
 	end
 	for _, arena in Config.BossArenas do

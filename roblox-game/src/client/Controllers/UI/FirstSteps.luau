@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local Input = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Janitor = require(Shared.Util.Janitor)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Types = require(Shared.Types.GameTypes)
@@ -66,7 +67,12 @@ local function nextStep(data: Types.ProfileData): (string, string, Vector3?)
 	local marker = data.DeathMarker
 	if marker.Exists and marker.LostEssenceAmount > 0 and data.Quest.deaths == 1 then
 		return "Reclaim your essence", instruction("E", "Retrieve", "X") .. " before you die again",
-			Vector3.new(marker.Position[1], 0, marker.Position[3])
+			Release.recovery(marker.Position[1], 0, marker.Position[3])
+	end
+	if data.Progression.bossesDefeated.khem_ra then
+		return "Beyond the Bone Dunes", "Ankh-Vor guards the canal", dunes
+	elseif data.Progression.bossesDefeated.ankh_vor then
+		return "The Gates of Dust", "Defeat Khem-Ra to learn the air dash", gate
 	end
 	if not seen["Monolith:Threshold"] and not seen["Monolith:CourtGate"] and not seen["Monolith:Pilgrim"] then
 		return "Kindle the Threshold", "Follow ★ and hold " .. instruction("E", "REST", "X"), shrine
@@ -91,9 +97,9 @@ local function update()
 	local snapshot, l = Profile.get(), Character.get()
 	local camera = workspace.CurrentCamera
 	local data = snapshot and snapshot.data
-	if hidden or not camera or not l or not data or l.humanoid.Health <= 0 or data.Quest.cycle > 0
-		or ((data.Quest.bossesSlain > 0 or data.Progression.bossesDefeated.khem_ra) and os.clock() >= striderUntil)
-		or player:GetAttribute("OZ_Cinematic") or player:GetAttribute("OZ_Arena") or player:GetAttribute("OZ_PassedFog")
+	if hidden or not camera or not l or not data or l.humanoid.Health <= 0
+		or (data.Progression.bossesDefeated.ankh_vor and data.Progression.bossesDefeated.khem_ra and os.clock() >= striderUntil)
+		or player:GetAttribute("OZ_Cinematic") or player:GetAttribute("OZ_Arena")
 		or player:GetAttribute("OZ_Resting") then
 		gui.Enabled = false
 		Compass.guideTo(nil)

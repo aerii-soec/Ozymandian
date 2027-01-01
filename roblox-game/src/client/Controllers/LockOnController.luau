@@ -12,6 +12,7 @@ local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Config = require(Shared.Config.WorldConfig)
 local LockMath = require(Shared.LockOn.LockMath)
 local Janitor = require(Shared.Util.Janitor)
@@ -59,6 +60,9 @@ local function body(): (Model?, BasePart?, Humanoid?)
 end
 
 local function inCourt(position: Vector3): boolean
+	if not Release.legacyCourt then
+		return false
+	end
 	return ((position - Vector3.new(Config.Arena.x, 0, Config.Arena.z)) * FLAT).Magnitude <= Config.Arena.radius
 end
 

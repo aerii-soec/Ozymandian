@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Types = require(Shared.Types.GameTypes)
 local DialogueTypes = require(Shared.Types.DialogueTypes)
 local Endings = require(Shared.Data.EndingCutscenes)
@@ -70,6 +71,9 @@ end
 
 -- Can this ending be chosen, and if not, what is missing?
 function EndingService.evaluate(data: Types.ProfileData, id: string): (boolean, string?)
+	if not Release.endings then
+		return false, "Unavailable"
+	end
 	if not data.Quest.kills[StoryConfig.Colossus.id] then
 		return false, "The Colossus still holds the noon"
 	end
@@ -183,6 +187,9 @@ end
 
 -- Server side of the final choice. Returns true when the ending began.
 function EndingService.choose(player: Player, id: string): boolean
+	if not Release.endings then
+		return false
+	end
 	local data = DataService.peek(player)
 	local c = CombatService.combatantOf(player)
 	local ending = Endings.get(id)
@@ -218,6 +225,9 @@ end
 
 -- The credits were dismissed: wake at the Threshold in the next journey.
 function EndingService.continue(player: Player): boolean
+	if not Release.endings then
+		return false
+	end
 	if not pending[player] then
 		return false
 	end
@@ -240,6 +250,9 @@ function EndingService.continue(player: Player): boolean
 end
 
 function EndingService.approach(player: Player)
+	if not Release.endings then
+		return
+	end
 	local data = DataService.peek(player)
 	local c = CombatService.combatantOf(player)
 	local throne = InteractionService.part("Throne")
@@ -308,6 +321,9 @@ end
 function EndingService.Init() end
 
 function EndingService.Start()
+	if not Release.endings then
+		return
+	end
 	local folder = Instance.new("Folder")
 	folder.Name = "OzThrone"
 	folder.Parent = workspace

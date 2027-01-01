@@ -1,15 +1,14 @@
 --!strict
 -- Server-authoritative progression. Flags live inside the player's profile (ProfileData.Progression),
 -- so they persist through the same session-locked DataStore as everything else and are repaired by
--- ProfileSchema on load. Each client is told only about itself. The world's region locks follow the
--- union of what the players in this server have unlocked.
---
+-- ProfileSchema on load.
+-- Release availability is independent of all saved region flags.
 -- Every mutator takes an optional player; without one it applies to everyone loaded.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Flags = require(Shared.Data.ProgressionFlags)
 local BossDatabase = require(Shared.Data.BossDatabase)
 local RegionDatabase = require(Shared.Data.RegionDatabase)
@@ -18,7 +17,6 @@ local Janitor = require(Shared.Util.Janitor)
 local Types = require(Shared.Types.GameTypes)
 local Services = script.Parent.Parent
 local DataService = require(Services.DataService)
-local CombatService = require(Services.CombatService)
 local SpatialGridService = require(Services.OpenWorld.SpatialGridService)
 local RegionGates = require(script.Parent.RegionGates)
 
@@ -26,9 +24,7 @@ type BossListener = (player: Player, bossId: string) -> ()
 
 local janitor = Janitor.new()
 local sent: { [Player]: string } = {}
-local opened: { [string]: boolean } = {} -- regions this service opened
 local bossListeners: { BossListener } = {}
-local elapsed = 0
 
 local ProgressionService = {}
 
@@ -73,54 +69,12 @@ end
 
 ---------------------------------------------------------------- region gating
 
-local function occupied(region: RegionDatabase.Region): boolean
-	for _, c in CombatService.alivePlayers() do
-		local p = c.root.Position
-		if p.X >= region.minX and p.X < region.maxX and p.Z >= region.minZ and p.Z < region.maxZ then
-			return true
-		end
-	end
-	return false
-end
-
--- Opens every region somebody here has earned; closes it again once they have left and it is empty.
+-- The server has one physical release boundary, even with mixed generations of saves.
 function ProgressionService.refreshRegions()
-	local previewUnbuilt = workspace:GetAttribute("OZ_OpenUnbuiltRegions") == true
-	local players = loaded(nil)
-	for _, key in Flags.RegionKeys do
-		if key == "Region1" then
-			continue
-		end
-		local id = Flags.RegionIds[key]
-		local wanted = false
-		for _, player in players do
-			local progression = ProgressionService.get(player)
-			if progression and (progression.regionsUnlocked :: any)[key] then
-				wanted = true
-				break
-			end
-		end
-		-- A region whose gatekeeper is not in the world yet can be left open (Workspace attribute).
-		local keeper = BossDatabase.gatekeeper(key)
-		if previewUnbuilt and keeper and not keeper.implemented then
-			wanted = true
-		end
-		if wanted and not opened[id] then
-			opened[id] = true
-			SpatialGridService:SetRegionUnlocked(id, true)
-		elseif not wanted and opened[id] then
-			local region = RegionDatabase.get(id)
-			if region and not occupied(region) then
-				opened[id] = nil
-				if workspace:GetAttribute("OZ_UnlockAllRegions") ~= true then
-					SpatialGridService:SetRegionUnlocked(id, false)
-				end
-			end
-		end
+	for _, region in RegionDatabase.List do
+		SpatialGridService:SetRegionUnlocked(region.id, Release.region(region.id))
 	end
-	RegionGates.update(function(regionId: string): boolean
-		return SpatialGridService:IsRegionUnlocked(regionId)
-	end)
+	RegionGates.update(Release.region)
 end
 
 ---------------------------------------------------------------- mutators
@@ -128,7 +82,7 @@ end
 -- Records the kill and everything it opens. True if it was new for at least one player.
 function ProgressionService.DefeatBoss(_self: any, bossId: string, player: Player?): boolean
 	local entry = BossDatabase.get(bossId)
-	if not entry or not Flags.isBossId(bossId) then
+	if not entry or not entry.implemented or not Release.boss(bossId) or not Flags.isBossId(bossId) then
 		warn(`[ProgressionService] unknown boss "{bossId}"`)
 		return false
 	end
@@ -148,7 +102,7 @@ function ProgressionService.DefeatBoss(_self: any, bossId: string, player: Playe
 		for _, region in entry.unlocks.regions do
 			local info = RegionDatabase.get(Flags.RegionIds[region])
 			if info then
-				Bridge.notify(each, { kind = "Essence", message = `The way to {info.displayName} stands open` })
+				Bridge.notify(each, { kind = "Essence", message = `Eligibility for {info.displayName} recorded. The canal remains sealed.` })
 			end
 		end
 		for _, id in entry.unlocks.movement do
@@ -163,6 +117,9 @@ function ProgressionService.DefeatBoss(_self: any, bossId: string, player: Playe
 end
 
 function ProgressionService.UnlockRegion(_self: any, regionId: string, player: Player?): boolean
+	if not Release.region(regionId) then
+		return false
+	end
 	local key = Flags.regionKey(regionId)
 	if not key then
 		warn(`[ProgressionService] unknown region "{regionId}"`)
@@ -206,6 +163,9 @@ function ProgressionService.GrantMovementUnlock(_self: any, id: string, player: 
 end
 
 function ProgressionService.AttuneMonolith(_self: any, monolithId: string, player: Player?)
+	if not Release.monolith(monolithId) then
+		return
+	end
 	mutate(player, function(draft)
 		if draft.Progression.monolithsAttuned[monolithId] then
 			return false
@@ -226,6 +186,9 @@ function ProgressionService.CollectLoreFragment(_self: any, fragmentId: string, 
 end
 
 function ProgressionService.ChooseEnding(_self: any, endingId: string, player: Player?)
+	if not Release.endings then
+		return
+	end
 	mutate(player, function(draft)
 		if draft.Progression.endingChosen == endingId then
 			return false
@@ -252,7 +215,7 @@ local SHRINE_REGION: { [string]: Flags.RegionKey } = {
 	Aethelgard = "Region2", Forges = "Region3", Orrery = "Region4", Necropolis = "Region5",
 }
 
--- Flags that other systems already record (monoliths, lore, endings, the Colossus) are copied in.
+-- Flags that other systems already record (monoliths, lore, endings) are copied in.
 local function mirror(player: Player)
 	local data = DataService.peek(player)
 	if not data then
@@ -263,7 +226,7 @@ local function mirror(player: Player)
 		for key in source.DiscoveredLocations do
 			local monolith = string.match(key, "^Monolith:(.+)$")
 			local lore = string.match(key, "^Lore:(.+)$")
-			-- whoever has already kindled a shrine beyond a seal (older saves) is never shut out or in
+			-- Keep historical eligibility without opening the region.
 			local beyond = if monolith then SHRINE_REGION[monolith] else nil
 			if beyond and not (progression.regionsUnlocked :: any)[beyond] then
 				found = true
@@ -281,12 +244,6 @@ local function mirror(player: Player)
 				if apply then
 					progression.loreFragmentsCollected[lore] = true
 				end
-			end
-		end
-		if source.Quest.kills.colossus and not progression.bossesDefeated.ozymandias then
-			found = true
-			if apply then
-				progression.bossesDefeated.ozymandias = true
 			end
 		end
 		if progression.endingChosen == "" then
@@ -340,48 +297,20 @@ local function changed(player: Player)
 	replicate(player)
 end
 
--- The Colossus court is its own service; its kill is recorded here for everyone who fought.
-local function onDefeated(enemy: CombatService.Combatant, _reward: number)
-	if enemy.model:GetAttribute("OZ_BossId") ~= "colossus" then
-		return
-	end
-	local earners: { [Player]: boolean } = {}
-	for player in enemy.contributors do
-		for _, ally in CombatService.allies(player) do
-			earners[ally] = true
-		end
-	end
-	for player in earners do
-		ProgressionService:DefeatBoss("ozymandias", player)
-	end
-end
-
 function ProgressionService.Start()
 	RegionGates.build(janitor)
-	CombatService.onDefeated(onDefeated)
-	janitor:Add(DataService.onLoaded(function(player)
-		changed(player)
-		ProgressionService.refreshRegions()
-	end))
+	ProgressionService.refreshRegions()
+	janitor:Add(DataService.onLoaded(changed))
 	janitor:Add(DataService.onChanged(changed))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		sent[player] = nil
-	end))
-	janitor:Add(RunService.Heartbeat:Connect(function(dt)
-		elapsed += dt
-		if elapsed >= 1 then
-			elapsed = 0
-			ProgressionService.refreshRegions()
-		end
 	end))
 end
 
 function ProgressionService.Destroy()
 	janitor:Cleanup()
 	table.clear(sent)
-	table.clear(opened)
 	table.clear(bossListeners)
-	elapsed = 0
 end
 
 return ProgressionService

@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Regions = require(Shared.Data.RegionDatabase)
 local NPCs = require(Shared.Data.NPCDatabase)
 local Progression = require(Shared.Config.ProgressionConfig)
@@ -47,6 +48,9 @@ function CompassController.guideTo(point: Vector3?)
 end
 
 function CompassController.discovered(regionId: string): boolean
+	if not Release.region(regionId) then
+		return false
+	end
 	local snapshot = ProfileController.get()
 	if regionId == player:GetAttribute("OZ_Region") or regionId == Regions.Default then
 		return true
@@ -59,6 +63,9 @@ function CompassController.beacons(): { { x: number, z: number, id: string } }
 end
 
 function CompassController.addBeacon(x: number, z: number)
+	if not Release.contains(x, z) then
+		return
+	end
 	beaconSerial += 1
 	table.insert(beacons, { x = x, z = z, id = tostring(beaconSerial) })
 	if #beacons > MAX_BEACONS then

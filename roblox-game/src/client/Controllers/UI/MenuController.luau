@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local Formulas = require(Shared.Stats.Formulas)
@@ -183,8 +184,10 @@ function render()
 		if role == "Solo" then
 			act(1, "Write a summon sign where you stand", "SIGN", "PlaceSign")
 			act(2, "Wipe your sign away", "ERASE", "RemoveSign")
-			act(3, "Invade another world", "INVADE", "Invade")
-			act(4, "Open your world to invaders", "TOGGLE", "Open")
+			if Release.invasions then
+				act(3, "Invade another world", "INVADE", "Invade")
+				act(4, "Open your world to invaders", "TOGGLE", "Open")
+			end
 		else
 			act(1, if role == "Host" then "Send everyone home" else "Return to your own world", "LEAVE", "Leave")
 		end
