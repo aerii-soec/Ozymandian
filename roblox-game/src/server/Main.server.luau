@@ -53,7 +53,7 @@ InventoryService.Start()
 LevelingService.Start()
 DeathDropService.Start()
 QuestService.Start() -- before CharacterService: both hear about kills, and rewards clear the list
-ProgressionService.Start() -- likewise: it records the Colossus kill from the contributor list
+ProgressionService.Start() -- build release seals before profiles load
 LoreService.Start()
 WardenService.Start()
 EndingService.Start()

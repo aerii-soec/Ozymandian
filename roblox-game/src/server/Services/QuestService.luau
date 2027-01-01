@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local DialogueTypes = require(Shared.Types.DialogueTypes)
 local Types = require(Shared.Types.GameTypes)
 local NPCs = require(Shared.Data.NPCDatabase)
@@ -47,8 +48,10 @@ local QuestService = {}
 
 function QuestService.bossCount(data: Types.ProfileData): number
 	local count = 0
-	for _ in data.Quest.kills do
-		count += 1
+	for id, defeated in data.Progression.bossesDefeated do
+		if defeated and Release.boss(id) then
+			count += 1
+		end
 	end
 	return count
 end
@@ -99,7 +102,7 @@ local function nearMonolith(player: Player): string?
 	end
 	for _, monolith in Progression.Monoliths do
 		local dx, dz = c.root.Position.X - monolith.x, c.root.Position.Z - monolith.z
-		if math.sqrt(dx * dx + dz * dz) <= MONOLITH_RANGE then
+		if Release.monolith(monolith.id) and math.sqrt(dx * dx + dz * dz) <= MONOLITH_RANGE then
 			return monolith.id
 		end
 	end
@@ -191,6 +194,9 @@ function QuestService.invade(player: Player)
 		return
 	end
 	local behind = c.root.Position - c.root.CFrame.LookVector * 18
+	if not Release.contains(behind.X, behind.Z) then
+		behind = c.root.Position:Lerp(Vector3.zero, 0.04)
+	end
 	local hunter = EnemyBase.new({
 		name = VAEL, position = Vector3.new(behind.X, 0, behind.Z), color = Color3.fromRGB(120, 24, 20),
 		mobile = true, aggressive = true, autoRespawn = false, reward = 1200, damage = 26, poise = 45,
@@ -415,6 +421,9 @@ local function onDefeated(enemy: CombatService.Combatant, _reward: number)
 	end
 	local model = enemy.model
 	local bossId = model:GetAttribute("OZ_BossId")
+	if type(bossId) == "string" and not Release.wardens then
+		return
+	end
 	local name = model.Name
 	for player in earners do
 		if type(bossId) == "string" then
@@ -428,8 +437,27 @@ local function onDefeated(enemy: CombatService.Combatant, _reward: number)
 		else
 			for index, brother in BRETHREN do
 				if name == brother then
-					QuestService.setFlag(player, "brethren_" .. index)
-					Bridge.notify(player, { kind = "Essence", message = "A sentinel's watch ends" })
+					local metal = false
+					local changed = DataService.update(player, function(draft)
+						local flags = draft.Quest.flags
+						local key = "brethren_" .. index
+						local first = not flags[key]
+						flags[key] = true
+						-- Resting restores the brothers. Replace crushed metal only up to Mika's cost.
+						if not flags.mika_paid then
+							local count = ProfileSchema.countItem(draft, "star_metal")
+							for _, item in draft.Storage do
+								if item.itemId == "star_metal" then count += 1 end
+							end
+							if count >= 3 then return first end
+							metal = ProfileSchema.addItem(draft, "star_metal") ~= nil
+						end
+						return first or metal
+					end)
+					if changed then
+						local message = if metal then "A sentinel's watch ends  +1 Star-Metal Remnant" else "A sentinel's watch ends"
+						Bridge.notify(player, { kind = "Essence", message = message })
+					end
 				end
 			end
 		end
