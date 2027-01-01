@@ -103,9 +103,9 @@ local function render(snapshot: Types.ProfileSnapshot)
 		return
 	end
 	local data, derived = snapshot.data, snapshot.derived
-	local s = data.Stats
+	local s = Formulas.offsets(data)
 	local a = Formulas.attribute
-	summary.Text = `Level {data.Level}   Essence {data.Essence}   Defense {math.floor(derived.defense)}   Poise {derived.maxPoise}\nVIG {a(s.Vigor)}  END {a(s.Endurance)}  STR {a(s.Strength)}  DEX {a(s.Dexterity)}  RES {a(s.Resonance)}`
+	summary.Text = `Level {data.Level}   Essence {data.Essence}   Defense {math.floor(derived.defense)}   Poise {derived.maxPoise}\nVIG {a(s.Vigor)}  END {a(s.Endurance)}  STR {a(s.Strength)}  DEX {a(s.Dexterity)}  CRT {a(s.Critical)}  INT {a(s.Intelligence)}  RES {a(s.Resonance)}`
 	load.Text = `Equip load {derived.equipWeight} / {math.floor(derived.equipCapacity)}  -  {string.upper(derived.tier)}`
 	load.TextColor3 = TIER_COLORS[derived.tier]
 
@@ -135,8 +135,8 @@ local function render(snapshot: Types.ProfileSnapshot)
 		detail.Text = item.description
 		local need = item.requirements
 		if need then
-			local met = Formulas.meets(data.Stats, item)
-			detail.Text = `Needs STR {need.Strength or 0} DEX {need.Dexterity or 0}{if met then "" else " (unmet: slow, 80% weaker)"}. {item.description}`
+			local met = Formulas.meets(s, item)
+			detail.Text = `Needs STR {need.Strength or 0} DEX {need.Dexterity or 0} INT {need.Intelligence or 0}{if met then "" else " (unmet: slow, 80% weaker)"}. {item.description}`
 			detail.TextColor3 = if met then PARCHMENT else TIER_COLORS.Overloaded
 		end
 

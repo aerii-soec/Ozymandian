@@ -6,13 +6,16 @@ local ItemDatabase = require(Shared.Data.ItemDatabase)
 local Formulas = require(Shared.Stats.Formulas)
 local ProgressionFlags = require(Shared.Data.ProgressionFlags)
 
-local VERSION = 3
+local Classes = require(Shared.Data.ClassDatabase)
+local Mastery = require(Shared.Stats.Mastery)
+
+local VERSION = 4
 local FLASK_MAX = 3
 local MAX_STORAGE = 200
 local MAX_ESSENCE = 999999999
 local MAX_STAT = 99
 local DEFAULT_MONOLITH = "Threshold"
-local STATS = { "Vigor", "Endurance", "Strength", "Dexterity", "Resonance" }
+local STATS = Classes.Stats
 
 local ProfileSchema = {}
 ProfileSchema.Version = VERSION
@@ -21,10 +24,13 @@ ProfileSchema.DefaultMonolith = DEFAULT_MONOLITH
 function ProfileSchema.template(): Types.ProfileData
 	return {
 		Version = VERSION,
+		ClassId = "Legacy", Appearance = "Ochre", Baseline = Classes.baseline("Legacy"),
+		Created = true, IntroCompleted = true, ChapterCompleted = false,
+		Unspent = 0, Mastery = {}, Avatar = {},
 		StarterGranted = false,
 		Progression = ProgressionFlags.template(),
 		NextUid = 1,
-		Stats = { Vigor = 0, Endurance = 0, Strength = 0, Dexterity = 0, Resonance = 0 },
+		Stats = { Vigor = 0, Endurance = 0, Strength = 0, Dexterity = 0, Resonance = 0, Critical = 0, Intelligence = 0 },
 		Level = 1,
 		Essence = 0,
 		CurrentMonolith = DEFAULT_MONOLITH,
@@ -99,11 +105,15 @@ function ProfileSchema.sanitize(data: Types.ProfileData)
 	end
 	data.Version = VERSION
 
+	local preset = Classes.get(data.ClassId)
+	data.Baseline = Classes.baseline(data.ClassId)
+	Mastery.repair(data, if preset then preset.primary else nil)
+	data.Unspent = whole(data.Unspent, 0, 0, MAX_STAT * #STATS)
 	local stats = data.Stats :: any
 	for _, name in STATS do
 		stats[name] = whole(stats[name], 0, 0, MAX_STAT)
 	end
-	data.Level = Formulas.level(data.Stats)
+	data.Level = Formulas.level(data.Stats) + data.Unspent
 	data.Essence = whole(data.Essence, 0, 0, MAX_ESSENCE)
 
 	data.FlaskMax = whole(data.FlaskMax, FLASK_MAX, 1, 10)
@@ -286,6 +296,13 @@ function ProfileSchema.equip(data: Types.ProfileData, uid: string): (boolean, st
 		end
 		target = if not equipment.Talisman1 then "Talisman1" elseif not equipment.Talisman2 then "Talisman2" else "Talisman1"
 	end
+	if target == "OffHand" then
+		local family = Mastery.equipped(data)
+		if family == "Bow" or family == "Staff" or family == "Catalyst" then return false, "TwoHanded" end
+	elseif item.weapon then
+		local family = item.weapon.class
+		if family == "Bow" or family == "Staff" or family == "Catalyst" then equipment.OffHand = nil end
+	end
 	equipment[target] = uid
 	return true, nil
 end
@@ -338,6 +355,17 @@ function ProfileSchema.withdraw(data: Types.ProfileData, uid: string): (boolean,
 	return false, "NotStored"
 end
 
+-- Reassign earned points without refunding Essence or changing the next purchase price.
+function ProfileSchema.respec(data: Types.ProfileData): (boolean, string?)
+	local invested = Formulas.level(data.Stats) - 1
+	if invested == 0 then return false, "NoPoints" end
+	for _, key in STATS do
+		(data.Stats :: any)[key] = 0
+	end
+	data.Unspent += invested
+	return true, nil
+end
+
 -- One attribute point, paid for with BaseCost * Level ^ Exponent essence.
 function ProfileSchema.levelUp(data: Types.ProfileData, stat: string): (boolean, string?)
 	if not table.find(STATS, stat) then
@@ -347,13 +375,15 @@ function ProfileSchema.levelUp(data: Types.ProfileData, stat: string): (boolean,
 	if stats[stat] >= MAX_STAT then
 		return false, "Maxed"
 	end
-	local cost = Formulas.levelCost(data.Level)
+	if data.Unspent <= 0 and data.Level >= Classes.Limit then return false, "LevelCap" end
+	local cost = if data.Unspent > 0 then 0 else Formulas.levelCost(data.Level)
 	if data.Essence < cost then
 		return false, "NotEnoughEssence"
 	end
 	data.Essence -= cost
+	data.Unspent = math.max(0, data.Unspent - 1)
 	stats[stat] += 1
-	data.Level = Formulas.level(data.Stats)
+	data.Level = Formulas.level(data.Stats) + data.Unspent
 	return true, nil
 end
 

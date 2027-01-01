@@ -32,6 +32,7 @@ function ProfileController.onChanged(listener: (Types.ProfileSnapshot) -> ()): (
 end
 
 local function apply(value: Types.ProfileSnapshot)
+	if snapshot and snapshot.revision > value.revision then return end
 	snapshot = value
 	for _, listener in table.clone(listeners) do
 		task.spawn(listener, value)
@@ -54,6 +55,10 @@ end
 function ProfileController.Init() end
 
 function ProfileController.Start()
+	local player = game:GetService("Players").LocalPlayer
+	janitor:Add(player:GetAttributeChangedSignal("OZ_SlotEpoch"):Connect(function()
+		if not player:GetAttribute("OZ_SlotEpoch") then snapshot = nil end
+	end))
 	janitor:Add(Bridge.onProfile(apply))
 	janitor:Add(Bridge.onNotice(onNotice))
 	-- The first push may have happened before this script was listening.

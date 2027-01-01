@@ -629,7 +629,12 @@ function QuestService.Start()
 		end), nil, "return" .. player.UserId)
 	end))
 	janitor:Add(DataService.onChanged(publish))
-	janitor:Add(DataService.onReleasing(dismiss))
+	janitor:Add(DataService.onReleasing(function(player)
+		dismiss(player)
+		conversations[player] = nil
+		janitor:Remove("return" .. player.UserId)
+		janitor:Remove("invade" .. player.UserId)
+	end))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		conversations[player] = nil
 		dismiss(player)

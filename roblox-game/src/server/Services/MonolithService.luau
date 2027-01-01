@@ -146,7 +146,7 @@ function MonolithService.mapTravel(player: Player, monolithId: string): Types.Re
 		player:RequestStreamAroundAsync(Vector3.new(monolith.x, 4, monolith.z), 5)
 	end)
 	-- the request yields: make sure nothing changed in the meantime
-	if CombatService.combatantOf(player) ~= c or c.session or player:GetAttribute("OZ_Arena")
+	if DataService.peek(player) ~= data or CombatService.combatantOf(player) ~= c or c.session or player:GetAttribute("OZ_Arena")
 		or c.humanoid.Health <= 0 or os.clock() - c.machine.lastCombat < Config.CombatTimeout then
 		return { ok = false, error = "InCombat" }
 	end
@@ -228,6 +228,7 @@ function MonolithService.Start()
 			build(folder, monolith)
 		end
 	end
+	janitor:Add(DataService.onReleasing(MonolithService.leave))
 	janitor:Add(RunService.Heartbeat:Connect(step))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		resting[player] = nil

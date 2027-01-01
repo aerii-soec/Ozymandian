@@ -302,6 +302,7 @@ function ProgressionService.Start()
 	ProgressionService.refreshRegions()
 	janitor:Add(DataService.onLoaded(changed))
 	janitor:Add(DataService.onChanged(changed))
+	janitor:Add(DataService.onReleasing(function(player) sent[player] = nil end))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		sent[player] = nil
 	end))

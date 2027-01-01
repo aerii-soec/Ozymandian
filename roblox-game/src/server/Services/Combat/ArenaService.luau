@@ -374,7 +374,9 @@ function ArenaService.Start()
 		end
 	end))
 	janitor:Add(DataService.onLoaded(function(player)
+		local epoch = player:GetAttribute("OZ_SlotEpoch")
 		janitor:Add(task.delay(8, function()
+			if epoch ~= player:GetAttribute("OZ_SlotEpoch") then return end
 			for _, arenaId in { "GatesOfDustArena", "BoneDunesArena" } do
 				local record = records[arenaId]
 				if not record then

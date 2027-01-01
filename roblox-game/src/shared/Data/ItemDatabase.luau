@@ -29,6 +29,30 @@ add({ id = "colossus_greatsword", name = "Colossus Greatsword", category = "Weap
 add({ id = "bronze_shield", name = "Bronze Shield", category = "Shield", slot = "OffHand", weight = 9, maxStack = 1,
 	description = "Blocks nearly everything. Without it, the blade guards poorly." })
 
+-- Phase 15 starter equipment. Art keys reuse existing committed attack timelines.
+local function starterWeapon(id: string, name: string, family: string, weight: number, base: number, speed: number,
+	need: Types.Requirements, description: string)
+	add({ id = id, name = name, category = "Weapon", slot = "MainHand", weight = weight, maxStack = 1,
+		requirements = need, description = description,
+		weapon = { class = family, base = base, speed = speed, strength = if family == "Mace" then 0.023 else 0.008,
+			dexterity = if family == "Bow" then 0.026 else 0.01,
+			art = if family == "Mace" then "ArtCleave" else "ArtGale",
+			artName = if family == "Bow" then "Draw" elseif family == "Mace" then "Censer Sweep" elseif family == "Staff" then "Glass Bolt" else "Ember Bolt" } })
+end
+starterWeapon("threshold_bow", "Threshold Bow", "Bow", 5, 17, 1, { Dexterity = 14 }, "Use your art to fire an arrow. Strike with the stave up close.")
+starterWeapon("pilgrim_censer_mace", "Pilgrim's Censer Mace", "Mace", 9, 21, 0.93, { Strength = 12, Intelligence = 12 }, "Swing the smoking censer. Its consecrated sweep uses mana.")
+starterWeapon("glass_apprentice_staff", "Glass Apprentice Staff", "Staff", 6, 17, 1, { Intelligence = 14 }, "Channel mana into a glass bolt with your art. Staff blows cost no mana.")
+starterWeapon("rite_of_embers", "Rite of Embers", "Catalyst", 3, 16, 1.1, { Intelligence = 12 }, "Fire an ember with your art. Strike with the bronze focus when the fire dims.")
+
+local function outfit(id: string, name: string, weight: number, defense: number, poise: number, resist: number)
+	add({ id = id, name = name, category = "Chest", slot = "Chest", weight = weight, maxStack = 1,
+		defense = defense, poise = poise, resistance = resist, description = "A travelling outfit of the Wastes." })
+end
+outfit("body_legion", "Legion Harness", 14, 14, 14, 3)
+outfit("body_scout", "Dune Scout Leathers", 7, 8, 5, 4)
+outfit("body_sanctum", "Sanctum Vestments", 9, 10, 8, 9)
+outfit("body_scholar", "Glass-Scholar Robes", 5, 5, 3, 13)
+
 -- Armour
 add({ id = "bone_hood", name = "Bleached Hood", category = "Helm", slot = "Helm", weight = 3, maxStack = 1, defense = 3, poise = 3,
 	description = "Cloth stiffened with salt." })
@@ -83,6 +107,30 @@ add({ id = "glass_cleaver", name = "Shattermoon Cleaver", category = "Weapon", s
 	requirements = { Strength = 20, Dexterity = 16 },
 	weapon = { base = 33, strength = 0.024, dexterity = 0.014, speed = 0.86, art = "ArtCleave", artName = "Sand Cleave", class = "Great" },
 	description = "Fused glass from the day the sky broke." })
+
+-- Phase 15 starter equipment. Art keys reuse existing committed attack timelines.
+local function starterWeapon(id: string, name: string, family: string, weight: number, base: number, speed: number,
+	need: Types.Requirements, description: string)
+	add({ id = id, name = name, category = "Weapon", slot = "MainHand", weight = weight, maxStack = 1,
+		requirements = need, description = description,
+		weapon = { class = family, base = base, speed = speed, strength = if family == "Mace" then 0.023 else 0.008,
+			dexterity = if family == "Bow" then 0.026 else 0.01,
+			art = if family == "Mace" then "ArtCleave" else "ArtGale",
+			artName = if family == "Bow" then "Draw" elseif family == "Mace" then "Censer Sweep" elseif family == "Staff" then "Glass Bolt" else "Ember Bolt" } })
+end
+starterWeapon("threshold_bow", "Threshold Bow", "Bow", 5, 17, 1, { Dexterity = 14 }, "Use your art to fire an arrow. Strike with the stave up close.")
+starterWeapon("pilgrim_censer_mace", "Pilgrim's Censer Mace", "Mace", 9, 21, 0.93, { Strength = 12, Intelligence = 12 }, "Swing the smoking censer. Its consecrated sweep uses mana.")
+starterWeapon("glass_apprentice_staff", "Glass Apprentice Staff", "Staff", 6, 17, 1, { Intelligence = 14 }, "Channel mana into a glass bolt with your art. Staff blows cost no mana.")
+starterWeapon("rite_of_embers", "Rite of Embers", "Catalyst", 3, 16, 1.1, { Intelligence = 12 }, "Fire an ember with your art. Strike with the bronze focus when the fire dims.")
+
+local function outfit(id: string, name: string, weight: number, defense: number, poise: number, resist: number)
+	add({ id = id, name = name, category = "Chest", slot = "Chest", weight = weight, maxStack = 1,
+		defense = defense, poise = poise, resistance = resist, description = "A travelling outfit of the Wastes." })
+end
+outfit("body_legion", "Legion Harness", 14, 14, 14, 3)
+outfit("body_scout", "Dune Scout Leathers", 7, 8, 5, 4)
+outfit("body_sanctum", "Sanctum Vestments", 9, 10, 8, 9)
+outfit("body_scholar", "Glass-Scholar Robes", 5, 5, 3, 13)
 
 -- Armour sets: four pieces each.
 type Piece = { string | number }

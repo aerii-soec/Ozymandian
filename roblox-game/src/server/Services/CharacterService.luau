@@ -203,6 +203,14 @@ local function setup(player: Player)
 end
 
 local function teardown(player: Player)
+	airDashed[player] = nil
+	Guard.forget(player)
+	for _, enemy in EnemyBase.all() do
+		if enemy.combatant then enemy.combatant.contributors[player] = nil end
+	end
+	for _, name in {"OZ_Mana","OZ_MaxMana","OZ_Unlock_dash","OZ_Unlock_airDash","OZ_Region","OzStanzas","OZ_Role"} do
+		player:SetAttribute(name, nil)
+	end
 	local state = states[player]
 	if state then
 		states[player] = nil

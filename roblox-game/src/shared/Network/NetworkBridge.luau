@@ -118,13 +118,14 @@ type Connection = RBXScriptConnection
 
 local FOLDER = "Remotes"
 local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice", "WorldSync", "Interact", "Story", "ProgressionSync", "BossEncounter" }
-local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer", "StoryAction", "MapTravel" }
+local FUNCTIONS = { "Roster", "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer", "StoryAction", "MapTravel" }
 
 local KICK_AFTER = 150 -- violations inside one 10 s window
 
 local RULES: { [string]: RateLimiter.Rule } = {
 	CombatAction = { rate = 20, burst = 30 },
 	CombatRelease = { rate = 25, burst = 40 }, -- separate, so a flood of presses cannot leave a key "held"
+	Roster = { rate = 2, burst = 6 },
 	GetProfile = { rate = 1, burst = 8 }, -- several client controllers ask once at start
 	EquipItem = { rate = 3, burst = 6 },
 	UnequipItem = { rate = 3, burst = 6 },
@@ -145,11 +146,19 @@ local INTENTS = { "Light", "HeavyStart", "HeavyRelease", "Dodge", "Slide", "Bloc
 
 local SCHEMAS: { [string]: Guard.Check } = {
 	CombatAction = Guard.shape({ intent = Guard.literal(INTENTS), dir = Guard.optional(Guard.vector3(1.05)) }),
+	Roster = Guard.shape({
+		action = Guard.literal({"List","Create","Continue","Return","Delete","Confirm"}),
+		slot = Guard.optional(Guard.integer(1,3)),
+		revision = Guard.optional(Guard.integer(0, 2^52)),
+		class = Guard.optional(Guard.literal({"Knight","Hunter","Cleric","Wizard"})),
+		color = Guard.optional(Guard.literal({"Ochre","Indigo","Sage","Wine"})),
+		confirm = Guard.optional(Guard.integer(1, 2^31)),
+	}),
 	GetProfile = Guard.shape({}),
 	EquipItem = Guard.shape({ uid = Guard.string(24) }),
 	UnequipItem = Guard.shape({ slot = Guard.literal({ "MainHand", "OffHand", "Helm", "Chest", "Gauntlets", "Greaves", "Talisman1", "Talisman2" }) }),
 	Interact = Guard.shape({ id = Guard.string(48) }),
-	LevelUp = Guard.shape({ stat = Guard.literal({ "Vigor", "Endurance", "Strength", "Dexterity", "Resonance" }) }),
+	LevelUp = Guard.shape({ stat = Guard.literal({ "Vigor", "Endurance", "Strength", "Dexterity", "Resonance", "Critical", "Intelligence", "Respec" }), revision = Guard.integer(0, 2^52) }),
 	Deposit = Guard.shape({ uid = Guard.string(24) }),
 	Withdraw = Guard.shape({ uid = Guard.string(24) }),
 	Travel = Guard.shape({ id = Guard.string(32) }),
@@ -172,6 +181,7 @@ local function envelope(name: string): Guard.Check
 	return Guard.shape({
 		name = Guard.literal({ name }),
 		seq = Guard.integer(0, 2 ^ 31),
+		epoch = Guard.optional(Guard.integer(0, 2 ^ 31)),
 		sentAt = Guard.number(-1e12, 1e12),
 		payload = SCHEMAS[name],
 	})
@@ -216,6 +226,10 @@ local function admit(name: string, player: Player, packet: unknown): (Types.Netw
 	if not NetworkBridge.validate(name, packet) then
 		punish(player, now)
 		return nil, "InvalidPayload"
+	end
+	if name ~= "Roster" and name ~= "GetProfile" then
+		local epoch = player:GetAttribute("OZ_SlotEpoch")
+		if not epoch or (packet :: any).epoch ~= epoch then return nil, "StaleCharacter" end
 	end
 	return packet :: Types.NetworkPacket<any>, nil
 end
@@ -266,7 +280,7 @@ end
 
 local function packet(name: string, payload: any, seq: number?): Types.NetworkPacket<any>
 	sequence += 1
-	return { name = name, seq = seq or sequence, sentAt = os.clock(), payload = payload }
+	return { name = name, epoch = Players.LocalPlayer:GetAttribute("OZ_SlotEpoch"), seq = seq or sequence, sentAt = os.clock(), payload = payload }
 end
 
 ---------------------------------------------------------------- client -> server

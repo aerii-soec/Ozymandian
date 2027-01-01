@@ -15,7 +15,7 @@ function Formulas.effective(points: number): number
 end
 
 function Formulas.level(stats: Types.PlayerStats): number
-	return 1 + stats.Vigor + stats.Endurance + stats.Strength + stats.Dexterity + stats.Resonance
+	return 1 + stats.Vigor + stats.Endurance + stats.Strength + stats.Dexterity + stats.Resonance + (stats.Critical or 0) + (stats.Intelligence or 0)
 end
 
 function Formulas.tier(weight: number, capacity: number): Types.EquipLoadTier
@@ -61,6 +61,15 @@ function Formulas.attribute(points: number): number
 	return Formulas.BaseAttribute + points
 end
 
+-- Offsets above ten let the existing scaling curves work for both generations of saves.
+function Formulas.offsets(data: Types.ProfileData): Types.PlayerStats
+	local stats = table.clone(data.Stats) :: any
+	for key, base in (data.Baseline or {}) :: any do
+		stats[key] = (stats[key] or 0) + base - 10
+	end
+	return stats
+end
+
 function Formulas.meets(stats: Types.PlayerStats, item: Types.ItemDefinition): boolean
 	local need = item.requirements
 	if not need then
@@ -68,6 +77,7 @@ function Formulas.meets(stats: Types.PlayerStats, item: Types.ItemDefinition): b
 	end
 	return Formulas.attribute(stats.Strength) >= (need.Strength or 0)
 		and Formulas.attribute(stats.Dexterity) >= (need.Dexterity or 0)
+		and Formulas.attribute(stats.Intelligence or 0) >= (need.Intelligence or 0)
 end
 
 -- Essence needed to go from `level` to the next one: BaseCost * level ^ Exponent.
@@ -79,7 +89,10 @@ function Formulas.levelCost(level: number): number
 end
 
 function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
-	local stats = data.Stats
+	local stats = Formulas.offsets(data)
+	local intellect = Formulas.effective(stats.Intelligence or 0)
+	local critical = stats.Critical or 0
+	local resistance = intellect * 0.5
 	local worn = data.Equipment :: { [string]: string? }
 	local health = 100 + 8 * Formulas.effective(stats.Vigor)
 	local stamina = 100 + 3 * Formulas.effective(stats.Endurance)
@@ -87,7 +100,7 @@ function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
 	local essence = 1 + 0.02 * Formulas.effective(stats.Resonance)
 	local defense, poise = 0, 100
 	local damage, speed, class, art = 1, 1, "Blade", "ArtCleave"
-	local weaponMet, shieldMet = true, true
+	local weaponMet, shieldMet = true, false
 	local unmet: { Types.EquipmentSlotName } = {}
 
 	for _, slotName in ItemDatabase.SlotOrder do
@@ -100,6 +113,7 @@ function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
 		if not met then
 			table.insert(unmet, slotName)
 		end
+		resistance += (item.resistance or 0) * power
 		defense += (item.defense or 0) * power
 		poise += (item.poise or 0) * power
 		local effects = item.effects
@@ -125,6 +139,11 @@ function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
 	local weight = Formulas.weight(data.Inventory, data.Equipment)
 	return {
 		maxHealth = math.floor(health),
+		maxMana = math.floor(50 + intellect * 5),
+		magicMultiplier = (1 + 0.035 * intellect) * (if weaponMet then 1 else Formulas.UnmetEffectiveness),
+		resistance = resistance,
+		critChance = math.min(0.35, 0.05 + critical * 0.004),
+		critMultiplier = math.min(2.25, 1.5 + critical * 0.01),
 		maxStamina = math.floor(stamina),
 		equipCapacity = capacity,
 		equipWeight = weight,
