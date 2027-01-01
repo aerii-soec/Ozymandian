@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Ozymandian.Shared.Config.WorldConfig)
+local Factions = require(ReplicatedStorage.Ozymandian.Shared.Multiplayer.Factions)
 
 local LockState = {
 	target = nil :: BasePart?,
@@ -14,12 +15,31 @@ local LockState = {
 -- OZ_Combatant tag because BossAnimator poses it, so both tags have to be searched.
 local ENEMY_TAGS = { "OZ_Combatant", "OZ_Boss" }
 
--- Living non-player combatants: the dummies and the Colossus.
+local function side(player: Player): Factions.Side
+	local role, session = player:GetAttribute("OZ_Role"), player:GetAttribute("OZ_Session")
+	return {
+		isPlayer = true,
+		role = (if type(role) == "string" then role else "Solo") :: any,
+		session = if type(session) == "string" then session else nil,
+	}
+end
+
+-- Enemies are always lockable; other players only when the rules let you hurt them.
+local function lockable(model: Model): boolean
+	local other = Players:GetPlayerFromCharacter(model)
+	if not other then
+		return true
+	end
+	local me = Players.LocalPlayer
+	return other ~= me and Factions.canDamage(side(me), side(other))
+end
+
+-- Living things you may fight: dummies, husks, the Colossus and hostile players.
 function LockState.enemies(): { Model }
 	local list: { Model } = {}
 	for _, tag in ENEMY_TAGS do
 		for _, instance in CollectionService:GetTagged(tag) do
-			if instance:IsA("Model") and instance:IsDescendantOf(workspace) and not Players:GetPlayerFromCharacter(instance)
+			if instance:IsA("Model") and instance:IsDescendantOf(workspace) and lockable(instance)
 				and not table.find(list, instance) then
 				local humanoid = instance:FindFirstChildOfClass("Humanoid")
 				if humanoid and humanoid.Health > 0 then

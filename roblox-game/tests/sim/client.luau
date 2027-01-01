@@ -116,7 +116,7 @@ check(count("BossStateSync", "type", "Shockwave") > 0, "phase two effects render
 humanoid.SeatPart = true
 char:PivotTo(CFrame.new(60, 3, 60)); run(8, function() humanoid.Health = 100 end)
 local profile = CLIENT("ProfileController")
-check(profile.get() ~= nil and player.PlayerGui.OzProfile ~= nil, "client receives its profile")
+check(profile.get() ~= nil and player.PlayerGui.OzHud ~= nil, "client receives its profile")
 SIM.actions.OzGear.f("OzGear", Enum.UserInputState.Begin); run(0.1)
 local gear = player.PlayerGui.OzGear
 local function gearButton(itemId)

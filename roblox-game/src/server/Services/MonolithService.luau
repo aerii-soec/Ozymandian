@@ -1,14 +1,113 @@
 --!strict
--- Raises the respawn monoliths and forwards their prompts to CharacterService.
+-- Monoliths: discovery, resting (restore, refill, reset the world), and the menus resting unlocks.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Config = require(Shared.Config.CombatConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
+local Bridge = require(Shared.Network.NetworkBridge)
+local Types = require(Shared.Types.GameTypes)
 local Janitor = require(Shared.Util.Janitor)
-local CharacterService = require(script.Parent.CharacterService)
+local Security = script.Parent.Parent.Security
+local Guard = require(Security.AntiExploitGuard)
+local DataService = require(script.Parent.DataService)
+local CombatService = require(script.Parent.CombatService)
+local InventoryService = require(script.Parent.InventoryService)
+local InteractionService = require(script.Parent.InteractionService)
+local EnemyBase = require(script.Parent.EnemyBase)
 
 local janitor = Janitor.new()
+local resting: { [Player]: number } = {} -- health when the rest began
 local MonolithService = {}
+
+local function near(c: CombatService.Combatant, monolith: Progression.Monolith): boolean
+	local dx, dz = c.root.Position.X - monolith.x, c.root.Position.Z - monolith.z
+	return math.sqrt(dx * dx + dz * dz) <= Progression.RestRange
+end
+
+local function flag(id: string): string
+	return "Monolith:" .. id
+end
+
+local function destinations(data: Types.ProfileData): { { id: string, title: string } }
+	local list = {}
+	for _, monolith in Progression.Monoliths do
+		if data.DiscoveredLocations[flag(monolith.id)] then
+			table.insert(list, { id = monolith.id, title = monolith.title })
+		end
+	end
+	return list
+end
+
+function MonolithService.leave(player: Player)
+	if resting[player] then
+		resting[player] = nil
+		player:SetAttribute("OZ_Resting", nil)
+		Bridge.world(player, { kind = "Close" })
+	end
+end
+
+function MonolithService.isResting(player: Player): boolean
+	return resting[player] ~= nil
+end
+
+function MonolithService.rest(player: Player, monolithId: string): boolean
+	local c = CombatService.combatantOf(player)
+	local monolith = Progression.monolith(monolithId)
+	local data = DataService.peek(player)
+	if not c or not c.machine or not data or c.humanoid.Health <= 0 or monolith.id ~= monolithId or not near(c, monolith) then
+		return false
+	end
+	if c.session then
+		Bridge.notify(player, { kind = "Denied", message = "Monoliths sleep while worlds are joined" })
+		return false
+	end
+	if os.clock() - c.machine.lastCombat < Config.CombatTimeout then
+		Bridge.notify(player, { kind = "Denied", message = "Cannot rest while in combat" })
+		return false
+	end
+	local discovered = data.DiscoveredLocations[flag(monolithId)] == true
+	DataService.update(player, function(draft)
+		draft.CurrentMonolith = monolithId
+		draft.DiscoveredLocations[flag(monolithId)] = true
+		draft.FlaskCharges = draft.FlaskMax
+		return true
+	end)
+	InventoryService.recalculate(player, true) -- full health, stamina, posture and vials
+	EnemyBase.resetAll()
+	resting[player] = c.humanoid.Health
+	player:SetAttribute("OZ_Resting", monolithId)
+	Bridge.notify(player, { kind = "Rested", message = `{monolith.title} {if discovered then "warms you" else "kindled"}` })
+	local fresh = DataService.peek(player)
+	if fresh then
+		Bridge.world(player, { kind = "Monolith", id = monolithId, title = monolith.title, destinations = destinations(fresh) })
+	end
+	return true
+end
+
+-- Fast travel between kindled monoliths, only from a monolith.
+function MonolithService.travel(player: Player, monolithId: string): Types.RequestResult
+	local c = CombatService.combatantOf(player)
+	local data = DataService.peek(player)
+	if not resting[player] then
+		return { ok = false, error = "NotResting" }
+	end
+	local monolith = Progression.monolith(monolithId)
+	if not c or not data or c.humanoid.Health <= 0 or monolith.id ~= monolithId or not data.DiscoveredLocations[flag(monolithId)] then
+		return { ok = false, error = "Undiscovered" }
+	end
+	MonolithService.leave(player)
+	Guard.allowTeleport(player)
+	c.model:PivotTo(CFrame.new(monolith.x, 4, monolith.z + 6))
+	table.clear(c.history)
+	DataService.update(player, function(draft)
+		draft.CurrentMonolith = monolithId
+		return true
+	end)
+	return { ok = true }
+end
 
 local function block(model: Model, name: string, size: Vector3, cframe: CFrame, material: Enum.Material, color: Color3): Part
 	local part = Instance.new("Part")
@@ -45,36 +144,53 @@ local function build(folder: Folder, monolith: Progression.Monolith)
 	light.Brightness = 1.2
 	light.Parent = shaft
 
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "Rest"
-	prompt.ActionText = "Rest"
-	prompt.ObjectText = monolith.title
-	prompt.KeyboardKeyCode = Enum.KeyCode.E
-	prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
-	prompt.HoldDuration = 0.5
-	prompt.MaxActivationDistance = 10
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = shaft
-	janitor:Add(prompt.Triggered:Connect(function(player)
-		CharacterService.rest(player, monolith.id)
-	end))
-
 	model.PrimaryPart = shaft
 	model.Parent = folder
+	janitor:Add(InteractionService.register(shaft, {
+		id = "Monolith:" .. monolith.id, kind = "Monolith", action = "Rest", title = monolith.title, range = 10, hold = 0.5,
+		handler = function(player)
+			MonolithService.rest(player, monolith.id)
+		end,
+	}))
+end
+
+-- Walking away or being hurt ends the rest.
+local function step()
+	for player, health in resting do
+		local c = CombatService.combatantOf(player)
+		local id = player:GetAttribute("OZ_Resting")
+		if not c or type(id) ~= "string" or c.humanoid.Health < health or not near(c, Progression.monolith(id)) then
+			MonolithService.leave(player)
+		else
+			resting[player] = c.humanoid.Health
+		end
+	end
 end
 
 function MonolithService.Start()
 	local folder = Instance.new("Folder")
 	folder.Name = "Monoliths"
+	folder.Parent = workspace
+	janitor:Add(folder)
 	for _, monolith in Progression.Monoliths do
 		build(folder, monolith)
 	end
-	folder.Parent = workspace
-	janitor:Add(folder)
+	janitor:Add(RunService.Heartbeat:Connect(step))
+	janitor:Add(Players.PlayerRemoving:Connect(function(player)
+		resting[player] = nil
+	end))
+	Bridge.handle("Travel", function(player: Player, payload: any)
+		return MonolithService.travel(player, payload.id)
+	end)
+	Bridge.handle("LeaveRest", function(player: Player)
+		MonolithService.leave(player)
+		return { ok = true }
+	end)
 end
 
 function MonolithService.Destroy()
 	janitor:Cleanup()
+	table.clear(resting)
 end
 
 return MonolithService

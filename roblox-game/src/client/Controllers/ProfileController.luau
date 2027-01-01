@@ -1,24 +1,19 @@
 --!strict
--- The client's read-only view of its own profile: essence counter, the dropped-essence beacon and notices.
-local Players = game:GetService("Players")
+-- The client's read-only view of its own profile, and the server's notices.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Types = require(Shared.Types.GameTypes)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
-local HudController = require(script.Parent.HudController)
+local HudController = require(script.Parent.UI.HUDController)
 local SoundController = require(script.Parent.SoundController)
 
 local GOLD = Color3.fromRGB(240, 204, 120)
 
-local player = Players.LocalPlayer
 local janitor = Janitor.new()
-local marker = Janitor.new()
 local snapshot: Types.ProfileSnapshot? = nil
 local listeners: { (Types.ProfileSnapshot) -> () } = {}
-local counter: TextLabel
 
 local ProfileController = {}
 
@@ -36,41 +31,8 @@ function ProfileController.onChanged(listener: (Types.ProfileSnapshot) -> ()): (
 	end
 end
 
--- Only this client sees its own dropped essence; the server checks the pickup distance.
-local function showMarker(data: Types.ProfileData)
-	marker:Cleanup()
-	local saved = data.DeathMarker
-	if not saved.Exists then
-		return
-	end
-	local at = Vector3.new(saved.Position[1], saved.Position[2], saved.Position[3])
-	local orb = marker:Add(Instance.new("Part"))
-	orb.Name = "OzEssence"
-	orb.Shape = Enum.PartType.Ball
-	orb.Size = Vector3.one * 1.6
-	orb.Anchored = true
-	orb.CanCollide = false
-	orb.CanQuery = false
-	orb.CanTouch = false
-	orb.Material = Enum.Material.Neon
-	orb.Color = GOLD
-	orb.Transparency = 0.25
-	orb.CFrame = CFrame.new(at)
-	local light = Instance.new("PointLight")
-	light.Color = GOLD
-	light.Range = 20
-	light.Brightness = 2
-	light.Parent = orb
-	orb.Parent = workspace
-	marker:Add(RunService.RenderStepped:Connect(function()
-		orb.CFrame = CFrame.new(at + Vector3.new(0, math.sin(os.clock() * 2) * 0.4, 0))
-	end))
-end
-
 local function apply(value: Types.ProfileSnapshot)
 	snapshot = value
-	counter.Text = `ESSENCE  {value.data.Essence}`
-	showMarker(value.data)
 	for _, listener in table.clone(listeners) do
 		task.spawn(listener, value)
 	end
@@ -89,24 +51,7 @@ local function onNotice(notice: Bridge.NoticePayload)
 	end
 end
 
-function ProfileController.Init()
-	local gui = janitor:Add(Instance.new("ScreenGui"))
-	gui.Name = "OzProfile"
-	gui.ResetOnSpawn = false
-	gui.Parent = player:WaitForChild("PlayerGui")
-	counter = Instance.new("TextLabel")
-	counter.BackgroundTransparency = 1
-	counter.Position = UDim2.fromOffset(20, 52)
-	counter.Size = UDim2.fromOffset(240, 20)
-	counter.Font = Enum.Font.Antique
-	counter.TextSize = 18
-	counter.TextColor3 = GOLD
-	counter.TextStrokeTransparency = 0.5
-	counter.TextXAlignment = Enum.TextXAlignment.Left
-	counter.Text = ""
-	counter.Parent = gui
-	janitor:Add(marker)
-end
+function ProfileController.Init() end
 
 function ProfileController.Start()
 	janitor:Add(Bridge.onProfile(apply))

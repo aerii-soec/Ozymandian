@@ -19,6 +19,9 @@ local spots: { Spot } = {
 	spot("Heavy", "HEAVY", -294, -94, 64, true),
 	spot("Roll", "ROLL", -126, -206, 64, true),
 	spot("Slide", "SLIDE", -46, -218, 64, true),
+	spot("Art", "ART", -296, -176, 60, true),
+	spot("Vial", "VIAL", -208, -208, 60, true),
+	spot("Worlds", "WORLDS", -298, -28, 54, false),
 }
 TouchLayout.Spots = spots
 

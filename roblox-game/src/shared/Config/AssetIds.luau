@@ -39,6 +39,9 @@ local r6: { [string]: string } = {
 }
 Assets.Animations = { R15 = r15, R6 = r6 }
 
+-- Flesh: hit.wav pitched up over a soft splash. Blunt: collide.wav dropped low.
+Assets.Sounds.Flesh = { s(12222046, 0.6, 1.05), s(12222054, 0.25, 1.4) }
+Assets.Sounds.Blunt = { s(12221984, 0.9, 0.6), s(12222046, 0.4, 0.5) }
 Assets.Sounds.Journal = { s(12221976, 0.5, 0.8) } -- clickfast.wav
 Assets.Sounds.LockOn = { s(12221976, 0.5, 1.5) }
 Assets.Sounds.Discover = { s(12222225, 0.6, 0.5), s(12222200, 0.4, 0.6) } -- unsheath + swoosh

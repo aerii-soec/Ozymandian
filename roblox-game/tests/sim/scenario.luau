@@ -186,21 +186,29 @@ check(player.Character ~= dead and humanoid.Health == 100 and #Combat.alivePlaye
 check((root.Position - Vector3.new(16, 4, 16)).Magnitude < 0.5, "respawns at the current monolith")
 
 -- Dying again with nothing keeps the old marker.
-humanoid:TakeDamage(1000); run(4.5)
-check(data().DeathMarker.LostEssenceAmount == 2000, "empty-handed death keeps the old marker")
-
+local Interactions = LOAD("InteractionService")
+local function interact(id) remotes.Interact.OnServerEvent:Fire(player, packet("Interact", { id = id })) run(0.4) end
+check(find("OzBloodstain") ~= nil, "a bloodstain model marks the spot")
 local at = data().DeathMarker.Position
-char:PivotTo(CFrame.new(at[1] + 30, at[2], at[3])); run(0.2)
+char:PivotTo(CFrame.lookAt(Vector3.new(at[1] + 30, at[2], at[3]), Vector3.new(at[1], at[2], at[3]))); interact("Blood:1")
 check(data().Essence == 0, "no pickup from 30 studs")
-char:PivotTo(CFrame.new(at[1], at[2], at[3])); run(0.2)
-check(data().Essence == 2000 and not data().DeathMarker.Exists, "walking onto the marker recovers the essence")
+char:PivotTo(CFrame.lookAt(Vector3.new(at[1] + 5, at[2], at[3]), Vector3.new(at[1] + 10, at[2], at[3]))); interact("Blood:1")
+check(data().Essence == 0, "no pickup with your back to it")
+char:PivotTo(CFrame.lookAt(Vector3.new(at[1] + 5, at[2], at[3]), Vector3.new(at[1], at[2], at[3]))); interact("Blood:1")
+check(data().Essence == 2000 and not data().DeathMarker.Exists and find("OzBloodstain") == nil, "retrieving it recovers the essence")
+
+humanoid:TakeDamage(1000); run(4.5)
+check(data().DeathMarker.LostEssenceAmount == 2000 and data().Essence == 0, "dying again drops it again")
+humanoid:TakeDamage(1000); run(4.5)
+check(not data().DeathMarker.Exists and data().Essence == 0 and find("OzBloodstain") == nil, "a second death destroys the bloodstain for good")
+data().Essence = 2000
 
 -- Equipment and weight tiers.
 char:PivotTo(CFrame.new(40, 3, 40)); run(6)
 check(player:GetAttribute("OZ_Tier") == "Medium", "starter load is Medium")
 check(invoke("EquipItem", { uid = uidOf("colossus_plate") }).ok and player:GetAttribute("OZ_Tier") == "Overloaded", "plate overloads")
 check(invoke("EquipItem", { uid = uidOf("legion_mail") }).ok and player:GetAttribute("OZ_Tier") == "Heavy", "mail is Heavy")
-check(invoke("UnequipItem", { slot = "Armor" }).ok and invoke("UnequipItem", { slot = "OffHand" }).ok, "unequip armor and shield")
+check(invoke("UnequipItem", { slot = "Chest" }).ok and invoke("UnequipItem", { slot = "OffHand" }).ok, "unequip armor and shield")
 check(player:GetAttribute("OZ_Tier") == "Light" and char:FindFirstChild("OzShield") == nil, "bare load is Light, shield removed")
 check(invoke("UnequipItem", { slot = "MainHand" }).error == "Required", "cannot go unarmed")
 check(invoke("EquipItem", { uid = "i999" }).error == "NotOwned", "cannot equip what you do not own")
@@ -241,11 +249,11 @@ run(2)
 player.kicked = nil
 run(12)
 char:PivotTo(CFrame.new(180, 3, -66)); run(0.1)
-local Characters = LOAD("CharacterService")
+local Monoliths = LOAD("MonolithService")
 humanoid.Health = 10
-Characters.rest(player, "CourtGate")
+Monoliths.rest(player, "CourtGate")
 check(data().CurrentMonolith == "Threshold", "cannot rest at a distant monolith")
-Characters.rest(player, "Pilgrim")
+Monoliths.rest(player, "Pilgrim")
 check(data().CurrentMonolith == "Pilgrim" and humanoid.Health == 100 and data().DiscoveredLocations["Monolith:Pilgrim"], "resting sets respawn and heals")
 data().DiscoveredLocations.Legs = true
 Players.PlayerRemoving:Fire(player)

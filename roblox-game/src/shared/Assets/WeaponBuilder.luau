@@ -37,8 +37,16 @@ local BRONZE = Color3.fromRGB(176, 132, 72)
 local LEATHER = Color3.fromRGB(70, 45, 30)
 local GLOW = Color3.fromRGB(255, 196, 90)
 
--- Longsword: the blade runs along +Y from the grip.
-function Builder.buildSword(character: Model): Model?
+-- Blade proportions per weapon class: length, width, thickness, blade colour.
+local CLASSES: { [string]: { length: number, width: number, depth: number, color: Color3 } } = {
+	Blade = { length = 3.4, width = 0.42, depth = 0.12, color = Color3.fromRGB(205, 205, 210) },
+	Dagger = { length = 1.8, width = 0.34, depth = 0.1, color = Color3.fromRGB(214, 186, 128) },
+	Spear = { length = 4.4, width = 0.22, depth = 0.22, color = Color3.fromRGB(150, 112, 70) },
+	Great = { length = 4.8, width = 0.85, depth = 0.26, color = Color3.fromRGB(148, 132, 108) },
+}
+
+-- The blade runs along +Y from the grip; the shape follows the weapon class.
+function Builder.buildSword(character: Model, class: string?): Model?
 	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")) :: BasePart?
 	if not hand then return nil end
 	local isR6 = hand.Name == "Right Arm"
@@ -57,18 +65,22 @@ function Builder.buildSword(character: Model): Model?
 	add("Grip", Vector3.new(0.22, 1.1, 0.22), CFrame.new(0, 0, 0), LEATHER, Enum.Material.Fabric)
 	add("Pommel", Vector3.new(0.36, 0.36, 0.36), CFrame.new(0, -0.7, 0) * CFrame.Angles(0, 0, math.rad(45)), BRONZE, Enum.Material.Metal)
 	add("Guard", Vector3.new(0.3, 0.22, 1.3), CFrame.new(0, 0.62, 0), BRONZE, Enum.Material.Metal)
-	local blade = add("Blade", Vector3.new(0.12, 3.4, 0.42), CFrame.new(0, 2.43, 0), Color3.fromRGB(205, 205, 210), Enum.Material.Metal)
-	add("Fuller", Vector3.new(0.15, 3.0, 0.08), CFrame.new(0, 2.25, 0), GLOW, Enum.Material.Neon)
+	local shape = CLASSES[class or "Blade"] or CLASSES.Blade
+	local length, width, depth = shape.length, shape.width, shape.depth
+	local centre = 0.73 + length / 2
+	local blade = add("Blade", Vector3.new(depth, length, width), CFrame.new(0, centre, 0), shape.color, Enum.Material.Metal)
+	add("Fuller", Vector3.new(depth + 0.03, length * 0.88, 0.08), CFrame.new(0, centre - length * 0.05, 0), GLOW, Enum.Material.Neon)
 	-- Two wedges form the pointed tip.
-	add("TipA", Vector3.new(0.12, 0.55, 0.21), CFrame.new(0, 4.4, -0.105), Color3.fromRGB(205, 205, 210), Enum.Material.Metal, "WedgePart")
-	add("TipB", Vector3.new(0.12, 0.55, 0.21), CFrame.new(0, 4.4, 0.105) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(205, 205, 210), Enum.Material.Metal, "WedgePart")
+	local tipY = centre + length / 2 + 0.27
+	add("TipA", Vector3.new(depth, 0.55, width / 2), CFrame.new(0, tipY, -width / 4), shape.color, Enum.Material.Metal, "WedgePart")
+	add("TipB", Vector3.new(depth, 0.55, width / 2), CFrame.new(0, tipY, width / 4) * CFrame.Angles(0, math.pi, 0), shape.color, Enum.Material.Metal, "WedgePart")
 
 	-- Raycast damage points along the blade (blade-local space).
 	for i = 1, 6 do
-		attach(blade, "DmgPoint" .. i, Vector3.new(0, -1.6 + (i - 1) * 0.7, 0))
+		attach(blade, "DmgPoint" .. i, Vector3.new(0, -length / 2 + 0.1 + (i - 1) * (length + 0.1) / 5, 0))
 	end
-	local base = attach(blade, "TrailBase", Vector3.new(0, -1.2, 0))
-	local tip = attach(blade, "TrailTip", Vector3.new(0, 2.2, 0))
+	local base = attach(blade, "TrailBase", Vector3.new(0, -length * 0.35, 0))
+	local tip = attach(blade, "TrailTip", Vector3.new(0, length * 0.65, 0))
 
 	local trail = Instance.new("Trail")
 	trail.Name = "SwingTrail"

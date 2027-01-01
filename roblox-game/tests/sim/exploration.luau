@@ -140,21 +140,17 @@ check(humanoid.WalkSpeed == 16, "SPRINT toggles back to 16")
 humanoid.MoveDirection = Vector3.zero
 
 -- examine
-local function prompt(id)
-	return monuments:FindFirstChild(id):FindFirstChild("PromptPoint"):FindFirstChild("Examine")
+local function point(id)
+	return monuments:FindFirstChild(id):FindFirstChild("PromptPoint")
 end
 local function visit(id)
-	local p = prompt(id)
-	char:PivotTo(CFrame.new(p.Parent.Position)); run(0.1)
-	game:GetService("ProximityPromptService").PromptShown:Fire(p); run(0.05)
+	char:PivotTo(CFrame.new(point(id).Position)); run(0.4)
 	lift(finger(button("Examine"), 0.8))
 end
 stand("Pedestal", 60)
-prompt("Pedestal").Triggered:Fire(player) -- too far away: server must refuse
-check((player:GetAttribute("OzStanzas") or 0) == 0, "server rejects a distant examine")
-local p = prompt("Pedestal")
-char:PivotTo(CFrame.new(p.Parent.Position)); run(0.1)
-game:GetService("ProximityPromptService").PromptShown:Fire(p); run(0.05)
+check(not LOAD("InteractionService").trigger(player, "Read:Pedestal") and (player:GetAttribute("OzStanzas") or 0) == 0, "server rejects a distant examine")
+char:PivotTo(CFrame.new(point("Pedestal").Position)); run(0.4)
+check(button("Examine").Visible, "the examine button appears beside an inscription")
 lift(finger(button("Examine"), 0.2))
 check((player:GetAttribute("OzStanzas") or 0) == 0, "a short tap does not complete the hold")
 visit("Pedestal")

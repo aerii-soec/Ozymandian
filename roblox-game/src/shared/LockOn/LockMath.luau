@@ -67,7 +67,7 @@ function LockMath.best(
 			table.insert(scored, { index = i, score = 0.6 * angle / cone + 0.4 * distance / target.range - target.bonus })
 		end
 	end
-	table.sort(scored, function(a, b)
+	table.sort(scored, function(a: any, b: any)
 		return a.score < b.score
 	end)
 	for _, entry in scored do

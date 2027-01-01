@@ -16,7 +16,7 @@ local Config = require(Shared.Config.WorldConfig)
 local LockMath = require(Shared.LockOn.LockMath)
 local Janitor = require(Shared.Util.Janitor)
 local CameraController = require(script.Parent.CameraController)
-local HudController = require(script.Parent.HudController)
+local HudController = require(script.Parent.UI.HUDController)
 local SoundController = require(script.Parent.SoundController)
 local LockState = require(script.Parent.LockState)
 

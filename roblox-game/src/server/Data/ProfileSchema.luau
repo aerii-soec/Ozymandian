@@ -2,10 +2,12 @@
 -- The saved profile: its template, repair rules and every mutation. No engine calls, so it runs headless.
 local Shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
 local Types = require(Shared.Types.GameTypes)
-local ItemCatalog = require(Shared.Config.ItemCatalog)
+local ItemDatabase = require(Shared.Data.ItemDatabase)
 local Formulas = require(Shared.Stats.Formulas)
 
-local VERSION = 1
+local VERSION = 2
+local FLASK_MAX = 3
+local MAX_STORAGE = 200
 local MAX_ESSENCE = 999999999
 local MAX_STAT = 99
 local DEFAULT_MONOLITH = "Threshold"
@@ -28,12 +30,15 @@ function ProfileSchema.template(): Types.ProfileData
 		Inventory = {},
 		Equipment = {},
 		DeathMarker = { Position = { 0, 0, 0 }, LostEssenceAmount = 0, Exists = false },
+		Storage = {},
+		FlaskCharges = FLASK_MAX,
+		FlaskMax = FLASK_MAX,
 	}
 end
 
 function ProfileSchema.clone<T>(value: T): T
 	if type(value) ~= "table" then
-		return value
+		return (value :: any) :: T
 	end
 	local copy = {}
 	for key, item in value :: any do
@@ -54,13 +59,21 @@ function ProfileSchema.isFromFuture(data: any): boolean
 	return type(data) == "table" and type(data.Version) == "number" and data.Version > VERSION
 end
 
-local function find(data: Types.ProfileData, uid: string): Types.InventorySlot?
-	for _, slot in data.Inventory do
+local function find(data: Types.ProfileData, uid: string): (Types.InventorySlot?, number?)
+	for index, slot in data.Inventory do
 		if slot.uid == uid then
-			return slot
+			return slot, index
 		end
 	end
-	return nil
+	return nil, nil
+end
+
+-- A talisman definition names Talisman1, but it may sit in either relic slot.
+local function fits(item: Types.ItemDefinition, slotName: string): boolean
+	if item.category == "Talisman" then
+		return slotName == "Talisman1" or slotName == "Talisman2"
+	end
+	return item.slot == slotName
 end
 
 -- Repairs anything missing, mistyped or inconsistent. Safe to run any number of times.
@@ -81,47 +94,71 @@ function ProfileSchema.sanitize(data: Types.ProfileData)
 	data.Level = Formulas.level(data.Stats)
 	data.Essence = whole(data.Essence, 0, 0, MAX_ESSENCE)
 
-	local inventory: { Types.InventorySlot } = {}
+	data.FlaskMax = whole(data.FlaskMax, FLASK_MAX, 1, 10)
+	data.FlaskCharges = whole(data.FlaskCharges, data.FlaskMax, 0, data.FlaskMax)
+
 	local used: { [string]: boolean } = {}
 	local highest = 0
-	local keys = {}
-	for key in raw.Inventory do
-		if type(key) == "number" then
-			table.insert(keys, key)
-		end
-	end
-	table.sort(keys)
-	for _, key in keys do
-		local slot = raw.Inventory[key]
-		if type(slot) == "table" and type(slot.uid) == "string" and type(slot.itemId) == "string" and not used[slot.uid] then
-			local item = ItemCatalog.get(slot.itemId)
-			if item then
-				used[slot.uid] = true
-				highest = math.max(highest, tonumber(string.match(slot.uid, "%d+$")) or 0)
-				table.insert(inventory, {
-					uid = slot.uid,
-					itemId = slot.itemId,
-					quantity = whole(slot.quantity, 1, 1, item.maxStack),
-					upgradeLevel = whole(slot.upgradeLevel, 0, 0, 25),
-				})
+	local function clean(list: any, limit: number): { Types.InventorySlot }
+		local result: { Types.InventorySlot } = {}
+		local keys = {}
+		for key in list do
+			if type(key) == "number" then
+				table.insert(keys, key)
 			end
 		end
+		table.sort(keys)
+		for _, key in keys do
+			local slot = list[key]
+			if type(slot) == "table" and type(slot.uid) == "string" and type(slot.itemId) == "string" and not used[slot.uid]
+				and #result < limit then
+				local item = ItemDatabase.get(slot.itemId)
+				if item then
+					used[slot.uid] = true
+					highest = math.max(highest, tonumber(string.match(slot.uid, "%d+$")) or 0)
+					table.insert(result, {
+						uid = slot.uid,
+						itemId = slot.itemId,
+						quantity = whole(slot.quantity, 1, 1, item.maxStack),
+						upgradeLevel = whole(slot.upgradeLevel, 0, 0, 25),
+					})
+				end
+			end
+		end
+		return result
 	end
-	data.Inventory = inventory
+	data.Inventory = clean(raw.Inventory, MAX_STORAGE)
+	data.Storage = clean(raw.Storage, MAX_STORAGE)
 	data.NextUid = math.max(whole(data.NextUid, 1, 1, MAX_ESSENCE), highest + 1)
 
+	-- Version 1 saves had a single body slot.
+	local legacy = (data.Equipment :: any).Armor
+	if legacy then
+		(data.Equipment :: any).Chest = (data.Equipment :: any).Chest or legacy;
+		(data.Equipment :: any).Armor = nil
+	end
+
 	local equipment = data.Equipment :: any
-	for slotName, uid in equipment do
+	local worn: { [string]: boolean } = {}
+	for _, slotName in ItemDatabase.SlotOrder do
+		local uid = equipment[slotName]
 		local slot = if type(uid) == "string" then find(data, uid) else nil
-		local item = slot and ItemCatalog.get(slot.itemId)
-		if not item or item.slot ~= slotName then
+		local item = slot and ItemDatabase.get(slot.itemId)
+		if not item or not fits(item, slotName) or worn[uid] then
 			equipment[slotName] = nil
+		else
+			worn[uid] = true
 		end
 	end
-	for slotName in ItemCatalog.Required do
+	for key in table.clone(equipment) do
+		if not table.find(ItemDatabase.SlotOrder, key) then
+			equipment[key] = nil
+		end
+	end
+	for slotName in ItemDatabase.Required :: { [string]: boolean } do
 		if not equipment[slotName] then
 			for _, slot in data.Inventory do
-				local item = ItemCatalog.get(slot.itemId)
+				local item = ItemDatabase.get(slot.itemId)
 				if item and item.slot == slotName then
 					equipment[slotName] = slot.uid
 					break
@@ -147,7 +184,7 @@ function ProfileSchema.sanitize(data: Types.ProfileData)
 end
 
 function ProfileSchema.addItem(data: Types.ProfileData, itemId: string): Types.InventorySlot?
-	if not ItemCatalog.get(itemId) then
+	if not ItemDatabase.get(itemId) then
 		return nil
 	end
 	local slot: Types.InventorySlot = { uid = `i{data.NextUid}`, itemId = itemId, quantity = 1, upgradeLevel = 0 }
@@ -162,9 +199,9 @@ function ProfileSchema.grantStarter(data: Types.ProfileData)
 		return
 	end
 	data.StarterGranted = true
-	for _, entry in ItemCatalog.Starter do
+	for _, entry in ItemDatabase.Starter do
 		local slot = ProfileSchema.addItem(data, entry.itemId)
-		local item = ItemCatalog.get(entry.itemId)
+		local item = ItemDatabase.get(entry.itemId)
 		if slot and item and item.slot and entry.equip then
 			(data.Equipment :: any)[item.slot] = slot.uid
 		end
@@ -173,19 +210,27 @@ end
 
 function ProfileSchema.equip(data: Types.ProfileData, uid: string): (boolean, string?)
 	local slot = find(data, uid)
-	local item = slot and ItemCatalog.get(slot.itemId)
+	local item = slot and ItemDatabase.get(slot.itemId)
 	if not item then
 		return false, "NotOwned"
 	end
-	if not item.slot then
+	local target = item.slot
+	if not target then
 		return false, "NotEquippable"
 	end
-	(data.Equipment :: any)[item.slot] = uid
+	local equipment = data.Equipment :: any
+	if item.category == "Talisman" then
+		if equipment.Talisman1 == uid or equipment.Talisman2 == uid then
+			return false, "AlreadyEquipped"
+		end
+		target = if not equipment.Talisman1 then "Talisman1" elseif not equipment.Talisman2 then "Talisman2" else "Talisman1"
+	end
+	equipment[target] = uid
 	return true, nil
 end
 
 function ProfileSchema.unequip(data: Types.ProfileData, slotName: Types.EquipmentSlotName): (boolean, string?)
-	if (ItemCatalog.Required :: any)[slotName] then
+	if (ItemDatabase.Required :: any)[slotName] then
 		return false, "Required"
 	end
 	local equipment = data.Equipment :: any
@@ -196,15 +241,69 @@ function ProfileSchema.unequip(data: Types.ProfileData, slotName: Types.Equipmen
 	return true, nil
 end
 
--- Carried essence moves to the marker, replacing any older one. Dying empty-handed keeps the old one.
-function ProfileSchema.die(data: Types.ProfileData, x: number, y: number, z: number): number
-	local lost = data.Essence
-	if lost <= 0 then
-		return 0
+function ProfileSchema.isEquipped(data: Types.ProfileData, uid: string): boolean
+	for _, worn in data.Equipment :: any do
+		if worn == uid then
+			return true
+		end
 	end
+	return false
+end
+
+function ProfileSchema.deposit(data: Types.ProfileData, uid: string): (boolean, string?)
+	local slot, index = find(data, uid)
+	if not slot or not index then
+		return false, "NotOwned"
+	end
+	if ProfileSchema.isEquipped(data, uid) then
+		return false, "Equipped"
+	end
+	if #data.Storage >= MAX_STORAGE then
+		return false, "Full"
+	end
+	table.remove(data.Inventory, index)
+	table.insert(data.Storage, slot)
+	return true, nil
+end
+
+function ProfileSchema.withdraw(data: Types.ProfileData, uid: string): (boolean, string?)
+	for index, slot in data.Storage do
+		if slot.uid == uid then
+			table.remove(data.Storage, index)
+			table.insert(data.Inventory, slot)
+			return true, nil
+		end
+	end
+	return false, "NotStored"
+end
+
+-- One attribute point, paid for with BaseCost * Level ^ Exponent essence.
+function ProfileSchema.levelUp(data: Types.ProfileData, stat: string): (boolean, string?)
+	if not table.find(STATS, stat) then
+		return false, "UnknownStat"
+	end
+	local stats = data.Stats :: any
+	if stats[stat] >= MAX_STAT then
+		return false, "Maxed"
+	end
+	local cost = Formulas.levelCost(data.Level)
+	if data.Essence < cost then
+		return false, "NotEnoughEssence"
+	end
+	data.Essence -= cost
+	stats[stat] += 1
+	data.Level = Formulas.level(data.Stats)
+	return true, nil
+end
+
+-- Death: carried essence moves to a new bloodstain. Whatever the old one held is destroyed for good,
+-- even when there is nothing new to drop. Returns (dropped, destroyed).
+function ProfileSchema.die(data: Types.ProfileData, x: number, y: number, z: number): (number, number)
+	local destroyed = if data.DeathMarker.Exists then data.DeathMarker.LostEssenceAmount else 0
+	local lost = data.Essence
 	data.Essence = 0
-	data.DeathMarker = { Position = { x, y, z }, LostEssenceAmount = lost, Exists = true }
-	return lost
+	data.DeathMarker = { Position = { x, y, z }, LostEssenceAmount = lost, Exists = lost > 0 }
+	return lost, destroyed
 end
 
 function ProfileSchema.recover(data: Types.ProfileData): number

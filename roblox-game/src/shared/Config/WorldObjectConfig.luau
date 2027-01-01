@@ -1,0 +1,42 @@
+--!strict
+-- Placement of interactive world objects and world enemies. Pure data.
+local WorldObjectConfig = {}
+
+export type Loot = { id: string, itemId: string, x: number, z: number }
+local loot: { Loot } = {
+	{ id = "hood", itemId = "bone_hood", x = 27, z = -6 },
+	{ id = "dagger", itemId = "sand_dagger", x = -96, z = 148 },
+	{ id = "greatsword", itemId = "colossus_greatsword", x = -147, z = -61 },
+	{ id = "spear", itemId = "pilgrim_spear", x = 118, z = 58 },
+	{ id = "helm", itemId = "legion_helm", x = -34, z = -56 },
+	{ id = "gauntlets", itemId = "legion_gauntlets", x = 192, z = -82 },
+	{ id = "greaves", itemId = "legion_greaves", x = 194, z = -114 },
+	{ id = "sun", itemId = "sun_relic", x = -113, z = 145 },
+	{ id = "scarab", itemId = "scarab_relic", x = 87, z = 88 },
+	{ id = "anchor", itemId = "anchor_relic", x = -179, z = -18 },
+	{ id = "seal", itemId = "king_seal", x = 54, z = 254 },
+}
+WorldObjectConfig.Loot = loot
+
+export type Husk = { name: string, x: number, z: number }
+local husks: { Husk } = {
+	{ name = "Sand Husk", x = -150, z = 40 },
+	{ name = "Buried Legionary", x = 150, z = -15 },
+	{ name = "Dune Stalker", x = 90, z = 170 },
+	{ name = "Salt Pilgrim", x = -60, z = 215 },
+}
+WorldObjectConfig.Husks = husks
+
+WorldObjectConfig.Shortcut = { id = "SunkenGate", x = 142, z = -70, width = 44, openFrom = 1 } -- opens from +X
+WorldObjectConfig.Traveller = {
+	x = -14, z = 9,
+	lines = {
+		"I met a traveller from an antique land... no. I am that traveller.",
+		"Rest at the monoliths. The sand gives back what it took, and so do its dead.",
+		"If you fall, your essence waits where you fell. Fall again first and it is gone for good.",
+		"The greatsword by the broken legs will drag any arm too weak to carry it.",
+		"Beyond the fog he still commands the mighty to despair.",
+	},
+}
+
+return WorldObjectConfig

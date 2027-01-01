@@ -65,35 +65,61 @@ export type NoticePayload = {
 
 export type IntentName =
 	"Light" | "HeavyStart" | "HeavyRelease" | "Dodge" | "Slide" | "BlockStart" | "BlockEnd"
-	| "SprintStart" | "SprintEnd"
+	| "SprintStart" | "SprintEnd" | "Art" | "Heal"
+
+-- Server -> client world UI: monolith menu, dialogue, session roster.
+export type WorldPayload = {
+	kind: string, -- Monolith | Close | Dialogue | Session
+	id: string?,
+	title: string?,
+	text: string?,
+	destinations: { { id: string, title: string } }?,
+	role: string?,
+	members: { { name: string, role: string } }?,
+	open: boolean?,
+}
 
 export type ActionPayload = { intent: IntentName, dir: Vector3? }
 
 type Connection = RBXScriptConnection
 
 local FOLDER = "Remotes"
-local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice" }
-local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem" }
+local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice", "WorldSync", "Interact" }
+local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer" }
 
 local KICK_AFTER = 150 -- violations inside one 10 s window
 
 local RULES: { [string]: RateLimiter.Rule } = {
 	CombatAction = { rate = 20, burst = 30 },
 	CombatRelease = { rate = 25, burst = 40 }, -- separate, so a flood of presses cannot leave a key "held"
-	GetProfile = { rate = 1, burst = 5 },
+	GetProfile = { rate = 1, burst = 8 }, -- several client controllers ask once at start
 	EquipItem = { rate = 3, burst = 6 },
 	UnequipItem = { rate = 3, burst = 6 },
+	Interact = { rate = 4, burst = 8 },
+	LevelUp = { rate = 6, burst = 12 },
+	Deposit = { rate = 4, burst = 8 },
+	Withdraw = { rate = 4, burst = 8 },
+	Travel = { rate = 1, burst = 3 },
+	LeaveRest = { rate = 3, burst = 6 },
+	Multiplayer = { rate = 1, burst = 5 },
 }
 
 local RELEASES: { [string]: boolean } = { HeavyRelease = true, BlockEnd = true, SprintEnd = true }
 
-local INTENTS = { "Light", "HeavyStart", "HeavyRelease", "Dodge", "Slide", "BlockStart", "BlockEnd", "SprintStart", "SprintEnd" }
+local INTENTS = { "Light", "HeavyStart", "HeavyRelease", "Dodge", "Slide", "BlockStart", "BlockEnd", "SprintStart", "SprintEnd", "Art", "Heal" }
 
 local SCHEMAS: { [string]: Guard.Check } = {
 	CombatAction = Guard.shape({ intent = Guard.literal(INTENTS), dir = Guard.optional(Guard.vector3(1.05)) }),
 	GetProfile = Guard.shape({}),
 	EquipItem = Guard.shape({ uid = Guard.string(24) }),
-	UnequipItem = Guard.shape({ slot = Guard.literal({ "MainHand", "OffHand", "Armor", "Talisman" }) }),
+	UnequipItem = Guard.shape({ slot = Guard.literal({ "MainHand", "OffHand", "Helm", "Chest", "Gauntlets", "Greaves", "Talisman1", "Talisman2" }) }),
+	Interact = Guard.shape({ id = Guard.string(48) }),
+	LevelUp = Guard.shape({ stat = Guard.literal({ "Vigor", "Endurance", "Strength", "Dexterity", "Resonance" }) }),
+	Deposit = Guard.shape({ uid = Guard.string(24) }),
+	Withdraw = Guard.shape({ uid = Guard.string(24) }),
+	Travel = Guard.shape({ id = Guard.string(32) }),
+	LeaveRest = Guard.shape({}),
+	Multiplayer = Guard.shape({ action = Guard.literal({ "PlaceSign", "RemoveSign", "Invade", "Open", "Leave" }) }),
 }
 
 local NetworkBridge = {}
@@ -332,6 +358,55 @@ end
 
 function NetworkBridge.onNotice(handler: (NoticePayload) -> ()): Connection
 	return event("Notice").OnClientEvent:Connect(handler)
+end
+
+function NetworkBridge.onWorld(handler: (WorldPayload) -> ()): Connection
+	return event("WorldSync").OnClientEvent:Connect(handler)
+end
+
+function NetworkBridge.world(player: Player, payload: WorldPayload)
+	event("WorldSync"):FireClient(player, payload)
+end
+
+-- Generic request / response, validated and rate limited like every other packet.
+function NetworkBridge.handle(name: string, handler: (Player, any) -> Types.RequestResult)
+	serve(name, handler)
+end
+
+function NetworkBridge.call(name: string, payload: any): Types.RequestResult
+	return invoke(name, payload)
+end
+
+function NetworkBridge.sendInteract(id: string)
+	event("Interact"):FireServer(packet("Interact", { id = id }))
+end
+
+function NetworkBridge.onInteract(handler: (Player, string) -> ()): Connection
+	return event("Interact").OnServerEvent:Connect(function(player: Player, ...: unknown)
+		if select("#", ...) ~= 1 then
+			punish(player, os.clock())
+			return
+		end
+		local accepted = admit("Interact", player, (...))
+		if accepted then
+			handler(player, accepted.payload.id)
+		end
+	end)
+end
+
+-- Server teardown: drop every RemoteFunction callback so nothing keeps a service alive.
+function NetworkBridge.release()
+	local root = ReplicatedStorage:FindFirstChild("Ozymandian")
+	local container = root and root:FindFirstChild(FOLDER)
+	if not container then
+		return
+	end
+	for _, name in FUNCTIONS do
+		local remote = container:FindFirstChild(name)
+		if remote then
+			(remote :: any).OnServerInvoke = nil
+		end
+	end
 end
 
 return NetworkBridge

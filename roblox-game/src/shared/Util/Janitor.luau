@@ -20,9 +20,9 @@ local function dispose(entry: Entry)
 	local kind = typeof(item)
 	local method = entry.method
 	if method then
-		local callable = (item :: any)[method]
+		local callable: any = (item :: any)[method]
 		if callable then
-			callable(item)
+			(callable :: any)(item)
 		end
 	elseif kind == "RBXScriptConnection" then
 		(item :: RBXScriptConnection):Disconnect()
@@ -35,9 +35,9 @@ local function dispose(entry: Entry)
 		pcall(task.cancel, item :: thread)
 	elseif kind == "table" then
 		local object = item :: any
-		local release = object.Destroy or object.Cleanup or object.Disconnect
+		local release: any = object.Destroy or object.Cleanup or object.Disconnect
 		if release then
-			release(object)
+			(release :: any)(object)
 		end
 	end
 end

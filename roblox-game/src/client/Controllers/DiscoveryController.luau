@@ -13,7 +13,7 @@ local Janitor = require(Shared.Util.Janitor)
 local StanzaData = require(ReplicatedStorage.StanzaData)
 local JournalGui = require(script.Parent.JournalGui)
 local SoundController = require(script.Parent.SoundController)
-local HudController = require(script.Parent.HudController)
+local HudController = require(script.Parent.UI.HUDController)
 local AtmosphereController = require(script.Parent.AtmosphereController)
 
 local ACTION = "OzJournal"

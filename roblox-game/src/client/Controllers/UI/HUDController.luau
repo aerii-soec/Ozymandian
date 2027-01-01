@@ -1,0 +1,388 @@
+--!strict
+-- The diegetic HUD: ghosting vitals, posture, essence, boss bar, equipment d-pad, status trackers,
+-- banners and damage numbers.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Config = require(Shared.Config.CombatConfig)
+local Bridge = require(Shared.Network.NetworkBridge)
+local Janitor = require(Shared.Util.Janitor)
+local GhostBar = require(Shared.UI.GhostBar)
+local ItemDatabase = require(Shared.Data.ItemDatabase)
+local Types = require(Shared.Types.GameTypes)
+local HUDLayout = require(script.Parent.HUDLayout)
+
+local PANEL = Color3.fromRGB(16, 13, 10)
+local TRIM = Color3.fromRGB(122, 100, 66)
+local PARCHMENT = Color3.fromRGB(228, 212, 178)
+local GHOST = Color3.fromRGB(226, 190, 74)
+
+type Bar = { frame: Frame, fill: Frame, ghost: Frame, state: GhostBar.Ghost }
+
+local player = Players.LocalPlayer
+local janitor = Janitor.new()
+local gui: ScreenGui
+local scales: { UIScale } = {}
+local health: Bar
+local stamina: Bar
+local poise: Bar
+local posture: Frame
+local postureFill: Frame
+local bossGroup: CanvasGroup
+local bossBar: Bar
+local bossPosture: Frame
+local bossName: TextLabel
+local bossPhase: TextLabel
+local banner: TextLabel
+local essenceLabel: TextLabel
+local statusLabel: TextLabel
+local slots: { [string]: TextLabel } = {}
+local bossShown = false
+local bannerToken = 0
+local essenceShown, essenceTarget = 0, 0
+local combatState = "Idle"
+local riposte = false
+local unmet: { string } = {}
+
+local HudController = {}
+
+local function frame(parent: Instance, size: UDim2, position: UDim2, color: Color3): Frame
+	local f = Instance.new("Frame")
+	f.Size = size
+	f.Position = position
+	f.BackgroundColor3 = color
+	f.BorderSizePixel = 0
+	f.Parent = parent
+	return f
+end
+
+local function outline(parent: Instance)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = TRIM
+	stroke.Thickness = 1
+	stroke.Parent = parent
+end
+
+local function text(parent: Instance, size: UDim2, position: UDim2, textSize: number): TextLabel
+	local l = Instance.new("TextLabel")
+	l.Size = size
+	l.Position = position
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.Antique
+	l.TextSize = textSize
+	l.TextColor3 = PARCHMENT
+	l.TextStrokeTransparency = 0.5
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Text = ""
+	l.Parent = parent
+	return l
+end
+
+local function bar(parent: Instance, size: UDim2, position: UDim2, color: Color3): Bar
+	local back = frame(parent, size, position, PANEL)
+	outline(back)
+	local ghost = frame(back, UDim2.fromScale(1, 1), UDim2.new(), GHOST)
+	local fill = frame(back, UDim2.fromScale(1, 1), UDim2.new(), color)
+	return { frame = back, fill = fill, ghost = ghost, state = GhostBar.new() }
+end
+
+local function draw(b: Bar, dt: number)
+	GhostBar.step(b.state, dt)
+	b.fill.Size = UDim2.fromScale(b.state.shown, 1)
+	b.ghost.Size = UDim2.fromScale(b.state.trail, 1)
+end
+
+function HudController.vitals(hp: number, maxHp: number, sta: number, poiseValue: number, maxSta: number?)
+	local maxPoise = player:GetAttribute("OZ_MaxPoise")
+	local poiseMax = if type(maxPoise) == "number" then maxPoise else Config.Poise.max
+	GhostBar.set(health.state, hp / math.max(1, maxHp))
+	GhostBar.set(stamina.state, sta / math.max(1, maxSta or Config.Stamina.max))
+	GhostBar.set(poise.state, poiseValue / math.max(1, poiseMax))
+	-- Posture also grows from the centre of the screen as it is damaged, and hides while intact.
+	local damage = math.clamp(1 - poiseValue / poiseMax, 0, 1)
+	posture.Visible = damage > 0.01
+	postureFill.Size = UDim2.fromScale(damage, 1)
+	postureFill.BackgroundColor3 = Color3.fromRGB(232, 196, 96):Lerp(Color3.fromRGB(224, 70, 40), damage)
+end
+
+function HudController.setState(state: string, canRiposte: boolean)
+	combatState, riposte = state, canRiposte
+end
+
+function HudController.banner(message: string, color: Color3, seconds: number)
+	bannerToken += 1
+	local token = bannerToken
+	banner.Text = message
+	banner.TextColor3 = color
+	banner.TextTransparency = 1
+	TweenService:Create(banner, TweenInfo.new(0.6), { TextTransparency = 0, TextStrokeTransparency = 0.4 }):Play()
+	task.delay(seconds, function()
+		if token == bannerToken then
+			TweenService:Create(banner, TweenInfo.new(0.8), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+		end
+	end)
+end
+
+function HudController.number(position: Vector3, message: string, color: Color3, big: boolean?)
+	local anchor = Instance.new("Part")
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.one * 0.2
+	anchor.CFrame = CFrame.new(position + Vector3.new(math.random() * 2 - 1, math.random(), math.random() * 2 - 1))
+	anchor.Parent = workspace
+	Debris:AddItem(anchor, 1)
+
+	local board = Instance.new("BillboardGui")
+	board.Size = UDim2.fromOffset(200, 44)
+	board.AlwaysOnTop = true
+	board.Parent = anchor
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = Enum.Font.GothamBlack
+	label.TextSize = if big then 30 else 21
+	label.TextColor3 = color
+	label.TextStrokeTransparency = 0.3
+	label.Text = message
+	label.Parent = board
+
+	TweenService:Create(board, TweenInfo.new(0.85, Enum.EasingStyle.Quad), { StudsOffset = Vector3.new(0, 3, 0) }):Play()
+	TweenService:Create(label, TweenInfo.new(0.4, Enum.EasingStyle.Linear, Enum.EasingDirection.In, 0, false, 0.45),
+		{ TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+end
+
+local function showBoss(show: boolean)
+	if show == bossShown then
+		return
+	end
+	bossShown = show
+	if show then
+		bossGroup.Visible = true
+	end
+	local tween = TweenService:Create(bossGroup, TweenInfo.new(0.7, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+		GroupTransparency = if show then 0 else 1,
+	})
+	tween.Completed:Once(function(state)
+		if state == Enum.PlaybackState.Completed and not bossShown then
+			bossGroup.Visible = false
+		end
+	end)
+	tween:Play()
+end
+
+local function onBoss(p: Bridge.BossPayload)
+	if p.type == "Status" then
+		-- Fades in on passing the fog gate, or as soon as the Colossus engages you.
+		showBoss(p.state ~= "Dead" and (p.engaged == true or player:GetAttribute("OZ_PassedFog") == true))
+		bossName.Text = `{p.name}, {p.title}`
+		bossPhase.Text = if p.state == "VulnerableStun" then "POSTURE BROKEN" elseif p.phase == 2 then "PHASE II" else ""
+		bossBar.fill.BackgroundColor3 = if p.phase == 2 then Color3.fromRGB(196, 78, 24) else Color3.fromRGB(150, 34, 28)
+		GhostBar.set(bossBar.state, (p.health or 0) / math.max(1, p.maxHealth or 1))
+		bossPosture.Size = UDim2.fromScale(math.clamp(1 - (p.poise or 0) / math.max(1, p.maxPoise or 1), 0, 1), 1)
+	elseif p.type == "Phase" then
+		HudController.banner("THE SANDS RISE", Color3.fromRGB(230, 150, 70), 2.5)
+	elseif p.type == "Defeated" then
+		showBoss(false)
+		HudController.banner("COLOSSUS FELLED", Color3.fromRGB(240, 210, 120), 4)
+	elseif p.type == "Reset" then
+		showBoss(false)
+		bossBar.state = GhostBar.new()
+	end
+end
+
+-- Bottom-left d-pad: art above, off hand left, main hand right, consumable below.
+local function onProfile(snapshot: Types.ProfileSnapshot)
+	local data, derived = snapshot.data, snapshot.derived
+	essenceTarget = data.Essence
+	local function named(uid: string?): string
+		for _, slot in data.Inventory do
+			if slot.uid == uid then
+				local item = ItemDatabase.get(slot.itemId)
+				return if item then item.name else "-"
+			end
+		end
+		return "-"
+	end
+	local art = "-"
+	for _, slot in data.Inventory do
+		local item = ItemDatabase.get(slot.itemId)
+		if slot.uid == data.Equipment.MainHand and item and item.weapon then
+			art = item.weapon.artName
+		end
+	end
+	slots.Art.Text = art
+	slots.Secondary.Text = named(data.Equipment.OffHand)
+	slots.Primary.Text = named(data.Equipment.MainHand)
+	slots.Primary.TextColor3 = if derived.weaponMet then PARCHMENT else Color3.fromRGB(226, 96, 72)
+	slots.Consumable.Text = `Vial of Pure Sand  x{data.FlaskCharges}`
+	table.clear(unmet)
+	for _, slot in derived.unmet do
+		table.insert(unmet, slot)
+	end
+end
+
+-- Active conditions, most urgent first.
+local function statuses(): string
+	local list = {}
+	if combatState == "Staggered" then
+		table.insert(list, "STAGGERED")
+	elseif combatState == "Drinking" then
+		table.insert(list, "DRINKING")
+	end
+	if riposte then
+		table.insert(list, "REBUKE READY")
+	end
+	if player:GetAttribute("OZ_Tier") == "Overloaded" then
+		table.insert(list, "OVERLOADED")
+	end
+	if #unmet > 0 then
+		table.insert(list, "REQUIREMENTS UNMET")
+	end
+	local role = player:GetAttribute("OZ_Role")
+	if role == "Host" then
+		table.insert(list, "HOSTING")
+	elseif role == "CoOpPhantom" then
+		table.insert(list, "PHANTOM")
+	elseif role == "Invader" then
+		table.insert(list, "INVADING")
+	end
+	if player:GetAttribute("OZ_Resting") then
+		table.insert(list, "RESTING")
+	end
+	return table.concat(list, "  ·  ")
+end
+
+local function step(dt: number)
+	draw(health, dt)
+	draw(stamina, dt)
+	draw(poise, dt)
+	draw(bossBar, dt)
+	essenceShown += (essenceTarget - essenceShown) * math.min(1, dt * 8)
+	if math.abs(essenceTarget - essenceShown) < 1 then
+		essenceShown = essenceTarget
+	end
+	essenceLabel.Text = `ESSENCE  {math.floor(essenceShown)}`
+	statusLabel.Text = statuses()
+end
+
+local function panel(name: string, isTouch: boolean): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.BackgroundTransparency = 1
+	table.insert(scales, HUDLayout.apply(f, name, isTouch))
+	f.Parent = gui
+	return f
+end
+
+local function slot(parent: Instance, name: string, x: number, y: number, hint: string)
+	local box = frame(parent, UDim2.fromOffset(68, 58), UDim2.fromOffset(x, y), PANEL)
+	box.BackgroundTransparency = 0.35
+	outline(box)
+	local key = text(box, UDim2.new(1, -4, 0, 14), UDim2.fromOffset(3, 1), 12)
+	key.Text = hint
+	key.TextTransparency = 0.4
+	local label = text(box, UDim2.new(1, -6, 1, -16), UDim2.fromOffset(3, 14), 13)
+	label.TextWrapped = true
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	slots[name] = label
+end
+
+function HudController.Init()
+	gui = Instance.new("ScreenGui")
+	gui.Name = "OzHud"
+	gui.ResetOnSpawn = false
+	gui.Parent = player:WaitForChild("PlayerGui")
+	janitor:Add(gui)
+	local isTouch = UserInputService.TouchEnabled
+	table.clear(scales)
+
+	local vitals = panel("Vitals", isTouch)
+	health = bar(vitals, UDim2.fromOffset(280, 14), UDim2.new(), Color3.fromRGB(158, 40, 34))
+	stamina = bar(vitals, UDim2.fromOffset(230, 10), UDim2.fromOffset(0, 20), Color3.fromRGB(86, 146, 78))
+	poise = bar(vitals, UDim2.fromOffset(180, 5), UDim2.fromOffset(0, 36), Color3.fromRGB(120, 150, 190))
+	statusLabel = text(vitals, UDim2.fromOffset(340, 18), UDim2.fromOffset(0, 48), 15)
+	statusLabel.TextColor3 = Color3.fromRGB(232, 190, 110)
+
+	local essence = panel("Essence", isTouch)
+	essenceLabel = text(essence, UDim2.fromScale(1, 1), UDim2.new(), 24)
+	essenceLabel.TextXAlignment = Enum.TextXAlignment.Right
+
+	local equipment = panel("Equipment", isTouch)
+	slot(equipment, "Art", 71, 0, "F  art")
+	slot(equipment, "Secondary", 0, 62, "RMB")
+	slot(equipment, "Primary", 142, 62, "LMB")
+	slot(equipment, "Consumable", 71, 124, "G  vial")
+
+	posture = frame(gui, UDim2.new(), UDim2.new(), PANEL)
+	table.insert(scales, HUDLayout.apply(posture, "Posture", isTouch))
+	posture.Visible = false
+	postureFill = frame(posture, UDim2.fromScale(0, 1), UDim2.fromScale(0.5, 0), TRIM)
+	postureFill.AnchorPoint = Vector2.new(0.5, 0)
+
+	bossGroup = Instance.new("CanvasGroup")
+	bossGroup.BackgroundTransparency = 1
+	table.insert(scales, HUDLayout.apply(bossGroup, "Boss", isTouch))
+	bossGroup.GroupTransparency = 1
+	bossGroup.Visible = false
+	bossGroup.Parent = gui
+	bossName = text(bossGroup, UDim2.new(0.75, 0, 0, 26), UDim2.fromOffset(3, 0), 22)
+	bossPhase = text(bossGroup, UDim2.new(0.25, -3, 0, 26), UDim2.fromScale(0.75, 0), 17)
+	bossPhase.TextXAlignment = Enum.TextXAlignment.Right
+	bossBar = bar(bossGroup, UDim2.new(1, -6, 0, 14), UDim2.fromOffset(3, 30), Color3.fromRGB(150, 34, 28))
+	local track = frame(bossGroup, UDim2.new(1, -6, 0, 4), UDim2.fromOffset(3, 50), PANEL)
+	bossPosture = frame(track, UDim2.fromScale(0, 1), UDim2.new(), Color3.fromRGB(232, 190, 90))
+
+	banner = text(gui, UDim2.new(1, 0, 0, 80), UDim2.new(0, 0, 0.34, 0), 48)
+	banner.TextXAlignment = Enum.TextXAlignment.Center
+	banner.TextTransparency = 1
+	banner.TextStrokeTransparency = 1
+
+	local hint = text(gui, UDim2.fromOffset(700, 20), UDim2.new(1, -710, 0, 12), 15)
+	hint.TextXAlignment = Enum.TextXAlignment.Right
+	hint.Text = "E use · Q lock · F art · G vial · R heavy · Space roll · Shift sprint · I gear · M worlds · J journal"
+	hint.Visible = not isTouch
+	janitor:Add(task.delay(20, function()
+		TweenService:Create(hint, TweenInfo.new(2), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+	end))
+end
+
+function HudController.Start()
+	janitor:Add(Bridge.onBoss(onBoss))
+	janitor:Add(Bridge.onProfile(onProfile))
+	janitor:Add(RunService.RenderStepped:Connect(step))
+	local function resize()
+		local camera = workspace.CurrentCamera
+		if camera then
+			local value = HUDLayout.scale(camera.ViewportSize.X, camera.ViewportSize.Y, UserInputService.TouchEnabled)
+			for _, scale in scales do
+				scale.Scale = value
+			end
+		end
+	end
+	resize()
+	local camera = workspace.CurrentCamera
+	if camera then
+		janitor:Add(camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize))
+	end
+	-- The first snapshot may have been sent before this connection existed.
+	janitor:Add(task.spawn(function()
+		local snapshot = Bridge.getProfile()
+		if snapshot then
+			onProfile(snapshot)
+		end
+	end))
+end
+
+function HudController.Destroy()
+	janitor:Cleanup()
+end
+
+return HudController

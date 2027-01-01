@@ -46,6 +46,7 @@ C.__index = function(c, k)
 	if k == "Position" then return c.p end
 	if k == "LookVector" then return Vector3.new(-c.m[3], -c.m[6], -c.m[9]) end
 	if k == "UpVector" then return Vector3.new(c.m[2], c.m[5], c.m[8]) end
+	if k == "RightVector" then return Vector3.new(c.m[1], c.m[4], c.m[7]) end
 	if k == "Rotation" then return cf(Vector3.zero, c.m) end
 	return C[k]
 end
@@ -78,7 +79,7 @@ end
 
 local function stub() return setmetatable({}, { __call = function() return {} end }) end
 local function color() return { Lerp = function(a) return a end } end
-Color3 = { fromRGB = color, new = color }
+Color3 = { fromRGB = color, new = color, fromHSV = color }
 UDim2 = { fromScale = stub, fromOffset = stub, new = stub }
 UDim = { new = function() return {} end }
 NumberSequence = { new = function() return {} end }
@@ -98,8 +99,16 @@ Enum = setmetatable({ ContextActionPriority = { High = { Value = 3000 } } }, { _
 	rawset(root, group, g); return g
 end })
 
+SIM.signals = setmetatable({}, { __mode = "k" })
+-- Every live connection anywhere, for the teardown audit.
+function SIM.connections()
+	local n = 0
+	for s in SIM.signals do n += #s.list end
+	return n
+end
 local function signal()
 	local s = { list = {} }
+	SIM.signals[s] = true
 	function s.Connect(_, f) table.insert(s.list, f); return { Disconnect = function() local i = table.find(s.list, f); if i then table.remove(s.list, i) end end } end
 	function s.Once(_, f) return s:Connect(f) end
 	function s.Fire(_, ...) for _, f in table.clone(s.list) do task.spawn(f, ...) end end
@@ -169,7 +178,7 @@ function Methods.FindFirstAncestorOfClass(s, n) local p = s.Parent; while p do i
 function Methods.GetPivot(s) return (s.PrimaryPart or s:FindFirstChild("HumanoidRootPart")).CFrame end
 function Methods.FindFirstChildWhichIsA(s, n) for _, c in Methods.GetDescendants(s) do if c.ClassName == n then return c end end return nil end
 function Methods.IsDescendantOf(s, a) local p = s.Parent; while p do if p == a then return true end p = p.Parent end return false end
-function Methods.Destroy(s) local d = rawget(s, "props").Destroying; if d then d:Fire() end; s.Parent = nil; for _, c in table.clone(rawget(s, "children")) do Methods.Destroy(c) end end
+function Methods.Destroy(s) local d = rawget(s, "props").Destroying; if d then d:Fire(); table.clear(d.list) end; s.Parent = nil; for _, c in table.clone(rawget(s, "children")) do Methods.Destroy(c) end end
 local changed = setmetatable({}, { __mode = "k" })
 local function attributeSignal(s, n) changed[s] = changed[s] or {}; changed[s][n] = changed[s][n] or signal(); return changed[s][n] end
 function Methods.SetAttribute(s, n, v)
@@ -196,8 +205,9 @@ function Methods.SetStateEnabled() end
 function Methods.TakeDamage(s, n) s.Health = math.max(0, s.Health - n); if s.Health == 0 then s.Died:Fire() end end
 function Methods.MoveTo(s, point) s.goal = point end
 function Methods.GetPlayers(s) return table.clone(SIM.players) end
+function Methods.GetChildren(s) return table.clone(rawget(s, "children")) end
 function Methods.GetNetworkPing() return 0.05 end
-function Methods.FireClient(s, player, payload) table.insert(SIM.log, { remote = s.Name, player = player, data = payload }); s.OnClientEvent:Fire(payload) end
+function Methods.FireClient(s, player, payload) table.insert(SIM.log, { remote = s.Name, player = player, data = payload }); local me = game:GetService("Players").LocalPlayer; if not me or me == player then s.OnClientEvent:Fire(payload) end end
 function Methods.FireAllClients(s, payload) table.insert(SIM.log, { remote = s.Name, data = payload }); s.OnClientEvent:Fire(payload) end
 function Methods.FireServer(s, ...) SIM.sent += 1; s.OnServerEvent:Fire(SIM.players[1], ...) end
 SIM.sent = 0
@@ -213,7 +223,7 @@ function Methods.LoadAnimation() local t = Instance.new("AnimationTrack"); t.Len
 
 Instance = { new = function(class)
 	local o = setmetatable({ props = { ClassName = class, Name = class }, children = {}, attributes = {} }, Meta)
-	if PARTS[class] then o.CFrame = CFrame.identity; o.Size = Vector3.one; o.CanQuery = true end
+	if PARTS[class] then o.CFrame = CFrame.identity; o.Size = Vector3.one; o.CanQuery = true; o.CanCollide = true; o.Transparency = 0; o.Color = Color3.new(); o.Material = Enum.Material.Plastic end
 	if class == "Humanoid" then o.Health = 100; o.MaxHealth = 100; o.WalkSpeed = 16; o.HipHeight = 2; o.Died = signal() end
 	o.Destroying = signal()
 	if PARTS[class] then o.AncestryChanged = signal() end
@@ -227,6 +237,7 @@ Instance = { new = function(class)
 end }
 
 workspace = Instance.new("Workspace")
+workspace.ChildAdded = signal()
 -- Flat ground at y = 0 for straight-down rays; nothing else is solid.
 SIM.raycast = function(_, origin, direction)
 	if direction.X == 0 and direction.Z == 0 and direction.Y < 0 and origin.Y + direction.Y <= 0 then

@@ -45,8 +45,10 @@ function SoundController.play(cue: string, position: Vector3?)
 	end
 end
 
+local preload: thread? = nil
+
 function SoundController.Init()
-	task.spawn(function()
+	preload = task.spawn(function()
 		local ids: { string } = {}
 		for _, layers in Assets.Sounds do
 			for _, def in layers do
@@ -60,5 +62,13 @@ function SoundController.Init()
 end
 
 function SoundController.Start() end
+
+function SoundController.Destroy()
+	local thread = preload
+	if thread then
+		preload = nil
+		pcall(task.cancel, thread)
+	end
+end
 
 return SoundController

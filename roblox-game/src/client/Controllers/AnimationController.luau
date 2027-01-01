@@ -12,6 +12,7 @@ local Animator = require(Shared.Assets.ProceduralAnimator)
 local Janitor = require(Shared.Util.Janitor)
 local CharacterController = require(script.Parent.CharacterController)
 local BossAnimator = require(script.Parent.BossAnimator)
+local VFX = require(script.Parent.VFXSoundController)
 
 local player = Players.LocalPlayer
 local janitor = Janitor.new()
@@ -25,7 +26,7 @@ local AnimationController = {}
 
 local VIEW_STATE: { [string]: string } = {
 	LightAttacking = "Attack", HeavyAttacking = "Attack", Riposting = "Attack",
-	Parrying = "Block", Blocking = "Block", Staggered = "Stagger",
+	Parrying = "Block", Blocking = "Block", Staggered = "Stagger", Drinking = "Drink",
 }
 
 -- The procedural pose names for states that depend on the action as well.
@@ -107,7 +108,7 @@ local function viewFor(model: Model, humanoid: Humanoid, now: number): Animator.
 		local state = if m.charging then "Charge" else viewState(m.state, m.action)
 		return {
 			state = state, action = m.action, t = now - m.enteredAt, startup = m.startup,
-			dodgeDir = l.heading, strafe = not humanoid.AutoRotate,
+			dodgeDir = l.heading, strafe = not humanoid.AutoRotate, speed = m.speed,
 		}
 	end
 	local seq = model:GetAttribute("OZ_Seq")
@@ -121,12 +122,14 @@ local function viewFor(model: Model, humanoid: Humanoid, now: number): Animator.
 	local action = model:GetAttribute("OZ_Action")
 	local startup = model:GetAttribute("OZ_Startup")
 	local dir = model:GetAttribute("OZ_Dir")
+	local speed = model:GetAttribute("OZ_Speed")
 	local state = if model:GetAttribute("OZ_Charging") == true then "Charge"
 		else viewState(if type(raw) == "string" then raw else "Idle", if type(action) == "string" then action else nil)
 	return {
 		state = state, action = if type(action) == "string" then action else nil, t = now - info.at,
 		startup = if type(startup) == "number" then startup else 0,
 		dodgeDir = if typeof(dir) == "Vector3" then dir else Vector3.zero, strafe = true,
+		speed = if type(speed) == "number" then speed else 1,
 	}
 end
 
@@ -158,13 +161,9 @@ local function preSimulation(dt: number)
 		local frozen = l ~= nil and model == l.character and now < l.frozenUntil
 		Animator.update(rig, if frozen then 0 else dt, view)
 
-		local blade = weapon and weapon:FindFirstChild("Blade")
-		local trail = blade and blade:FindFirstChild("SwingTrail")
-		if trail and trail:IsA("Trail") then
-			local attack = view.action and Config.Attacks[view.action]
-			trail.Enabled = view.state == "Attack" and attack ~= nil
-				and view.t >= view.startup - 0.03 and view.t <= view.startup + attack.active + 0.03
-		end
+		local attack = view.action and Config.Attacks[view.action]
+		VFX.trail(weapon, view.state == "Attack" and attack ~= nil
+			and view.t >= view.startup - 0.03 and view.t <= view.startup + attack.active / (view.speed or 1) + 0.03)
 	end
 	for model in rigs do
 		if not model:IsDescendantOf(workspace) then

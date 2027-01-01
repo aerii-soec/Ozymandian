@@ -11,7 +11,10 @@ local Hitbox = require(Shared.Combat.HitboxService)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local Types = require(Shared.Types.GameTypes)
-local Validation = require(script.Parent.ValidationService)
+local Factions = require(Shared.Multiplayer.Factions)
+local LagCompensation = require(Shared.Multiplayer.LagCompensation)
+local Formulas = require(Shared.Stats.Formulas)
+local Guard = require(script.Parent.Parent.Security.AntiExploitGuard)
 
 export type Combatant = {
 	model: Model,
@@ -22,7 +25,13 @@ export type Combatant = {
 	-- Non state-machine targets (the boss) resolve incoming hits themselves.
 	receive: ((attacker: Combatant, hit: SM.HitInfo, heavy: boolean, position: Vector3) -> ())?,
 	onParried: ((defender: Combatant) -> ())?,
-	record: Validation.Record?,
+	role: Factions.Role, -- players
+	session: string?,
+	seeded: boolean, -- enemies only: also hostile to invaders
+	defense: number,
+	impact: number, -- posture / guard multiplier; 0.2 with an unmet weapon
+	shield: boolean, -- false when the shield's requirements are not met
+	history: LagCompensation.History,
 	reach: number,
 	damageMultiplier: number,
 	contributors: { [Player]: boolean }, -- everyone who damaged this enemy
@@ -40,6 +49,7 @@ local combatants: { [Model]: Combatant } = {}
 local byPlayer: { [Player]: Combatant } = {}
 local janitor = Janitor.new()
 local defeatedListeners: { (Combatant, number) -> () } = {}
+local damagedListeners: { (Combatant, Combatant) -> () } = {}
 
 local CombatService = {}
 
@@ -61,8 +71,8 @@ local function publish(c: Combatant, m: SM.Machine, previous: SM.State)
 	c.dirty = true
 
 	if m.state == "Dodging" and previous ~= m.state then
-		if c.record then
-			c.record.burstUntil = os.clock() + 1.2
+		if c.player then
+			Guard.burst(c.player, 1.2)
 		end
 		emit("Roll", c.root.Position, model, nil, nil, false)
 	end
@@ -76,7 +86,8 @@ function CombatService.register(model: Model, player: Player?): Combatant?
 	end
 	local c: Combatant = {
 		model = model, humanoid = humanoid, root = root, player = player, machine = nil,
-		receive = nil, onParried = nil, record = nil,
+		receive = nil, onParried = nil, role = "Solo", session = nil, seeded = false, defense = 0, impact = 1,
+		shield = true, history = {},
 		reach = Config.Weapon.fallbackReach, damageMultiplier = 1, contributors = {}, hits = {}, swingId = 0, sweptTo = 0,
 		ack = 0, dirty = true, rejected = false, lastSync = 0, snapshot = "",
 	}
@@ -121,6 +132,49 @@ function CombatService.defeated(enemy: Combatant, reward: number)
 	end
 end
 
+function CombatService.onDamaged(listener: (Combatant, Combatant) -> ()): () -> ()
+	table.insert(damagedListeners, listener)
+	return function()
+		local index = table.find(damagedListeners, listener)
+		if index then
+			table.remove(damagedListeners, index)
+		end
+	end
+end
+
+local function side(c: Combatant): Factions.Side
+	return { isPlayer = c.player ~= nil, role = c.role, session = c.session, seeded = c.seeded }
+end
+
+function CombatService.canDamage(attacker: Combatant, victim: Combatant): boolean
+	return Factions.canDamage(side(attacker), side(victim))
+end
+
+-- The living players this enemy is allowed to fight.
+function CombatService.targetsFor(enemy: Combatant): { Combatant }
+	local list: { Combatant } = {}
+	for _, c in byPlayer do
+		if c.humanoid.Health > 0 and CombatService.canDamage(enemy, c) then
+			table.insert(list, c)
+		end
+	end
+	return list
+end
+
+-- Everyone who shares this player's essence and aggro: the session, minus invaders.
+function CombatService.allies(player: Player): { Player }
+	local mine = byPlayer[player]
+	local list: { Player } = { player }
+	if mine and mine.session and mine.role ~= "Invader" then
+		for other, c in byPlayer do
+			if other ~= player and c.session == mine.session and c.role ~= "Invader" then
+				table.insert(list, other)
+			end
+		end
+	end
+	return list
+end
+
 function CombatService.alivePlayers(): { Combatant }
 	local list: { Combatant } = {}
 	for _, c in byPlayer do
@@ -141,7 +195,7 @@ end
 
 -- The one place damage and posture are applied.
 function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: SM.HitInfo, heavy: boolean, position: Vector3?)
-	if victim.humanoid.Health <= 0 then
+	if victim.humanoid.Health <= 0 or not CombatService.canDamage(attacker, victim) then
 		return
 	end
 	local where = position or (victim.root.Position + Vector3.new(0, 1, 0))
@@ -151,6 +205,9 @@ function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: S
 	end
 	if attacker.player and not victim.player then
 		victim.contributors[attacker.player] = true
+	end
+	for _, listener in damagedListeners do
+		task.spawn(listener, victim, attacker)
 	end
 	if victim.receive then
 		victim.receive(attacker, hit, heavy, where)
@@ -164,8 +221,9 @@ function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: S
 	local player = victim.player
 	local ping = if player then player:GetNetworkPing() else 0
 	local facing = Hitbox.isFacing(victim.root, attacker.root.Position, Config.Block.arc)
-	local shield = victim.model:FindFirstChild("OzShield") ~= nil
+	local shield = victim.shield and victim.model:FindFirstChild("OzShield") ~= nil
 	local outcome, damage = SM.resolveHit(m, hit, now, facing, ping, shield)
+	damage = Formulas.mitigate(damage, victim.defense)
 
 	if damage > 0 then
 		victim.humanoid:TakeDamage(damage)
@@ -210,13 +268,27 @@ local function resolveSwing(c: Combatant, m: SM.Machine, now: number, dt: number
 	local attack = Config.Attacks[action]
 
 	local targets: { Model } = {}
+	local rivals: { Combatant } = {}
 	for model, other in combatants do
-		if other ~= c and not other.player and not c.hits[model] and other.humanoid.Health > 0 then
-			table.insert(targets, model)
+		if other ~= c and not c.hits[model] and other.humanoid.Health > 0 and CombatService.canDamage(c, other) then
+			if other.player then
+				table.insert(rivals, other)
+			else
+				table.insert(targets, model)
+			end
 		end
 	end
-	local found = Hitbox.sweep(c.root, attack, c.reach, c.sweptTo, alpha, targets)
+	local from = c.sweptTo
+	local found = Hitbox.sweep(c.root, attack, c.reach, from, alpha, targets)
 	c.sweptTo = alpha
+
+	local hit: SM.HitInfo = {
+		damage = math.max(1, math.floor(Config.damage(m.motion) * c.damageMultiplier)),
+		poise = attack.poise * c.impact,
+		guard = attack.guard * c.impact,
+		unblockable = false,
+		unparryable = false,
+	}
 
 	local ignore = CombatService.allModels()
 	for model, part in found do
@@ -234,12 +306,34 @@ local function resolveSwing(c: Combatant, m: SM.Machine, now: number, dt: number
 		end
 		c.hits[model] = true
 		local contact = part.Position:Lerp(c.root.Position, math.min(0.5, 1.5 / math.max(1, (part.Position - c.root.Position).Magnitude)))
-		CombatService.dealDamage(c, other, {
-			damage = math.floor(Config.damage(m.motion) * c.damageMultiplier), poise = attack.poise, guard = attack.guard,
-			unblockable = false, unparryable = false,
-		}, attack.heavy, contact)
+		CombatService.dealDamage(c, other, hit, attack.heavy, contact)
 		if not SM.isAttacking(m) then
-			break -- interrupted by a parry
+			return -- interrupted by a parry
+		end
+	end
+
+	-- PvP is lag compensated: test against where the target was on the attacker's screen.
+	local player = c.player
+	if not player or #rivals == 0 then
+		return
+	end
+	local when = LagCompensation.rewindTime(now, player:GetNetworkPing())
+	local look = c.root.CFrame.LookVector
+	local flat = math.max(1e-3, math.sqrt(look.X * look.X + look.Z * look.Z))
+	for _, other in rivals do
+		local x, y, z = LagCompensation.sample(other.history, when)
+		if not x or not y or not z then
+			continue
+		end
+		local origin = c.root.Position
+		if math.abs(y - origin.Y) <= 7 and LagCompensation.inSwing(x - origin.X, z - origin.Z, look.X / flat, look.Z / flat,
+			c.reach + attack.reachBonus, attack.yawFrom, attack.yawTo, from, alpha)
+			and Hitbox.hasLineOfSight(origin, other.root.Position, ignore) then
+			c.hits[other.model] = true
+			CombatService.dealDamage(c, other, hit, attack.heavy, Vector3.new(x, y + 1, z))
+			if not SM.isAttacking(m) then
+				return
+			end
 		end
 	end
 end
@@ -279,10 +373,9 @@ local function step(dt: number)
 			c.dirty = true
 		end
 		if c.player then
+			local p = c.root.Position
+			LagCompensation.push(c.history, now, p.X, p.Y, p.Z)
 			resolveSwing(c, m, now, dt)
-			if c.record and c.humanoid.Health > 0 then
-				Validation.movement(c.record, model, c.humanoid, c.root, m.tier, now)
-			end
 		end
 		sync(c, m, now)
 	end
@@ -306,6 +399,10 @@ end
 
 function CombatService.Destroy()
 	janitor:Cleanup()
+	table.clear(combatants)
+	table.clear(byPlayer)
+	table.clear(defeatedListeners)
+	table.clear(damagedListeners)
 end
 
 return CombatService

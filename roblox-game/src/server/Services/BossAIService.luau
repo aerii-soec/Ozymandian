@@ -75,7 +75,8 @@ end
 local function challengers(): { CombatService.Combatant }
 	local list: { CombatService.Combatant } = {}
 	for _, c in CombatService.alivePlayers() do
-		if inArena(c) then
+		-- The Colossus ignores invaders: they are neutral to world enemies.
+		if c.role ~= "Invader" and inArena(c) then
 			table.insert(list, c)
 		end
 	end
@@ -174,10 +175,10 @@ local function die(b: Boss_)
 	broadcast(b)
 	boss = nil
 	b.janitor:Cleanup()
-	task.delay(Boss.RespawnAfter, function()
+	janitor:Add(task.delay(Boss.RespawnAfter, function()
 		b.model:Destroy()
 		spawnBoss()
-	end)
+	end), nil, "respawn")
 end
 
 -- Incoming player damage (registered as the combatant's `receive`).
@@ -561,6 +562,18 @@ end
 
 function BossAIService.Destroy()
 	janitor:Cleanup()
+	local b = boss
+	if b then
+		boss = nil
+		b.janitor:Cleanup()
+		CombatService.unregister(b.model)
+		b.model:Destroy()
+	end
+end
+
+function BossAIService.isAlive(): boolean
+	local b = boss
+	return b ~= nil and b.state ~= "Dead"
 end
 
 return BossAIService

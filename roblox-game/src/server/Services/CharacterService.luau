@@ -7,9 +7,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Config = require(Shared.Config.CombatConfig)
-local World = require(Shared.Config.WorldConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
-local Types = require(Shared.Types.GameTypes)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Formulas = require(Shared.Stats.Formulas)
 local SM = require(Shared.Combat.CharacterStateMachine)
@@ -21,7 +19,10 @@ local DataService = require(script.Parent.DataService)
 local CombatService = require(script.Parent.CombatService)
 local CollisionService = require(script.Parent.CollisionService)
 local DiscoveryService = require(script.Parent.DiscoveryService)
-local Validation = require(script.Parent.ValidationService)
+local Guard = require(script.Parent.Parent.Security.AntiExploitGuard)
+local InventoryService = require(script.Parent.InventoryService)
+local DeathDropService = require(script.Parent.DeathDropService)
+local EnemyBase = require(script.Parent.EnemyBase)
 
 type State = {
 	janitor: Janitor.Janitor, -- lives as long as the profile
@@ -32,6 +33,8 @@ type State = {
 local janitor = Janitor.new()
 local states: { [Player]: State } = {}
 local sinceGround = 0
+local deathListeners: { (Player) -> () } = {}
+local healed: { [SM.Machine]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 local CharacterService = {}
 
@@ -45,37 +48,14 @@ local function ownedRoot(player: Player): (Model?, Humanoid?, BasePart?)
 	return character, humanoid, root
 end
 
-local function inCombat(c: CombatService.Combatant): boolean
-	local m = c.machine
-	return m ~= nil and os.clock() - m.lastCombat < Config.CombatTimeout
-end
-
--- Publishes derived load values and applies them to the live character.
-local function applyLoad(player: Player)
-	local data = DataService.peek(player)
-	if not data then
-		return
-	end
-	local derived = Formulas.derive(data)
-	player:SetAttribute("OZ_Tier", derived.tier)
-	player:SetAttribute("OZ_MaxStamina", derived.maxStamina)
-	player:SetAttribute("OZ_Weight", derived.equipWeight)
-	player:SetAttribute("OZ_Capacity", derived.equipCapacity)
-
-	local c = CombatService.combatantOf(player)
-	if not c or not c.machine then
-		return
-	end
-	SM.setLoad(c.machine, derived.tier, derived.maxStamina)
-	c.damageMultiplier = derived.damageMultiplier
-	c.dirty = true
-
-	local shield = c.model:FindFirstChild("OzShield")
-	local wanted = data.Equipment.OffHand ~= nil
-	if shield and not wanted then
-		shield:Destroy()
-	elseif wanted and not shield then
-		WeaponBuilder.buildShield(c.model)
+-- Fires after a death has been settled (essence dropped, state published).
+function CharacterService.onDeath(listener: (Player) -> ()): () -> ()
+	table.insert(deathListeners, listener)
+	return function()
+		local index = table.find(deathListeners, listener)
+		if index then
+			table.remove(deathListeners, index)
+		end
 	end
 end
 
@@ -95,31 +75,26 @@ local function spawnPoint(monolithId: string): Vector3
 	return Vector3.new(monolith.x, 4, monolith.z + 6)
 end
 
--- Boss-court deaths drop outside the entrance, so the essence can be recovered without restarting the fight.
-local function markerPosition(state: State, root: BasePart): Vector3
-	local arena = World.Arena
-	local position = state.safe or root.Position
-	local dx, dz = position.X - arena.x, position.Z - arena.z
-	if math.sqrt(dx * dx + dz * dz) <= arena.radius then
-		return Vector3.new(arena.x, 3, arena.z + arena.radius + 4)
-	end
-	return position
-end
-
 local function onDied(player: Player, state: State, c: CombatService.Combatant)
 	local m = c.machine
 	if m then
 		SM.kill(m, os.clock())
 		CombatService.sync(c)
 	end
-	local at = markerPosition(state, c.root)
-	local lost = 0
+	player:SetAttribute("OZ_PassedFog", nil)
+	-- Phantoms and invaders are visitors: their essence stays with them.
+	if c.role ~= "CoOpPhantom" and c.role ~= "Invader" then
+		DeathDropService.drop(player, c.root.Position, state.safe)
+		if #Players:GetPlayers() <= 1 then
+			EnemyBase.resetAll() -- alone, death resets the world like resting does
+		end
+	end
 	DataService.update(player, function(data)
-		lost = ProfileSchema.die(data, at.X, at.Y, at.Z)
-		return lost > 0
+		data.FlaskCharges = data.FlaskMax
+		return true
 	end)
-	if lost > 0 then
-		Bridge.notify(player, { kind = "EssenceLost", message = `{lost} essence left where you fell`, amount = lost })
+	for _, listener in table.clone(deathListeners) do
+		task.spawn(listener, player)
 	end
 	-- Held by the profile janitor: LoadCharacter clears the character janitor while this thread is still in it.
 	state.janitor:Add(task.delay(Progression.RespawnDelay, spawnCharacter, player), nil, "respawn")
@@ -164,19 +139,27 @@ local function onCharacter(player: Player, character: Model)
 	humanoid.UseJumpPower = true
 	humanoid.JumpPower = Config.Move.jumpPower
 	CollisionService.assign(character, CollisionService.Players, trove)
-	WeaponBuilder.equip(character, data.Equipment.OffHand ~= nil)
+	character:SetAttribute("OZ_WeaponClass", derived.weaponClass)
+	WeaponBuilder.buildSword(character, derived.weaponClass)
+	if data.Equipment.OffHand ~= nil then
+		WeaponBuilder.buildShield(character)
+	end
 
 	local c = CombatService.register(character, player)
 	if not c then
 		return
 	end
-	c.record = Validation.newRecord(root.Position, os.clock())
 	c.reach = Hitbox.measureReach(character)
-	c.damageMultiplier = derived.damageMultiplier
 	CombatService.setPlayerCombatant(player, c)
 	CombatService.giveMachine(c, derived.tier, derived.maxStamina)
-	applyLoad(player)
+	InventoryService.recalculate(player, true)
+	player:SetAttribute("OZ_Role", "Solo")
+	Guard.register(player, character, humanoid, root, function()
+		local m = c.machine
+		return if m then m.tier else "Medium"
+	end)
 	trove:Add(function()
+		Guard.unregister(player, character)
 		CombatService.unregister(character)
 	end)
 	trove:Add(humanoid.Died:Connect(function()
@@ -202,7 +185,7 @@ local function setup(player: Player)
 	if data then
 		DiscoveryService.restore(player, data.DiscoveredLocations)
 	end
-	applyLoad(player)
+	InventoryService.recalculate(player)
 	state.janitor:Add(player.CharacterAdded:Connect(function(character)
 		onCharacter(player, character)
 	end))
@@ -231,95 +214,39 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 	if not c or c.humanoid.Health <= 0 then
 		return
 	end
-	local m, record = c.machine, c.record
-	if not m or not record then
+	local m = c.machine
+	if not m then
 		return
 	end
 	local intent: SM.Intent = payload.intent
-	local direction = Validation.direction(payload.dir)
+	local direction = Guard.direction(payload.dir)
 	c.ack = math.max(c.ack, seq)
 
 	-- A roll or slide needs something to push off from.
-	if (intent == "Dodge" or intent == "Slide") and not Validation.groundBelow(c.model, c.humanoid, c.root) then
+	if (intent == "Dodge" or intent == "Slide") and not Guard.groundBelow(c.model, c.humanoid, c.root) then
 		c.rejected, c.dirty = true, true
 		return
 	end
 	local now = os.clock()
+	-- Stun, stagger and recovery reject the packet outright (nothing is buffered).
+	if not Guard.admit(player, m, intent, now) then
+		c.rejected, c.dirty = true, true
+		return
+	end
 	if SM.send(m, intent, direction, now) ~= "Executed" then
 		c.dirty = true -- tell the client what we actually are
 	end
 end
 
-local function changeEquipment(player: Player, change: (Types.ProfileData) -> (boolean, string?)): Types.RequestResult
-	local c = CombatService.combatantOf(player)
-	if not c or not c.machine or c.humanoid.Health <= 0 then
-		return { ok = false, error = "Dead" }
-	end
-	if c.machine.state ~= "Idle" or inCombat(c) then
-		return { ok = false, error = "InCombat" }
-	end
-	local reason: string? = "Unavailable"
-	local applied = DataService.update(player, function(data)
-		local ok, why = change(data)
-		reason = why
-		return ok
-	end)
-	if not applied then
-		return { ok = false, error = reason }
-	end
-	applyLoad(player)
-	return { ok = true }
-end
-
----------------------------------------------------------------- rest, recovery, rewards
-
--- Called by MonolithService when a prompt fires.
-function CharacterService.rest(player: Player, monolithId: string)
-	local c = CombatService.combatantOf(player)
-	local monolith = Progression.monolith(monolithId)
-	if not c or not c.machine or c.humanoid.Health <= 0 or monolith.id ~= monolithId then
-		return
-	end
-	local dx, dz = c.root.Position.X - monolith.x, c.root.Position.Z - monolith.z
-	if math.sqrt(dx * dx + dz * dz) > Progression.RestRange then
-		return
-	end
-	if inCombat(c) then
-		Bridge.notify(player, { kind = "Denied", message = "Cannot rest while in combat" })
-		return
-	end
-	DataService.update(player, function(data)
-		data.CurrentMonolith = monolithId
-		data.DiscoveredLocations["Monolith:" .. monolithId] = true
-		return true
-	end)
-	c.humanoid.Health = c.humanoid.MaxHealth
-	c.machine.stamina = c.machine.maxStamina
-	c.dirty = true
-	Bridge.notify(player, { kind = "Rested", message = `{monolith.title} kindled` })
-end
-
-local function recover(player: Player, root: BasePart)
-	local data = DataService.peek(player)
-	if not data or not data.DeathMarker.Exists then
-		return
-	end
-	local at = data.DeathMarker.Position
-	if (root.Position - Vector3.new(at[1], at[2], at[3])).Magnitude > Progression.RecoverRadius then
-		return
-	end
-	local amount = 0
-	DataService.update(player, function(draft)
-		amount = ProfileSchema.recover(draft)
-		return amount > 0
-	end)
-	if amount > 0 then
-		Bridge.notify(player, { kind = "Recovered", message = `{amount} essence recovered`, amount = amount })
-	end
-end
-
+-- Everyone who fought shares the kill, and so does the rest of their session.
 local function reward(enemy: CombatService.Combatant, base: number)
+	local earners: { [Player]: boolean } = {}
 	for player in enemy.contributors do
+		for _, ally in CombatService.allies(player) do
+			earners[ally] = true
+		end
+	end
+	for player in earners do
 		local data = DataService.peek(player)
 		if data then
 			local amount = math.floor(base * Formulas.derive(data).essenceMultiplier)
@@ -334,19 +261,38 @@ local function reward(enemy: CombatService.Combatant, base: number)
 	table.clear(enemy.contributors)
 end
 
+-- The vial heals partway through the drink, so being hit early wastes the charge.
+local function drink(player: Player, c: CombatService.Combatant, m: SM.Machine, now: number)
+	local data = DataService.peek(player)
+	if data and m.flask ~= data.FlaskCharges then
+		DataService.update(player, function(draft)
+			draft.FlaskCharges = m.flask
+			return true
+		end)
+		player:SetAttribute("OZ_Flask", m.flask)
+	end
+	if m.state == "Drinking" and healed[m] ~= m.seq and now - m.enteredAt >= Config.Flask.healAt then
+		healed[m] = m.seq
+		c.humanoid.Health = math.min(c.humanoid.MaxHealth, c.humanoid.Health + c.humanoid.MaxHealth * Config.Flask.heal)
+		c.dirty = true
+	end
+end
+
 local function step(dt: number)
 	sinceGround += dt
 	local trackGround = sinceGround >= 0.25
 	if trackGround then
 		sinceGround = 0
 	end
+	local now = os.clock()
 	for player, state in states do
 		local character, humanoid, root = ownedRoot(player)
-		if character and humanoid and root and humanoid.Health > 0 and CombatService.combatantOf(player) then
-			if trackGround and Validation.groundBelow(character, humanoid, root) then
+		local c = CombatService.combatantOf(player)
+		if character and humanoid and root and humanoid.Health > 0 and c and c.machine then
+			if trackGround and Guard.groundBelow(character, humanoid, root) then
 				state.safe = root.Position
 			end
-			recover(player, root)
+			drink(player, c, c.machine, now)
 		end
 	end
 end
@@ -362,18 +308,11 @@ function CharacterService.Start()
 	janitor:Add(DataService.onReleasing(teardown))
 	janitor:Add(Bridge.onAction(onAction))
 	janitor:Add(RunService.Heartbeat:Connect(step))
-	janitor:Add(Players.PlayerRemoving:Connect(teardown))
+	janitor:Add(Players.PlayerRemoving:Connect(function(player)
+		teardown(player)
+		Guard.forget(player)
+	end))
 	CombatService.onDefeated(reward)
-	Bridge.handleEquip(function(player, uid)
-		return changeEquipment(player, function(data)
-			return ProfileSchema.equip(data, uid)
-		end)
-	end)
-	Bridge.handleUnequip(function(player, slot)
-		return changeEquipment(player, function(data)
-			return ProfileSchema.unequip(data, slot)
-		end)
-	end)
 	for _, player in Players:GetPlayers() do
 		if DataService.peek(player) then
 			task.spawn(setup, player)
@@ -386,6 +325,7 @@ function CharacterService.Destroy()
 		teardown(player)
 	end
 	janitor:Cleanup()
+	table.clear(deathListeners)
 end
 
 return CharacterService

@@ -5,6 +5,7 @@
 local Config = require(script.Parent.Parent.Config.CombatConfig)
 
 export type View = {
+	speed: number?, -- weapon animation speed
 	state: string,
 	action: string?,
 	t: number,            -- seconds in the current state
@@ -47,6 +48,14 @@ local SWINGS: { [string]: { Pose } } = {
 	Heavy = {
 		{ Waist = v(15,-55,0),  RShoulder = v(165,-45,0), RElbow = v(55,0,0), LShoulder = v(120,-55,0), LElbow = v(50,0,0) },
 		{ Waist = v(-30,40,0),  RShoulder = v(35,35,0),   RElbow = v(0,0,0),  RWrist = v(-80,0,0), LShoulder = v(20,0,-20) },
+	},
+	ArtCleave = {
+		{ Waist = v(8,-75,0), RShoulder = v(95,-100,0), RElbow = v(20,0,0), RWrist = v(-95,0,0), LShoulder = v(60,-60,0), LElbow = v(30,0,0) },
+		{ Waist = v(-12,80,0), RShoulder = v(90,85,0), RElbow = v(0,0,0), RWrist = v(-95,0,0), LShoulder = v(-30,0,-40) },
+	},
+	ArtGale = {
+		{ Waist = v(0,-65,0), RShoulder = v(40,-30,0), RElbow = v(120,0,0), RWrist = v(-100,0,0), LShoulder = v(95,-40,0) },
+		{ Waist = v(-18,35,0), RShoulder = v(100,10,0), RElbow = v(0,0,0), RWrist = v(-95,0,0), LShoulder = v(-40,0,-30) },
 	},
 	Rebuke = {
 		{ Waist = v(0,-55,0), RShoulder = v(20,-40,0), RElbow = v(110,0,0), RWrist = v(-100,0,0), LShoulder = v(85,-60,0), LElbow = v(30,0,0) },
@@ -128,14 +137,16 @@ local function attackPose(view: View): (Pose, number)
 	local keys = SWINGS[name] or SWINGS.Light1
 	local a = Config.Attacks[name] or Config.Attacks.Light1
 	local t = view.t
+	local speed = view.speed or 1
+	local active, recovery = a.active / speed, a.recovery / speed
 	if t < view.startup then
 		local x = math.clamp(t / view.startup, 0, 1)
 		return blendPose({}, keys[1], 1 - (1 - x) ^ 2), math.min(x * 2, 1)
-	elseif t < view.startup + a.active then
-		local x = (t - view.startup) / a.active
+	elseif t < view.startup + active then
+		local x = (t - view.startup) / active
 		return blendPose(keys[1], keys[2], x * x * (3 - 2 * x)), 1
 	end
-	local x = math.clamp((t - view.startup - a.active) / a.recovery, 0, 1)
+	local x = math.clamp((t - view.startup - active) / recovery, 0, 1)
 	local back = math.max(0, (x - 0.35) / 0.65)
 	return blendPose(keys[2], {}, back), 1 - back
 end
@@ -187,6 +198,11 @@ function Animator.update(self: Rig, dt: number, view: View)
 		end
 	elseif view.state == "Stagger" then
 		target, weight = table.clone(STAGGER), 1
+	elseif view.state == "Drink" then
+		-- The vial comes up with the free hand, head tipped back.
+		local lift = math.clamp(view.t / Config.Flask.healAt, 0, 1)
+		target = { LShoulder = v(95, -25, 0) * lift, LElbow = v(110, 0, 0) * lift, Neck = v(18, 0, 0) * lift }
+		weight = lift
 	elseif view.state == "Dodge" and view.t < Config.Dodge.travel then
 		local x = math.clamp(view.t / Config.Dodge.travel, 0, 1)
 		local curl = math.sin(x * math.pi)
@@ -251,7 +267,8 @@ function Animator.update(self: Rig, dt: number, view: View)
 	-- R6 has no elbows or wrists, so fold part of them into the shoulders.
 	if self.r6 then
 		add("RShoulder", ((target.RElbow or Vector3.zero) + (target.RWrist or Vector3.zero)) * 0.25)
-		add("LShoulder", (target.LElbow or Vector3.zero) * 0.5)
+		local elbow: Vector3 = target.LElbow or Vector3.zero
+		add("LShoulder", elbow * 0.5)
 	end
 
 	self.drop += (dropTarget + self.feet.X - self.drop) * math.min(1, dt * 14)

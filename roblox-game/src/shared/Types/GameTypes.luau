@@ -22,6 +22,7 @@ export type CombatState =
 	| "Blocking"
 	| "Staggered"
 	| "Riposting"
+	| "Drinking"
 	| "Dead"
 
 export type Gait = "Still" | "Walk" | "Sprint"
@@ -30,9 +31,27 @@ export type EquipLoadTier = "Light" | "Medium" | "Heavy" | "Overloaded"
 
 export type DodgeDirection = "Forward" | "Back" | "Left" | "Right"
 
-export type EquipmentSlotName = "MainHand" | "OffHand" | "Armor" | "Talisman"
+export type EquipmentSlotName =
+	"MainHand" | "OffHand" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman1" | "Talisman2"
 
-export type ItemCategory = "Weapon" | "Shield" | "Armor" | "Talisman" | "Consumable"
+export type ItemCategory =
+	"Weapon" | "Shield" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman" | "Consumable"
+
+export type Requirements = { Strength: number?, Dexterity: number? }
+
+export type WeaponStats = {
+	base: number,
+	strength: number, -- damage gained per effective point
+	dexterity: number,
+	speed: number, -- animation speed multiplier
+	art: string, -- key into CombatConfig.Attacks
+	artName: string,
+	class: string, -- Blade | Dagger | Spear | Great
+}
+
+export type ItemEffects = { maxHealth: number?, maxStamina: number?, capacity: number?, essence: number? }
+
+export type Role = "Solo" | "Host" | "CoOpPhantom" | "Invader"
 
 export type ItemDefinition = {
 	id: string,
@@ -42,6 +61,11 @@ export type ItemDefinition = {
 	weight: number,
 	maxStack: number,
 	description: string,
+	requirements: Requirements?,
+	weapon: WeaponStats?,
+	defense: number?,
+	poise: number?,
+	effects: ItemEffects?,
 }
 
 export type InventorySlot = {
@@ -55,8 +79,12 @@ export type InventorySlot = {
 export type EquipmentData = {
 	MainHand: string?,
 	OffHand: string?,
-	Armor: string?,
-	Talisman: string?,
+	Helm: string?,
+	Chest: string?,
+	Gauntlets: string?,
+	Greaves: string?,
+	Talisman1: string?,
+	Talisman2: string?,
 }
 
 export type DeathMarker = {
@@ -77,6 +105,9 @@ export type ProfileData = {
 	Inventory: { InventorySlot },
 	Equipment: EquipmentData,
 	DeathMarker: DeathMarker,
+	Storage: { InventorySlot },
+	FlaskCharges: number,
+	FlaskMax: number,
 }
 
 export type DerivedStats = {
@@ -87,6 +118,14 @@ export type DerivedStats = {
 	tier: EquipLoadTier,
 	damageMultiplier: number,
 	essenceMultiplier: number,
+	defense: number,
+	maxPoise: number,
+	attackSpeed: number,
+	weaponClass: string,
+	weaponArt: string,
+	weaponMet: boolean, -- false: requirements failed (slow swings, 80% weaker)
+	shieldMet: boolean,
+	unmet: { EquipmentSlotName },
 }
 
 -- What a client is told about its own profile.

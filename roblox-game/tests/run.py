@@ -4,7 +4,7 @@ import pathlib, re, shutil, subprocess, sys, tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
 modules = {
-    "ItemCatalog": "src/shared/Config/ItemCatalog.luau",
+    "ItemDatabase": "src/shared/Data/ItemDatabase.luau",
     "EquipLoadConfig": "src/shared/Config/EquipLoadConfig.luau",
     "Formulas": "src/shared/Stats/Formulas.luau",
     "Guard": "src/shared/Network/Guard.luau",
@@ -16,6 +16,11 @@ modules = {
     "SM": "src/shared/Combat/CharacterStateMachine.luau",
     "Geometry": "src/shared/Combat/Geometry.luau",
     "Spring": "src/shared/Util/Spring.luau",
+    "Factions": "src/shared/Multiplayer/Factions.luau",
+    "LagCompensation": "src/shared/Multiplayer/LagCompensation.luau",
+    "IntegrityRules": "src/shared/Security/IntegrityRules.luau",
+    "GhostBar": "src/shared/UI/GhostBar.luau",
+    "Targeting": "src/shared/Interaction/Targeting.luau",
 }
 out = []
 for name, path in modules.items():
@@ -28,6 +33,8 @@ for name, path in modules.items():
     source = re.sub(r"Types\.\w+(<[^>]*>)?", "any", source)
     source = source.replace("export type", "type")
     out.append(f"local {name} = (function()\n{source}\nend)()\n")
+    if name == "SM":
+        out.append("local CharacterStateMachine = SM\n")
 out.append((root / "tests/spec.luau").read_text())
 
 luau = sys.argv[1] if len(sys.argv) > 1 else shutil.which("luau")

@@ -14,11 +14,12 @@ local EquipLoad = require(Shared.Config.EquipLoadConfig)
 local Locomotion = require(Shared.Movement.Locomotion)
 local Types = require(Shared.Types.GameTypes)
 local Janitor = require(Shared.Util.Janitor)
+local IntegrityRules = require(Shared.Security.IntegrityRules)
 local LockState = require(script.Parent.LockState)
 local SoundController = require(script.Parent.SoundController)
 local CameraController = require(script.Parent.CameraController)
-local HudController = require(script.Parent.HudController)
-local VFX = require(script.Parent.CombatVFXController)
+local HudController = require(script.Parent.UI.HUDController)
+local VFX = require(script.Parent.VFXSoundController)
 
 local player = Players.LocalPlayer
 local janitor = Janitor.new()
@@ -80,6 +81,9 @@ function CharacterController.send(intent: SM.Intent)
 	end
 	if intent == "Slide" and move.Magnitude < 0.5 then
 		return
+	end
+	if IntegrityRules.rejectReason(l.machine, intent, os.clock()) then
+		return -- the server would throw it away
 	end
 	SM.send(l.machine, intent, dir, os.clock())
 	sequence += 1
@@ -179,6 +183,7 @@ local function preSimulation(dt: number)
 			l.dodgeDirection = Locomotion.direction(look.X, look.Z, l.heading.X, l.heading.Z)
 			SoundController.play("Dodge", r.Position)
 			VFX.dashWind(r, l.heading)
+			VFX.dustKick(r, l.heading)
 		end
 		if m.state == "Dodging" or m.state == "Staggered" or m.state == "Dead" then
 			if attackListener then
@@ -211,6 +216,8 @@ local function preSimulation(dt: number)
 		h.WalkSpeed = math.min(tuning.charge, profile.walk)
 	elseif state == "Parrying" or state == "Blocking" then
 		h.WalkSpeed = math.min(tuning.block, profile.walk)
+	elseif state == "Drinking" then
+		h.WalkSpeed = math.min(Config.Flask.walk, profile.walk)
 	elseif state == "Staggered" or state == "Dead" then
 		h.WalkSpeed = tuning.stagger
 	elseif m.gait == "Sprint" then
@@ -250,6 +257,7 @@ local function preSimulation(dt: number)
 	end
 	CameraController.setFov(fov)
 	HudController.vitals(h.Health, h.MaxHealth, m.stamina, m.poise, m.maxStamina)
+	HudController.setState(m.state, now <= m.rebukeUntil)
 end
 
 -- Blade tracing runs after physics so attachments reflect this frame's pose.
@@ -313,9 +321,18 @@ local function onCharacter(character: Model)
 	local function reload()
 		local newTier: any, newMax = loadFromAttributes()
 		SM.setLoad(l.machine, newTier, newMax)
+		local speed, art = player:GetAttribute("OZ_Speed"), player:GetAttribute("OZ_Art")
+		local poise, flask = player:GetAttribute("OZ_MaxPoise"), player:GetAttribute("OZ_Flask")
+		l.machine.speed = if type(speed) == "number" then speed else 1
+		l.machine.art = if type(art) == "string" and Config.Attacks[art] then art else "ArtCleave"
+		l.machine.maxPoise = if type(poise) == "number" then poise else Config.Poise.max
+		l.machine.flask = if type(flask) == "number" then flask else 0
 	end
 	characterJanitor:Add(player:GetAttributeChangedSignal("OZ_Tier"):Connect(reload))
-	characterJanitor:Add(player:GetAttributeChangedSignal("OZ_MaxStamina"):Connect(reload))
+	for _, name in { "OZ_MaxStamina", "OZ_Speed", "OZ_Art", "OZ_MaxPoise", "OZ_Flask" } do
+		characterJanitor:Add(player:GetAttributeChangedSignal(name):Connect(reload))
+	end
+	reload()
 	characterJanitor:Add(function()
 		if current == l then
 			current = nil

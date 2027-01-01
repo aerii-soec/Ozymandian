@@ -2,7 +2,6 @@
 -- Touch HUD. Movement uses Roblox's DynamicThumbstick and swipe-to-look; these are the buttons.
 -- The JOURNAL button is shown on every device.
 local Players = game:GetService("Players")
-local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -16,6 +15,8 @@ local LockOnController = require(script.Parent.LockOnController)
 local DiscoveryController = require(script.Parent.DiscoveryController)
 local InventoryController = require(script.Parent.InventoryController)
 local LockState = require(script.Parent.LockState)
+local InteractionController = require(script.Parent.InteractionController)
+local MenuController = require(script.Parent.UI.MenuController)
 
 local IDLE = Color3.fromRGB(40, 32, 22)
 local ACTIVE = Color3.fromRGB(150, 104, 40)
@@ -27,13 +28,14 @@ local COMBAT: { [string]: { down: SM.Intent, up: SM.Intent? } } = {
 	Heavy = { down = "HeavyStart", up = "HeavyRelease" },
 	Roll = { down = "Dodge" },
 	Slide = { down = "Slide" },
+	Art = { down = "Art" },
+	Vial = { down = "Heal" },
 }
 
 local player = Players.LocalPlayer
 local janitor = Janitor.new()
 local buttons: { [string]: TextButton } = {}
 local held: { [InputObject]: () -> () } = {}
-local prompt: ProximityPrompt? = nil
 local sprinting = false
 local haptic: Instance? = nil
 
@@ -119,13 +121,10 @@ local function actions(id: string): () -> (() -> ())?
 				l.humanoid.Jump = true
 			end
 		elseif id == "Examine" then
-			local target = prompt
-			if target then
-				target:InputHoldBegin()
-				return function()
-					target:InputHoldEnd()
-				end
-			end
+			InteractionController.beginHold()
+			return InteractionController.endHold
+		elseif id == "Worlds" then
+			MenuController.toggleWorlds()
 		end
 		return nil
 	end
@@ -172,8 +171,9 @@ local function update()
 		end
 	end
 	buttons.Jump.Visible = not combat
-	buttons.Examine.Visible = prompt ~= nil
-	buttons.Examine.Text = if prompt then "HOLD TO\n" .. string.upper(prompt.ActionText) else ""
+	local verb = InteractionController.current()
+	buttons.Examine.Visible = verb ~= nil
+	buttons.Examine.Text = if verb then string.upper(verb) else ""
 	buttons.Lock.BackgroundColor3 = if LockOnController.isLocked() then ACTIVE else IDLE
 
 	-- we draw our own jump button, so hide the built-in one
@@ -225,14 +225,6 @@ function MobileHUDController.Start()
 		if up then
 			held[input] = nil
 			up()
-		end
-	end))
-	janitor:Add(ProximityPromptService.PromptShown:Connect(function(shown)
-		prompt = shown
-	end))
-	janitor:Add(ProximityPromptService.PromptHidden:Connect(function(hidden)
-		if prompt == hidden then
-			prompt = nil
 		end
 	end))
 	janitor:Add(player.CharacterAdded:Connect(function()

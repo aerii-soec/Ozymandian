@@ -16,10 +16,13 @@ local heavy: Binding = { down = "HeavyStart", up = "HeavyRelease" }
 local dodge: Binding = { down = "Dodge" }
 local sprint: Binding = { down = "SprintStart", up = "SprintEnd" }
 local slide: Binding = { down = "Slide" }
+local art: Binding = { down = "Art" }
+local heal: Binding = { down = "Heal" }
 
 local KEYS: { [Enum.KeyCode]: Binding } = {
 	[Enum.KeyCode.R] = heavy, [Enum.KeyCode.Space] = dodge, [Enum.KeyCode.LeftShift] = sprint,
-	[Enum.KeyCode.C] = slide,
+	[Enum.KeyCode.C] = slide, [Enum.KeyCode.F] = art, [Enum.KeyCode.G] = heal,
+	[Enum.KeyCode.ButtonL2] = art, [Enum.KeyCode.ButtonY] = heal,
 	[Enum.KeyCode.ButtonR1] = light, [Enum.KeyCode.ButtonL1] = block, [Enum.KeyCode.ButtonR2] = heavy,
 	[Enum.KeyCode.ButtonB] = dodge, [Enum.KeyCode.ButtonL3] = sprint, [Enum.KeyCode.DPadDown] = slide,
 }

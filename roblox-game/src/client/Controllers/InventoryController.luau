@@ -6,9 +6,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
-local ItemCatalog = require(Shared.Config.ItemCatalog)
+local ItemDatabase = require(Shared.Data.ItemDatabase)
 local Types = require(Shared.Types.GameTypes)
 local Bridge = require(Shared.Network.NetworkBridge)
+local Formulas = require(Shared.Stats.Formulas)
 local Janitor = require(Shared.Util.Janitor)
 local ProfileController = require(script.Parent.ProfileController)
 local SoundController = require(script.Parent.SoundController)
@@ -23,7 +24,7 @@ local PARCHMENT = Color3.fromRGB(236, 220, 186)
 local REASONS: { [string]: string } = {
 	InCombat = "You cannot change gear while fighting.",
 	Dead = "Not now.",
-	Required = "You cannot go unarmed.",
+	Required = "You cannot go unarmed.", AlreadyEquipped = "Already worn.",
 	RateLimited = "Slow down.",
 }
 
@@ -102,19 +103,25 @@ local function render(snapshot: Types.ProfileSnapshot)
 	end
 	local data, derived = snapshot.data, snapshot.derived
 	local s = data.Stats
-	summary.Text = `Level {data.Level}   Essence {data.Essence}\nVIG {s.Vigor}  END {s.Endurance}  STR {s.Strength}  DEX {s.Dexterity}  RES {s.Resonance}`
+	local a = Formulas.attribute
+	summary.Text = `Level {data.Level}   Essence {data.Essence}   Defense {math.floor(derived.defense)}   Poise {derived.maxPoise}\nVIG {a(s.Vigor)}  END {a(s.Endurance)}  STR {a(s.Strength)}  DEX {a(s.Dexterity)}  RES {a(s.Resonance)}`
 	load.Text = `Equip load {derived.equipWeight} / {math.floor(derived.equipCapacity)}  -  {string.upper(derived.tier)}`
 	load.TextColor3 = TIER_COLORS[derived.tier]
 
 	rows:Cleanup()
 	local equipment = data.Equipment :: { [string]: string? }
 	for index, slot in data.Inventory do
-		local item = ItemCatalog.get(slot.itemId)
+		local item = ItemDatabase.get(slot.itemId)
 		if not item then
 			continue
 		end
 		local slotName = item.slot
-		local worn = slotName ~= nil and equipment[slotName] == slot.uid
+		local worn = false
+		for name, uid in equipment do
+			if uid == slot.uid then
+				slotName, worn = name :: any, true
+			end
+		end
 		local row = rows:Add(Instance.new("Frame"))
 		row.Name = slot.itemId
 		row.LayoutOrder = index
@@ -125,8 +132,14 @@ local function render(snapshot: Types.ProfileSnapshot)
 		local detail = label(row, UDim2.fromOffset(10, 24), UDim2.new(1, -110, 0, 26), 13)
 		detail.TextTransparency = 0.3
 		detail.Text = item.description
+		local need = item.requirements
+		if need then
+			local met = Formulas.meets(data.Stats, item)
+			detail.Text = `Needs STR {need.Strength or 0} DEX {need.Dexterity or 0}{if met then "" else " (unmet: slow, 80% weaker)"}. {item.description}`
+			detail.TextColor3 = if met then PARCHMENT else TIER_COLORS.Overloaded
+		end
 
-		if slotName and not (worn and (ItemCatalog.Required :: any)[slotName]) then
+		if slotName and not (worn and (ItemDatabase.Required :: any)[slotName]) then
 			local b = button(row, if worn then "REMOVE" else "EQUIP", UDim2.new(1, -94, 0.5, -17), UDim2.fromOffset(84, 34))
 			rows:Add(b.Activated:Connect(function()
 				request(function()

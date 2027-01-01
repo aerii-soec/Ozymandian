@@ -14,12 +14,14 @@ for f in sorted((src / "shared").rglob("*.luau")):
     register(f, "Shared/" + f.relative_to(src / "shared").with_suffix("").as_posix())
 for f in sorted((src / "server" / "Services").glob("*.luau")):
     register(f, "Server/Services/" + f.stem)
+for f in sorted((src / "server" / "Security").glob("*.luau")):
+    register(f, "Server/Security/" + f.stem)
 register(src / "server" / "Main.server.luau", "Server/Main")
 register(src / "server" / "Data" / "ProfileSchema.luau", "Server/Data/ProfileSchema")
 register(here / "fake_profileservice.luau", "Server/Vendor/ProfileService")
 register(src / "StanzaData.luau", "Stanzas/StanzaData")
-for f in sorted((src / "client" / "Controllers").glob("*.luau")):
-    register(f, "Client/Controllers/" + f.stem)
+for f in sorted((src / "client" / "Controllers").rglob("*.luau")):
+    register(f, "Client/Controllers/" + f.relative_to(src / "client" / "Controllers").with_suffix("").as_posix())
 register(src / "client" / "Main.client.luau", "Client/Main")
 
 out.append('''
@@ -42,11 +44,14 @@ end
 function BOOT() load(roots.Server.Main) end
 function LOADSHARED(path) local at = roots.Shared; for _, name in string.split(path, "/") do at = at:FindFirstChild(name) end return load(at) end
 function BOOT_CLIENT() load(roots.Client.Main) end
-function CLIENT(name) return load(roots.Client.Controllers[name]) end
+function CLIENT(name) local at = roots.Client.Controllers; for _, part in string.split(name, "/") do at = at:FindFirstChild(part) end return load(at) end
+function SECURITY(name) return load(roots.Server.Security[name]) end
+function SCRIPT(side) return if side == "client" then roots.Client.Main else roots.Server.Main end
 function LOAD(name) return load(roots.Server.Services[name]) end
 ''')
 out.append((here / (sys.argv[2] if len(sys.argv) > 2 else "scenario.luau")).read_text())
 
+if __import__("os").environ.get("KEEP"): (pathlib.Path("/tmp/sim_bundle.luau")).write_text("".join(out))
 luau = sys.argv[1] if len(sys.argv) > 1 else shutil.which("luau")
 if not luau:
     sys.exit("luau CLI not found: python3 tests/sim/run.py /path/to/luau")

@@ -10,7 +10,7 @@ export type State = Types.CombatState
 
 export type Intent =
 	"Light" | "HeavyStart" | "HeavyRelease" | "Dodge" | "Slide" | "BlockStart" | "BlockEnd"
-	| "SprintStart" | "SprintEnd"
+	| "SprintStart" | "SprintEnd" | "Art" | "Heal"
 
 export type Buffered = { intent: Intent, dir: any, expires: number, released: boolean }
 
@@ -43,6 +43,10 @@ export type Machine = {
 	parryArmed: boolean,
 	buffer: Buffered?,
 	onChanged: ((Machine, State) -> ())?,
+	speed: number, -- weapon animation speed (requirements and weapon type)
+	maxPoise: number,
+	flask: number, -- healing charges left
+	art: string, -- attack key of the equipped weapon art
 }
 
 export type HitInfo = {
@@ -74,7 +78,7 @@ function SM.new(now: number, tier: Types.EquipLoadTier?, maxStamina: number?): M
 		stamina = maxStamina or Config.Stamina.max, poise = Config.Poise.max,
 		lastSpend = -100, lastPoiseHit = -100, lastCombat = -100,
 		sprintHeld = false, blockHeld = false, blockStart = -100, lastBlockEnd = -100, parryArmed = false,
-		buffer = nil, onChanged = nil,
+		buffer = nil, onChanged = nil, speed = 1, maxPoise = Config.Poise.max, flask = 0, art = "ArtCleave",
 	}
 end
 
@@ -115,15 +119,16 @@ function SM.activeAlpha(m: Machine, now: number, slack: number?): number?
 	end
 	local attack = Config.Attacks[m.action]
 	local t = now - m.enteredAt - m.startup
-	if t < 0 or t > attack.active + (slack or 0) then
+	local window = attack.active / m.speed
+	if t < 0 or t > window + (slack or 0) then
 		return nil
 	end
-	return math.clamp(t / attack.active, 0, 1)
+	return math.clamp(t / window, 0, 1)
 end
 
 function SM.canStart(m: Machine, intent: Intent, now: number): boolean
 	local state = m.state
-	if state == "Dead" or state == "Staggered" then
+	if state == "Dead" or state == "Staggered" or state == "Drinking" then
 		return false
 	end
 	if intent == "HeavyStart" and now <= m.rebukeUntil
@@ -148,7 +153,7 @@ function SM.canStart(m: Machine, intent: Intent, now: number): boolean
 		if intent == "Dodge" and elapsed <= Config.EarlyDodgeCancel then
 			return true
 		end
-		local chainAt = m.startup + attack.active + attack.recovery * Config.Combo.cancelPoint
+		local chainAt = m.startup + (attack.active + attack.recovery * Config.Combo.cancelPoint) / m.speed
 		return elapsed >= chainAt and (intent == "Light" or intent == "Dodge")
 	end
 	return false
@@ -160,17 +165,18 @@ local function spend(m: Machine, amount: number, now: number)
 end
 
 local function startSwing(m: Machine, state: State, name: string, startup: number, motion: number, now: number)
-	m.startup = startup
+	local attack = Config.Attacks[name]
+	m.startup = startup / m.speed
 	m.motion = motion
 	m.swingId += 1
-	SM.enter(m, state, now, Config.total(Config.Attacks[name], startup), name)
+	SM.enter(m, state, now, m.startup + (attack.active + attack.recovery) / m.speed, name)
 end
 
 local function execute(m: Machine, intent: Intent, dir: any, now: number): boolean
 	if not SM.canStart(m, intent, now) then
 		return false
 	end
-	if intent ~= "BlockStart" and m.stamina <= 0 then
+	if intent ~= "BlockStart" and intent ~= "Heal" and m.stamina <= 0 then
 		return false
 	end
 
@@ -205,6 +211,18 @@ local function execute(m: Machine, intent: Intent, dir: any, now: number): boole
 		spend(m, Config.Stamina.slide, now)
 		m.dir = dir
 		SM.enter(m, "Dodging", now, Config.Slide.duration, "Slide")
+	elseif intent == "Art" then
+		m.combo = 0
+		local attack = Config.Attacks[m.art]
+		spend(m, attack.stamina, now)
+		startSwing(m, "HeavyAttacking", m.art, attack.startup, attack.motion, now)
+	elseif intent == "Heal" then
+		if m.flask <= 0 then
+			return false
+		end
+		m.flask -= 1
+		m.combo = 0
+		SM.enter(m, "Drinking", now, Config.Flask.duration, "Heal")
 	elseif intent == "BlockStart" then
 		m.blockStart = now
 		m.parryArmed = now - m.lastBlockEnd >= Config.Parry.rearm -- mashing never parries
@@ -278,7 +296,7 @@ function SM.stagger(m: Machine, now: number, duration: number)
 	m.buffer = nil
 	m.combo = 0
 	m.rebukeUntil = 0
-	m.poise = Config.Poise.max
+	m.poise = m.maxPoise
 	SM.enter(m, "Staggered", now, duration)
 end
 
@@ -313,7 +331,7 @@ function SM.step(m: Machine, now: number, dt: number, moving: boolean): Intent?
 			m.parryArmed = false
 			SM.enter(m, if m.blockHeld then "Blocking" else "Idle", now)
 		end
-	elseif state == "Dodging" or state == "Staggered" then
+	elseif state == "Dodging" or state == "Staggered" or state == "Drinking" then
 		if elapsed >= m.duration then
 			SM.enter(m, "Idle", now)
 		end
@@ -355,8 +373,8 @@ function SM.step(m: Machine, now: number, dt: number, moving: boolean): Intent?
 		local rate = if guarding then Config.Stamina.blockRegen else Config.Stamina.regen
 		m.stamina = math.min(m.maxStamina, m.stamina + rate * profile.staminaRegen * dt)
 	end
-	if m.poise < Config.Poise.max and now - m.lastPoiseHit >= Config.Poise.resetTimeout then
-		m.poise = Config.Poise.max
+	if m.poise < m.maxPoise and now - m.lastPoiseHit >= Config.Poise.resetTimeout then
+		m.poise = m.maxPoise
 	end
 	return expired
 end

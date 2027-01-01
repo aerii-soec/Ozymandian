@@ -7,8 +7,10 @@ end
 local Controllers = script.Parent.Controllers
 local SoundController = require(Controllers.SoundController)
 local CameraController = require(Controllers.CameraController)
-local HudController = require(Controllers.HudController)
-local CombatVFXController = require(Controllers.CombatVFXController)
+local HudController = require(Controllers.UI.HUDController)
+local VFXSoundController = require(Controllers.VFXSoundController)
+local InteractionController = require(Controllers.InteractionController)
+local MenuController = require(Controllers.UI.MenuController)
 local CharacterController = require(Controllers.CharacterController)
 local AnimationController = require(Controllers.AnimationController)
 local InputController = require(Controllers.InputController)
@@ -19,30 +21,28 @@ local InventoryController = require(Controllers.InventoryController)
 local DiscoveryController = require(Controllers.DiscoveryController)
 local MobileHUDController = require(Controllers.MobileHUDController)
 
-SoundController.Init()
-CameraController.Init()
-HudController.Init()
-ProfileController.Init()
-InventoryController.Init()
-CombatVFXController.Init()
-CharacterController.Init()
-AnimationController.Init()
-InputController.Init()
-AtmosphereController.Init()
-LockOnController.Init()
-DiscoveryController.Init()
-MobileHUDController.Init()
+-- Init builds state and instances in dependency order; Start connects. Teardown runs in reverse.
+local order = {
+	SoundController, CameraController, HudController, ProfileController, InventoryController, MenuController,
+	InteractionController, VFXSoundController, CharacterController, AnimationController, InputController,
+	AtmosphereController, LockOnController, DiscoveryController, MobileHUDController,
+}
 
-SoundController.Start()
-CameraController.Start()
-HudController.Start()
-ProfileController.Start()
-InventoryController.Start()
-CombatVFXController.Start()
-CharacterController.Start()
-AnimationController.Start()
-InputController.Start()
-AtmosphereController.Start()
-LockOnController.Start()
-DiscoveryController.Start()
-MobileHUDController.Start()
+for _, controller in order do
+	(controller :: any).Init()
+end
+for _, controller in order do
+	(controller :: any).Start()
+end
+
+script.Destroying:Connect(function()
+	for i = #order, 1, -1 do
+		local destroy = (order[i] :: any).Destroy
+		if destroy then
+			local ok, message = pcall(destroy)
+			if not ok then
+				warn(`[Main] teardown failed: {message}`)
+			end
+		end
+	end
+end)

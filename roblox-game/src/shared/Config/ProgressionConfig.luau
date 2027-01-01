@@ -3,7 +3,7 @@
 
 local ProgressionConfig = {}
 
-ProgressionConfig.Reward = { dummy = 25, boss = 2000 }
+ProgressionConfig.Reward = { dummy = 25, husk = 120, boss = 2000 }
 ProgressionConfig.RespawnDelay = 4
 ProgressionConfig.RecoverRadius = 7 -- studs from the dropped essence
 ProgressionConfig.RestRange = 16 -- server tolerance around a monolith prompt

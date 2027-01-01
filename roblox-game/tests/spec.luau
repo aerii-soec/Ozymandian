@@ -232,7 +232,10 @@ check(#profile.Inventory == 5 and Formulas.derive(profile).tier == "Medium", "st
 check(ProfileSchema.die(profile, 1, 2, 3) == 0 and not profile.DeathMarker.Exists, "dying with nothing leaves no marker")
 ProfileSchema.addEssence(profile, 500)
 check(ProfileSchema.die(profile, 1, 2, 3) == 500 and profile.Essence == 0, "death moves essence to the marker")
-check(ProfileSchema.die(profile, 9, 9, 9) == 0 and profile.DeathMarker.Position[1] == 1, "empty death keeps the marker")
+local lost, destroyed = ProfileSchema.die(profile, 9, 9, 9)
+check(lost == 0 and destroyed == 500 and not profile.DeathMarker.Exists, "a second death destroys the bloodstain for good")
+profile.Essence = 500
+ProfileSchema.die(profile, 1, 2, 3)
 ProfileSchema.addEssence(profile, 40)
 ProfileSchema.die(profile, 4, 5, 6)
 check(profile.DeathMarker.LostEssenceAmount == 40, "a second loss replaces the marker")
@@ -247,9 +250,9 @@ broken.DeathMarker = { Position = { 1 }, LostEssenceAmount = 10, Exists = true }
 ProfileSchema.sanitize(broken)
 check(broken.Essence == 0 and broken.Stats.Vigor == 0 and broken.Stats.Strength == 0 and broken.Level == 1, "bad numbers repaired")
 check(#broken.Inventory == 1 and broken.Inventory[1].quantity == 1 and broken.NextUid == 2, "duplicate and unknown items dropped")
-check(broken.Equipment.Armor == nil and broken.Equipment.OffHand == nil and broken.Equipment.MainHand == "i1", "equipment repaired")
+check((broken.Equipment :: any).Armor == nil and broken.Equipment.Chest == nil and broken.Equipment.OffHand == nil and broken.Equipment.MainHand == "i1", "equipment repaired")
 check(not broken.DeathMarker.Exists, "corrupt marker discarded")
-check(ProfileSchema.isFromFuture({ Version = 2 }) and not ProfileSchema.isFromFuture({}), "newer saves are detected")
+check(ProfileSchema.isFromFuture({ Version = 3 }) and not ProfileSchema.isFromFuture({}), "newer saves are detected")
 
 -- validators and rate limiting
 local shape = Guard.shape({ n = Guard.integer(0, 10), s = Guard.optional(Guard.string(4)) })
@@ -278,5 +281,122 @@ j:Destroy()
 warn = realWarn
 j:Add(function() table.insert(order, 4) end)
 check(table.concat(order) == "93214", "newest first, survives errors, no leaks after destroy")
+
+---------------------------------------------------------------- phases 4 and 5
+do
+	local data = ProfileSchema.template()
+	ProfileSchema.grantStarter(data)
+	local sword = ProfileSchema.addItem(data, "colossus_greatsword")
+	assert(sword)
+	check(ProfileSchema.equip(data, sword.uid), "unmet gear can still be worn")
+	local weak = Formulas.derive(data)
+	check(not weak.weaponMet and table.find(weak.unmet, "MainHand") ~= nil, "24 STR / 16 DEX requirement is reported")
+	data.Stats.Strength, data.Stats.Dexterity = 14, 6
+	local strong = Formulas.derive(data)
+	check(strong.weaponMet and strong.attackSpeed > weak.attackSpeed, "meeting requirements restores swing speed")
+	data.Stats.Strength, data.Stats.Dexterity = 13, 6
+	local near = Formulas.derive(data)
+	check(math.abs(near.damageMultiplier / strong.damageMultiplier - 0.2) < 0.01, "failing requirements removes 80% effectiveness")
+
+	check(Formulas.levelCost(1) == 50 and Formulas.levelCost(4) == 400, "cost = base * level ^ exponent")
+	data = ProfileSchema.template()
+	data.Essence = 60
+	check(ProfileSchema.levelUp(data, "Vigor") and data.Essence == 10 and data.Level == 2, "level up spends essence")
+	local ok, why = ProfileSchema.levelUp(data, "Vigor")
+	check(not ok and why == "NotEnoughEssence", "cannot level without essence")
+	check(Formulas.derive(data).maxHealth == 108, "vigor raises health")
+
+	ProfileSchema.grantStarter(data)
+	local a = ProfileSchema.addItem(data, "sun_relic")
+	local b = ProfileSchema.addItem(data, "scarab_relic")
+	assert(a and b)
+	ProfileSchema.equip(data, a.uid)
+	ProfileSchema.equip(data, b.uid)
+	check(data.Equipment.Talisman1 == a.uid and data.Equipment.Talisman2 == b.uid, "two relic slots fill in order")
+	check(Formulas.derive(data).maxHealth == 148 and Formulas.derive(data).maxStamina == 120, "relics change derived stats")
+	check(not ProfileSchema.equip(data, a.uid), "one relic cannot be worn twice")
+	local worn, reason = ProfileSchema.deposit(data, a.uid)
+	check(not worn and reason == "Equipped", "equipped items cannot be stored")
+	ProfileSchema.unequip(data, "Talisman1")
+	check(ProfileSchema.deposit(data, a.uid) and #data.Storage == 1 and ProfileSchema.withdraw(data, a.uid) and #data.Storage == 0, "storage round trip")
+
+	local old = ProfileSchema.template() :: any
+	ProfileSchema.grantStarter(old)
+	old.Version, old.Storage, old.FlaskCharges = 1, nil, nil
+	old.Equipment.Armor, old.Equipment.Chest = old.Equipment.Chest, nil
+	ProfileSchema.sanitize(old)
+	check(old.Equipment.Chest ~= nil and old.Equipment.Armor == nil and old.FlaskCharges == 3, "version 1 saves migrate")
+end
+
+do
+	local function player(role, session) return { isPlayer = true, role = role, session = session } end
+	local enemy = { isPlayer = false }
+	local host, phantom, invader = player("Host", "w1"), player("CoOpPhantom", "w1"), player("Invader", "w1")
+	check(not Factions.canDamage(phantom, host) and not Factions.canDamage(host, phantom), "phantoms cannot hurt the host")
+	check(Factions.canDamage(invader, host) and Factions.canDamage(invader, phantom) and Factions.canDamage(phantom, invader), "invader fights the world")
+	check(not Factions.canDamage(invader, enemy) and not Factions.canDamage(enemy, invader), "invader is neutral to enemies")
+	check(Factions.canDamage(enemy, { isPlayer = true, role = "Invader", session = "w1" }) == false
+		and Factions.canDamage({ isPlayer = false, seeded = true }, invader), "seeded enemies turn on invaders")
+	check(not Factions.canDamage(player("Solo"), player("Solo")), "no PvP outside a session")
+	check(not Factions.canDamage(invader, player("Host", "w2")), "worlds do not bleed into each other")
+	check(Factions.hasRoom({ "Host", "CoOpPhantom" }, "CoOpPhantom") and not Factions.hasRoom({ "Host", "CoOpPhantom", "CoOpPhantom" }, "CoOpPhantom")
+		and not Factions.hasRoom({ "Host", "Invader" }, "Invader"), "capacity: 1 host, 2 phantoms, 1 invader")
+end
+
+do
+	local history = {}
+	for i = 0, 20 do
+		LagCompensation.push(history, i * 0.1, i, 0, 0)
+	end
+	local x = LagCompensation.sample(history, 1.55)
+	check(x and math.abs(x - 15.5) < 1e-6 and #history <= 12, "history interpolates and stays bounded")
+	check(LagCompensation.rewindTime(10, 5) == 10 - LagCompensation.MaxRewind, "a huge ping cannot rewind further than the cap")
+	check(LagCompensation.inSwing(0, -4, 0, -1, 7, -75, 70, 0, 1), "target ahead is inside the swing")
+	check(not LagCompensation.inSwing(0, 4, 0, -1, 7, -75, 70, 0, 1), "target behind is not")
+	check(not LagCompensation.inSwing(0, -20, 0, -1, 7, -75, 70, 0, 1), "target out of reach is not")
+	check(LagCompensation.inSwing(-3, -2, 0, -1, 7, -75, 70, 0.6, 1) and not LagCompensation.inSwing(-3, -2, 0, -1, 7, -75, 70, 0, 0.2),
+		"the swept part of the arc matters")
+end
+
+do
+	local m = SM.new(0)
+	SM.stagger(m, 0, 1)
+	check(IntegrityRules.rejectReason(m, "Light", 0.1) == "Stagger", "attacks during stagger are rejected")
+	check(IntegrityRules.rejectReason(m, "BlockEnd", 0.1) == nil, "releases are always accepted")
+	m = SM.new(0)
+	SM.send(m, "Light", nil, 0)
+	check(IntegrityRules.rejectReason(m, "Light", 0.42) == "Recovery", "early recovery rejects an animation cancel")
+	check(IntegrityRules.rejectReason(m, "Light", 0.6) == nil, "the buffer window is still honoured")
+	local times, flooded = {}, false
+	for i = 1, 40 do flooded = IntegrityRules.attackFlood(times, i * 0.02) or flooded end
+	check(flooded, "rapid-fire attack packets are detected")
+	check(IntegrityRules.maxDistance(28, 0.5) < 30, "speed limit has bounded slack")
+
+	m = SM.new(0)
+	m.flask, m.art = 1, "ArtGale"
+	check(SM.send(m, "Heal", nil, 0) == "Executed" and m.state == "Drinking" and m.flask == 0, "drinking spends a vial")
+	check(not SM.canStart(m, "Dodge", 0.3), "drinking cannot be cancelled")
+	SM.step(m, 1.3, 0.1, false)
+	check(m.state == "Idle" and SM.send(m, "Heal", nil, 1.4) ~= "Executed", "no vial, no drink")
+	m = SM.new(0)
+	m.art = "ArtGale"
+	check(SM.send(m, "Art", nil, 0) == "Executed" and m.action == "ArtGale" and m.stamina == 72, "weapon art")
+	local slow, fast = SM.new(0), SM.new(0)
+	slow.speed = 0.6
+	SM.send(slow, "Light", nil, 0)
+	SM.send(fast, "Light", nil, 0)
+	check(slow.duration > fast.duration * 1.6 and slow.startup > fast.startup, "unmet requirements slow the animation")
+end
+
+do
+	local g = GhostBar.new()
+	GhostBar.set(g, 0.5)
+	GhostBar.step(g, 0.2)
+	check(g.trail == 1 and g.shown < 1, "the ghost waits behind the damage")
+	for _ = 1, 100 do GhostBar.step(g, 0.05) end
+	check(g.trail == 0.5 and g.shown == 0.5, "then drains to it")
+	check(Targeting.score(0, -5, 0, -1, 10) ~= nil and Targeting.score(0, 5, 0, -1, 10) == nil, "must face what you use")
+	check(Targeting.score(0, -15, 0, -1, 10) == nil and Targeting.score(0, 2, 0, -1, 10) ~= nil, "range, and point-blank")
+end
 
 print(`{passed} checks passed`)

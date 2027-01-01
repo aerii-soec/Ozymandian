@@ -30,8 +30,14 @@ local attacks: { [string]: Attack } = {
 	Light3 = { startup = 0.34, active = 0.18, recovery = 0.6, motion = 1.45, stamina = 18, poise = 34, guard = 18, heavy = false, yawFrom = 0, yawTo = 0, pitchFrom = 65, pitchTo = -30, reachBonus = 0.5 },
 	Heavy = { startup = 0.55, active = 0.18, recovery = 0.65, motion = 1.9, stamina = 28, poise = 55, guard = 26, heavy = true, yawFrom = -45, yawTo = 30, pitchFrom = 55, pitchTo = -30, reachBonus = 0.8 },
 	Rebuke = { startup = 0.22, active = 0.18, recovery = 0.5, motion = 2.2, stamina = 22, poise = 60, guard = 30, heavy = true, yawFrom = -12, yawTo = 8, pitchFrom = 0, pitchTo = 0, reachBonus = 1.5 },
+	-- Weapon arts
+	ArtCleave = { startup = 0.45, active = 0.22, recovery = 0.7, motion = 2.4, stamina = 35, poise = 70, guard = 40, heavy = true, yawFrom = -110, yawTo = 110, pitchFrom = 0, pitchTo = 0, reachBonus = 2 },
+	ArtGale = { startup = 0.3, active = 0.16, recovery = 0.55, motion = 1.8, stamina = 28, poise = 40, guard = 24, heavy = true, yawFrom = -6, yawTo = 6, pitchFrom = 0, pitchTo = 0, reachBonus = 3.5 },
 }
 Config.Attacks = attacks
+
+-- The Vial of Pure Sand: the healing charges that monoliths refill.
+Config.Flask = { charges = 3, duration = 1.2, healAt = 0.7, heal = 0.45, walk = 6 }
 
 Config.Heavy = { maxCharge = 1.2, minRelease = 0.12, bonusMotion = 0.6 }
 Config.Combo = {

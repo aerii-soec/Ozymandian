@@ -159,7 +159,7 @@ end
 function DataService.Init()
 	local name = if RunService:IsStudio() then STUDIO_STORE else STORE
 	-- With Studio API access disabled, ProfileService switches to an in-memory store by itself.
-	store = ProfileService.GetProfileStore(name, ProfileSchema.template())
+	store = (ProfileService :: any).GetProfileStore(name, ProfileSchema.template())
 end
 
 function DataService.Start()
