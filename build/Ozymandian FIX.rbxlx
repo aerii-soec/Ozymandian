@@ -1,0 +1,1554 @@
+<roblox version="4"><Item class="Workspace" referent="RBX3"><Properties><string name="Name">Workspace</string></Properties><Item class="Part" referent="RBX1"><Properties><string name="Name">Baseplate</string><bool name="Anchored">true</bool><Vector3 name="size"><X>512</X><Y>16</Y><Z>512</Z></Vector3><CoordinateFrame name="CFrame"><X>0</X><Y>-8</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame><Color3uint8 name="Color3uint8">4290092142</Color3uint8></Properties></Item><Item class="SpawnLocation" referent="RBX2"><Properties><string name="Name">SpawnLocation</string><bool name="Anchored">true</bool><Vector3 name="size"><X>8</X><Y>1</Y><Z>8</Z></Vector3><CoordinateFrame name="CFrame"><X>0</X><Y>0.5</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame><Color3uint8 name="Color3uint8">4286078780</Color3uint8></Properties></Item></Item><Item class="ReplicatedStorage" referent="RBX10"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX9"><Properties><string name="Name">Ozymandian</string></Properties><Item class="Folder" referent="RBX8"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX4"><Properties><string name="Name">CombatConfig</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Every gameplay number and every shared (pure) rule lives here.
+
+export type State = "Free" | "Attack" | "Charge" | "Block" | "BlockStun" | "Dodge" | "Slide" | "Stagger" | "Dead"
+export type Request = "Light" | "Heavy" | "Dodge" | "Block" | "Slide"
+export type Attack = {
+	startup: number, active: number, recovery: number,
+	motion: number,       -- damage multiplier
+	stamina: number,
+	poise: number,        -- poise damage to the victim
+	guard: number,        -- stamina cost to a blocker
+}
+
+local Config = {}
+
+Config.FriendlyFire = false
+Config.Weapon = { base = 20, reach = 7, arc = 110, height = 5, targetRadius = 1.2 }
+
+Config.Attacks = {
+	Light1 = { startup = 0.25, active = 0.15, recovery = 0.35, motion = 1.00, stamina = 15, poise = 18, guard = 10 },
+	Light2 = { startup = 0.22, active = 0.15, recovery = 0.35, motion = 1.00, stamina = 15, poise = 18, guard = 10 },
+	Light3 = { startup = 0.30, active = 0.18, recovery = 0.55, motion = 1.25, stamina = 15, poise = 26, guard = 14 },
+	Light4 = { startup = 0.34, active = 0.18, recovery = 0.65, motion = 1.50, stamina = 15, poise = 36, guard = 18 },
+	Heavy  = { startup = 0.55, active = 0.18, recovery = 0.65, motion = 1.90, stamina = 28, poise = 55, guard = 26 },
+	Rebuke = { startup = 0.22, active = 0.18, recovery = 0.50, motion = 2.20, stamina = 22, poise = 60, guard = 30 },
+} :: { [string]: Attack }
+
+Config.Heavy = { maxCharge = 1.2, minRelease = 0.12, bonusMotion = 0.6 }
+Config.Combo = { length = 4, resetAfter = 0.4, cancelPoint = 0.6 } -- chain in the last 40% of recovery
+Config.Buffer = 0.25
+
+Config.Stamina = { max = 100, regen = 40, blockRegen = 20, delay = 0.8, sprint = 8, dodge = 20, slide = 12 }
+Config.Block = { raise = 0.12, arc = 120, shieldReduction = 0.9, weaponReduction = 0.5, weaponCostMult = 1.5, stun = 0.25 }
+Config.Parry = { window = 0.18, rearm = 0.35, maxPingBonus = 0.1, attackerStagger = 1.0, rebukeWindow = 0.35 }
+Config.Poise = { max = 100, regen = 35, delay = 3 }
+Config.Stagger = { duration = 0.6, guardBreak = 1.2, damageThreshold = 25 }
+Config.Dodge = { duration = 0.6, travel = 0.45, distance = 12, iStart = 0.10, iEnd = 0.40 }
+Config.Slide = { duration = 0.7, startSpeed = 40, endSpeed = 16 }
+Config.Move = { walk = 14, sprint = 24, block = 8, attack = 5, charge = 6, stagger = 0 }
+Config.Hitstop = 0.07
+Config.CombatTimeout = 5
+Config.HasShield = true
+
+function Config.total(a: Attack, startup: number?): number
+	return (startup or a.startup) + a.active + a.recovery
+end
+
+-- Shared transition rule so client prediction and server validation agree.
+function Config.canStart(state: State, request: Request, elapsed: number, action: string?, startup: number, rebukeOpen: boolean): boolean
+	if state == "Dead" or state == "Stagger" then return false end
+	if request == "Heavy" and rebukeOpen and (state == "Block" or state == "BlockStun" or state == "Free") then return true end
+	if state == "Free" then return true end
+	if state == "Block" then return request == "Dodge" end
+	if state == "Slide" then return request == "Light" and elapsed > 0.3 end
+	if state == "Attack" and action then
+		local a = Config.Attacks[action]
+		if request == "Dodge" and elapsed <= 0.10 then return true end
+		local chainAt = startup + a.active + a.recovery * Config.Combo.cancelPoint
+		return elapsed >= chainAt and (request == "Light" or request == "Dodge")
+	end
+	return false
+end
+
+function Config.damage(motion: number): number
+	return math.max(1, math.floor(Config.Weapon.base * motion))
+end
+
+return Config
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX5"><Properties><string name="Name">ProceduralAssetBuilder</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Builds weapons, shields, dummies and every VFX from native instances. No asset IDs.
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
+
+local Builder = {}
+
+local function part(props: { [string]: any }, class: string?): BasePart
+	local p = Instance.new(class or "Part") :: any
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.Massless = true
+	p.CastShadow = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	for key, value in props do
+		p[key] = value
+	end
+	return p
+end
+
+local function weld(root: BasePart, p: BasePart)
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = root
+	w.Part1 = p
+	w.Parent = p
+end
+
+local function attach(parent: BasePart, name: string, position: Vector3): Attachment
+	local a = Instance.new("Attachment")
+	a.Name = name
+	a.Position = position
+	a.Parent = parent
+	return a
+end
+
+local BRONZE = Color3.fromRGB(176, 132, 72)
+local LEATHER = Color3.fromRGB(70, 45, 30)
+local GLOW = Color3.fromRGB(255, 196, 90)
+
+-- Longsword: the blade runs along +Y from the grip.
+function Builder.buildSword(character: Model): Model?
+	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")) :: BasePart?
+	if not hand then return nil end
+	local isR6 = hand.Name == "Right Arm"
+	local grip = hand.CFrame * CFrame.new(0, if isR6 then -1 else -0.1, 0) * CFrame.Angles(math.rad(-90), 0, 0)
+
+	local model = Instance.new("Model")
+	model.Name = "OzWeapon"
+
+	local function add(name: string, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material, class: string?): BasePart
+		local p = part({ Name = name, Size = size, CFrame = grip * offset, Color = color, Material = material }, class)
+		weld(hand :: BasePart, p)
+		p.Parent = model
+		return p
+	end
+
+	add("Grip", Vector3.new(0.22, 1.1, 0.22), CFrame.new(0, 0, 0), LEATHER, Enum.Material.Fabric)
+	add("Pommel", Vector3.new(0.36, 0.36, 0.36), CFrame.new(0, -0.7, 0) * CFrame.Angles(0, 0, math.rad(45)), BRONZE, Enum.Material.Metal)
+	add("Guard", Vector3.new(0.3, 0.22, 1.3), CFrame.new(0, 0.62, 0), BRONZE, Enum.Material.Metal)
+	local blade = add("Blade", Vector3.new(0.12, 3.4, 0.42), CFrame.new(0, 2.43, 0), Color3.fromRGB(205, 205, 210), Enum.Material.Metal)
+	add("Fuller", Vector3.new(0.15, 3.0, 0.08), CFrame.new(0, 2.25, 0), GLOW, Enum.Material.Neon)
+	-- Two wedges form the pointed tip.
+	add("TipA", Vector3.new(0.12, 0.55, 0.21), CFrame.new(0, 4.4, -0.105), Color3.fromRGB(205, 205, 210), Enum.Material.Metal, "WedgePart")
+	add("TipB", Vector3.new(0.12, 0.55, 0.21), CFrame.new(0, 4.4, 0.105) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(205, 205, 210), Enum.Material.Metal, "WedgePart")
+
+	-- Raycast damage points along the blade (blade-local space).
+	for i = 1, 6 do
+		attach(blade, "DmgPoint" .. i, Vector3.new(0, -1.6 + (i - 1) * 0.7, 0))
+	end
+	local base = attach(blade, "TrailBase", Vector3.new(0, -1.2, 0))
+	local tip = attach(blade, "TrailTip", Vector3.new(0, 2.2, 0))
+
+	local trail = Instance.new("Trail")
+	trail.Name = "SwingTrail"
+	trail.Attachment0 = base
+	trail.Attachment1 = tip
+	trail.Lifetime = 0.18
+	trail.LightEmission = 1
+	trail.Color = ColorSequence.new(GLOW, Color3.fromRGB(255, 255, 255))
+	trail.Transparency = NumberSequence.new(0.25, 1)
+	trail.Enabled = false
+	trail.Parent = blade
+
+	local beam = Instance.new("Beam")
+	beam.Name = "EdgeGlow"
+	beam.Attachment0 = base
+	beam.Attachment1 = tip
+	beam.Width0 = 0.5
+	beam.Width1 = 0.15
+	beam.FaceCamera = true
+	beam.LightEmission = 1
+	beam.Color = ColorSequence.new(GLOW)
+	beam.Transparency = NumberSequence.new(0.8)
+	beam.Parent = blade
+
+	model.Parent = character
+	return model
+end
+
+-- Round shield on the outer side of the left forearm.
+function Builder.buildShield(character: Model): Model?
+	local arm = (character:FindFirstChild("LeftLowerArm") or character:FindFirstChild("Left Arm")) :: BasePart?
+	if not arm then return nil end
+	local isR6 = arm.Name == "Left Arm"
+	local mount = arm.CFrame * CFrame.new(-(arm.Size.X / 2 + 0.16), if isR6 then -0.4 else 0, 0)
+
+	local model = Instance.new("Model")
+	model.Name = "OzShield"
+	local function disc(name: string, thickness: number, diameter: number, x: number, color: Color3, material: Enum.Material)
+		local p = part({
+			Name = name, Shape = Enum.PartType.Cylinder, Size = Vector3.new(thickness, diameter, diameter),
+			CFrame = mount * CFrame.new(x, 0, 0), Color = color, Material = material,
+		})
+		weld(arm :: BasePart, p)
+		p.Parent = model
+	end
+	disc("Face", 0.2, 2.5, 0, LEATHER, Enum.Material.Wood)
+	disc("Rim", 0.1, 2.75, 0.03, BRONZE, Enum.Material.Metal)
+	disc("Boss", 0.25, 0.8, -0.15, BRONZE, Enum.Material.Metal)
+	disc("Sigil", 0.06, 0.35, -0.3, GLOW, Enum.Material.Neon)
+	model.Parent = character
+	return model
+end
+
+function Builder.equip(character: Model, withShield: boolean)
+	local old = character:FindFirstChild("OzWeapon")
+	if old then old:Destroy() end
+	Builder.buildSword(character)
+	if withShield then Builder.buildShield(character) end
+end
+
+-- Primitive training dummy with an anchored root.
+function Builder.buildDummy(name: string, cframe: CFrame, color: Color3): Model
+	local model = Instance.new("Model")
+	model.Name = name
+	local root = part({ Name = "HumanoidRootPart", Size = Vector3.new(2, 2, 1), Transparency = 1, Anchored = true, CFrame = cframe })
+	root.Parent = model
+	local function limb(limbName: string, size: Vector3, offset: Vector3, c: Color3, shape: Enum.PartType?)
+		local p = part({ Name = limbName, Size = size, CFrame = cframe * CFrame.new(offset), Color = c,
+			Material = Enum.Material.Sandstone, CanQuery = true, Shape = shape or Enum.PartType.Block })
+		weld(root, p)
+		p.Parent = model
+	end
+	limb("Torso", Vector3.new(2, 2.2, 1.1), Vector3.new(0, 0, 0), color)
+	limb("Head", Vector3.new(1.3, 1.3, 1.3), Vector3.new(0, 1.8, 0), color, Enum.PartType.Ball)
+	limb("Post", Vector3.new(0.6, 2, 0.6), Vector3.new(0, -2, 0), LEATHER)
+	limb("Eyes", Vector3.new(0.7, 0.15, 0.1), Vector3.new(0, 1.9, -0.65), GLOW)
+	local humanoid = Instance.new("Humanoid")
+	humanoid.RequiresNeck = false
+	humanoid.BreakJointsOnDeath = false
+	humanoid.MaxHealth = 300
+	humanoid.Health = 300
+	humanoid.DisplayName = name
+	humanoid.Parent = model
+	model.PrimaryPart = root
+	return model
+end
+
+-- ---------- VFX (client side) ----------
+local function anchorAt(position: Vector3, life: number): BasePart
+	local p = part({ Anchored = true, Transparency = 1, Size = Vector3.one * 0.2, CFrame = CFrame.new(position) })
+	p.Parent = workspace
+	Debris:AddItem(p, life)
+	return p
+end
+
+function Builder.sparks(position: Vector3, color: Color3, count: number)
+	local e = Instance.new("ParticleEmitter")
+	e.Color = ColorSequence.new(color)
+	e.LightEmission = 1
+	e.Size = NumberSequence.new(0.35, 0)
+	e.Lifetime = NumberRange.new(0.15, 0.4)
+	e.Speed = NumberRange.new(12, 30)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Drag = 5
+	e.Rate = 0
+	e.Parent = anchorAt(position, 0.6)
+	e:Emit(count)
+end
+
+function Builder.burst(position: Vector3, color: Color3, size: number)
+	local ball = part({ Anchored = true, Shape = Enum.PartType.Ball, Material = Enum.Material.Neon,
+		Color = color, Size = Vector3.one, CFrame = CFrame.new(position), Transparency = 0.2 })
+	ball.Parent = workspace
+	TweenService:Create(ball, TweenInfo.new(0.22, Enum.EasingStyle.Quad), { Size = Vector3.one * size, Transparency = 1 }):Play()
+	Debris:AddItem(ball, 0.3)
+end
+
+function Builder.flash(model: Model, color: Color3, duration: number)
+	local h = Instance.new("Highlight")
+	h.FillColor = color
+	h.OutlineColor = color
+	h.FillTransparency = 0.35
+	h.DepthMode = Enum.HighlightDepthMode.Occluded
+	h.Parent = model
+	TweenService:Create(h, TweenInfo.new(duration), { FillTransparency = 1, OutlineTransparency = 1 }):Play()
+	Debris:AddItem(h, duration)
+end
+
+function Builder.dashWind(root: BasePart, direction: Vector3)
+	for _ = 1, 10 do
+		local offset = Vector3.new(math.random() * 3 - 1.5, math.random() * 4 - 2, math.random() * 3 - 1.5)
+		local dir = if direction.Magnitude > 0.1 then direction.Unit else root.CFrame.LookVector
+		local streak = part({ Anchored = true, Material = Enum.Material.Neon, Color = Color3.fromRGB(240, 225, 190),
+			Size = Vector3.new(0.07, 0.07, 3), Transparency = 0.5,
+			CFrame = CFrame.lookAt(root.Position + offset, root.Position + offset + dir) })
+		streak.Parent = workspace
+		TweenService:Create(streak, TweenInfo.new(0.25), { Transparency = 1, CFrame = streak.CFrame * CFrame.new(0, 0, 3) }):Play()
+		Debris:AddItem(streak, 0.3)
+	end
+end
+
+function Builder.floatText(position: Vector3, text: string, color: Color3)
+	local anchor = anchorAt(position, 0.8)
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(160, 36)
+	gui.AlwaysOnTop = true
+	gui.Parent = anchor
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = Enum.Font.GothamBlack
+	label.TextSize = 22
+	label.TextColor3 = color
+	label.TextStrokeTransparency = 0.3
+	label.Text = text
+	label.Parent = gui
+	TweenService:Create(gui, TweenInfo.new(0.75), { StudsOffset = Vector3.new(0, 2.5, 0) }):Play()
+end
+
+return Builder
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX6"><Properties><string name="Name">HitboxModule</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Continuous raycast tracing: sweeps each DmgPoint from its last position to its current
+-- one (so fast swings cannot tunnel) and casts along the blade between neighbouring points.
+
+export type HitCallback = (humanoid: Humanoid, part: BasePart, position: Vector3) -> ()
+
+local Hitbox = {}
+Hitbox.__index = Hitbox
+
+export type Hitbox = typeof(setmetatable({} :: {
+	points: { Attachment },
+	last: { [Attachment]: Vector3 },
+	hit: { [Humanoid]: boolean },
+	params: RaycastParams,
+	callback: HitCallback,
+	active: boolean,
+}, Hitbox))
+
+function Hitbox.new(weapon: Instance, ignore: Instance, callback: HitCallback): Hitbox
+	local points: { Attachment } = {}
+	for _, d in weapon:GetDescendants() do
+		if d:IsA("Attachment") and string.match(d.Name, "^DmgPoint%d+$") then
+			table.insert(points, d)
+		end
+	end
+	table.sort(points, function(a, b) return a.Name < b.Name end)
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { ignore }
+
+	return setmetatable({ points = points, last = {}, hit = {}, params = params, callback = callback, active = false }, Hitbox)
+end
+
+function Hitbox.Start(self: Hitbox)
+	self.active = true
+	table.clear(self.hit)
+	for _, p in self.points do
+		self.last[p] = p.WorldPosition
+	end
+end
+
+function Hitbox.Stop(self: Hitbox)
+	self.active = false
+end
+
+local function cast(self: Hitbox, from: Vector3, to: Vector3)
+	local result = workspace:Raycast(from, to - from, self.params)
+	if not result then return end
+	local model = result.Instance:FindFirstAncestorOfClass("Model")
+	local humanoid = model and model:FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.Health > 0 and not self.hit[humanoid] then
+		self.hit[humanoid] = true
+		self.callback(humanoid, result.Instance, result.Position)
+	end
+end
+
+function Hitbox.Step(self: Hitbox)
+	if not self.active then return end
+	local previous: Vector3? = nil
+	for _, p in self.points do
+		local now = p.WorldPosition
+		cast(self, self.last[p] or now, now)
+		if previous then cast(self, previous, now) end
+		previous = now
+		self.last[p] = now
+	end
+end
+
+return Hitbox
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX7"><Properties><string name="Name">ProceduralAnimator</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Layered procedural posing on top of the default Animator.
+-- Works with Motor6D (R6, legacy R15) and AnimationConstraint (current R15), using .Transform only.
+-- Call :update() from RunService.PreSimulation, after the Animator has written its pose.
+local Config = require(script.Parent.CombatConfig)
+
+export type View = {
+	state: string,
+	action: string?,
+	t: number,            -- seconds in the current state
+	startup: number,      -- attack startup (varies with heavy charge)
+	dodgeDir: Vector3,    -- world space
+	strafe: boolean,      -- facing locked to the camera
+}
+
+type Joint = { inst: any, lastWritten: CFrame?, base: CFrame }
+-- A pose maps a logical joint to parent-space degrees (x = pitch, y = yaw, z = roll).
+type Pose = { [string]: Vector3 }
+
+local PART_TO_JOINT = {
+	LowerTorso = "Root", UpperTorso = "Waist", Head = "Neck",
+	RightUpperArm = "RShoulder", RightLowerArm = "RElbow", RightHand = "RWrist",
+	LeftUpperArm = "LShoulder", LeftLowerArm = "LElbow",
+	RightUpperLeg = "RHip", RightLowerLeg = "RKnee", RightFoot = "RAnkle",
+	LeftUpperLeg = "LHip", LeftLowerLeg = "LKnee", LeftFoot = "LAnkle",
+	-- R6 fallback
+	Torso = "Root", ["Right Arm"] = "RShoulder", ["Left Arm"] = "LShoulder",
+	["Right Leg"] = "RHip", ["Left Leg"] = "LHip",
+}
+local ARMS = { "RShoulder", "RElbow", "RWrist", "LShoulder", "LElbow" }
+local v = Vector3.new
+
+-- windup -> strike keyframes for each attack
+local SWINGS: { [string]: { Pose } } = {
+	Light1 = {
+		{ Waist = v(0,-40,0), RShoulder = v(85,-85,0), RElbow = v(25,0,0), RWrist = v(-90,0,0), LShoulder = v(30,0,-20) },
+		{ Waist = v(0,45,0),  RShoulder = v(85,60,0),  RElbow = v(10,0,0), RWrist = v(-95,0,0), LShoulder = v(-15,0,-30) },
+	},
+	Light2 = {
+		{ Waist = v(0,45,0),  RShoulder = v(90,70,0),  RElbow = v(45,0,0), RWrist = v(-110,0,0), LShoulder = v(10,0,-30) },
+		{ Waist = v(0,-45,0), RShoulder = v(80,-75,0), RElbow = v(0,0,0),  RWrist = v(-85,0,0),  LShoulder = v(35,0,-15) },
+	},
+	Light3 = {
+		{ Waist = v(8,-35,0),   RShoulder = v(160,-35,0), RElbow = v(35,0,0), RWrist = v(-20,0,0), LShoulder = v(40,0,-10) },
+		{ Waist = v(-18,35,0),  RShoulder = v(40,40,0),   RElbow = v(5,0,0),  RWrist = v(-75,0,0), LShoulder = v(-25,0,-25) },
+	},
+	Light4 = {
+		{ Waist = v(18,0,0),  RShoulder = v(170,10,0), RElbow = v(45,0,0), LShoulder = v(160,-20,0), LElbow = v(45,0,0), Neck = v(-10,0,0) },
+		{ Waist = v(-30,0,0), RShoulder = v(45,15,0),  RElbow = v(0,0,0),  RWrist = v(-70,0,0), LShoulder = v(45,-30,0), Neck = v(15,0,0) },
+	},
+	Heavy = {
+		{ Waist = v(15,-55,0),  RShoulder = v(165,-45,0), RElbow = v(55,0,0), LShoulder = v(120,-55,0), LElbow = v(50,0,0) },
+		{ Waist = v(-30,40,0),  RShoulder = v(35,35,0),   RElbow = v(0,0,0),  RWrist = v(-80,0,0), LShoulder = v(20,0,-20) },
+	},
+	Rebuke = {
+		{ Waist = v(0,-55,0), RShoulder = v(20,-40,0), RElbow = v(110,0,0), RWrist = v(-100,0,0), LShoulder = v(85,-60,0), LElbow = v(30,0,0) },
+		{ Waist = v(-10,30,0), RShoulder = v(95,15,0), RElbow = v(0,0,0),   RWrist = v(-95,0,0),  LShoulder = v(-20,0,-35) },
+	},
+}
+local GUARD: Pose = { Waist = v(0,15,0), RShoulder = v(25,15,0), RElbow = v(70,0,0), RWrist = v(-20,0,0),
+	LShoulder = v(35,-70,0), LElbow = v(65,0,0) }
+local STAGGER: Pose = { Waist = v(22,-12,0), Neck = v(20,0,8), RShoulder = v(-20,0,35), LShoulder = v(-20,0,-35), RElbow = v(25,0,0) }
+
+local Animator = {}
+Animator.__index = Animator
+
+export type Rig = typeof(setmetatable({} :: {
+	character: Model, root: BasePart, humanoid: Humanoid,
+	joints: { [string]: Joint }, r6: boolean,
+	current: Pose, weights: { [string]: number }, drop: number,
+	lean: Vector3, lastYaw: number, sway: number, clock: number, feet: Vector3,
+}, Animator))
+
+function Animator.new(character: Model): Rig?
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid then return nil end
+	local joints: { [string]: Joint } = {}
+	for _, d in character:GetDescendants() do
+		if d:IsA("Motor6D") or d:IsA("AnimationConstraint") then
+			local part1 = (d :: any).Part1
+			if part1 and part1.Parent == character then
+				local logical = (PART_TO_JOINT :: any)[part1.Name]
+				if logical then joints[logical] = { inst = d, lastWritten = nil, base = CFrame.identity } end
+			end
+		end
+	end
+	if not joints.RShoulder then return nil end
+	return setmetatable({
+		character = character, root = root, humanoid = humanoid, joints = joints,
+		r6 = humanoid.RigType == Enum.HumanoidRigType.R6,
+		current = {}, weights = {}, drop = 0, lean = Vector3.zero, lastYaw = 0, sway = 0, clock = 0, feet = Vector3.zero,
+	}, Animator)
+end
+
+local function nearly(a: CFrame, b: CFrame): boolean
+	return (a.Position - b.Position).Magnitude < 1e-4
+		and (a.LookVector - b.LookVector).Magnitude < 1e-4
+		and (a.UpVector - b.UpVector).Magnitude < 1e-4
+end
+
+-- Rotate/translate a joint in parent space, keeping (1 - override) of the base animation.
+local function write(joint: Joint, degrees: Vector3, offset: Vector3, override: number)
+	local inst = joint.inst
+	local current: CFrame = inst.Transform
+	-- If nobody rewrote Transform since our last frame, reuse the stored base (no accumulation).
+	if not (joint.lastWritten and nearly(current, joint.lastWritten)) then
+		joint.base = current
+	end
+	local frame: CFrame = (inst.C0 :: CFrame).Rotation
+	local spin = CFrame.fromEulerAnglesYXZ(math.rad(degrees.X), math.rad(degrees.Y), math.rad(degrees.Z))
+	local result = CFrame.new(frame:VectorToObjectSpace(offset))
+		* (frame:Inverse() * spin * frame)
+		* joint.base:Lerp(CFrame.identity, override)
+	inst.Transform = result
+	joint.lastWritten = result
+end
+
+local function blendPose(a: Pose, b: Pose, alpha: number): Pose
+	local out: Pose = {}
+	for k, value in a do out[k] = value:Lerp(b[k] or Vector3.zero, alpha) end
+	for k, value in b do
+		if not a[k] then out[k] = Vector3.zero:Lerp(value, alpha) end
+	end
+	return out
+end
+
+local function attackPose(view: View): (Pose, number)
+	local name = view.action or "Light1"
+	local keys = SWINGS[name] or SWINGS.Light1
+	local a = Config.Attacks[name] or Config.Attacks.Light1
+	local t = view.t
+	if t < view.startup then
+		local x = math.clamp(t / view.startup, 0, 1)
+		return blendPose({}, keys[1], 1 - (1 - x) ^ 2), math.min(x * 2, 1)
+	elseif t < view.startup + a.active then
+		local x = (t - view.startup) / a.active
+		return blendPose(keys[1], keys[2], x * x * (3 - 2 * x)), 1
+	end
+	local x = math.clamp((t - view.startup - a.active) / a.recovery, 0, 1)
+	local back = math.max(0, (x - 0.35) / 0.65)
+	return blendPose(keys[2], {}, back), 1 - back
+end
+
+-- Foot planting: returns (pelvis drop, right lift, left lift) in studs.
+local function footIK(self: Rig): (number, number, number)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { self.character }
+	params.RespectCanCollide = true
+	local soleY = self.root.Position.Y - self.root.Size.Y / 2 - self.humanoid.HipHeight
+	local function offset(side: number): number
+		local origin = self.root.CFrame * CFrame.new(side * 0.5, 0, 0)
+		local hit = workspace:Raycast(origin.Position, Vector3.new(0, -(self.humanoid.HipHeight + 3), 0), params)
+		return if hit then math.clamp(hit.Position.Y - soleY, -0.8, 0.8) else 0
+	end
+	local r, l = offset(1), offset(-1)
+	local drop = math.min(0, r, l)
+	return drop, r - drop, l - drop
+end
+
+function Animator.update(self: Rig, dt: number, view: View)
+	self.clock += dt
+	local root = self.root
+	local velocity = root.AssemblyLinearVelocity
+	local localVel = root.CFrame:VectorToObjectSpace(Vector3.new(velocity.X, 0, velocity.Z))
+	local speed = localVel.Magnitude
+	local forward, right = -localVel.Z, localVel.X
+
+	local target: Pose = {}
+	local weight = 0      -- how strongly arm animation is replaced
+	local dropTarget = 0
+
+	if view.state == "Attack" then
+		target, weight = attackPose(view)
+	elseif view.state == "Charge" then
+		local x = math.clamp(view.t / Config.Attacks.Heavy.startup, 0, 1)
+		target, weight = blendPose({}, SWINGS.Heavy[1], x), x
+		if view.t > Config.Attacks.Heavy.startup then
+			target.RWrist = v(math.sin(self.clock * 45) * 5, 0, 0) -- full-charge tremble
+		end
+	elseif view.state == "Block" or view.state == "BlockStun" then
+		target, weight = table.clone(GUARD), 1
+		if view.state == "BlockStun" then
+			local kick = math.max(0, 1 - view.t / Config.Block.stun)
+			target.Waist = v(18 * kick, 15, 0)
+			target.LShoulder = v(35 - 20 * kick, -70, 0)
+		end
+	elseif view.state == "Stagger" then
+		target, weight = table.clone(STAGGER), 1
+	elseif view.state == "Dodge" and view.t < Config.Dodge.travel then
+		local d = root.CFrame:VectorToObjectSpace(view.dodgeDir)
+		local curl = math.sin(math.clamp(view.t / Config.Dodge.travel, 0, 1) * math.pi)
+		target = { Root = v(d.Z * 30, 0, -d.X * 30) * curl, Waist = v(-12, 0, 0) * curl,
+			RHip = v(45, 0, 0) * curl, LHip = v(20, 0, 0) * curl, RKnee = v(-70, 0, 0) * curl, LKnee = v(-60, 0, 0) * curl }
+		dropTarget = -0.6 * curl
+	elseif view.state == "Slide" then
+		target = { Root = v(22,0,0), Waist = v(-8,0,0), Neck = v(-12,0,0), RHip = v(75,0,0), LHip = v(35,0,0),
+			RKnee = v(-8,0,0), LKnee = v(-85,0,0), LShoulder = v(-35,0,-30), RShoulder = v(-10,0,25) }
+		dropTarget = -1.2
+	end
+
+	-- Velocity lean, directional strafing and weapon sway (additive).
+	local grounded = self.humanoid.FloorMaterial ~= Enum.Material.Air
+	local yaw = math.atan2(-root.CFrame.LookVector.X, -root.CFrame.LookVector.Z)
+	local turn = math.atan2(math.sin(yaw - self.lastYaw), math.cos(yaw - self.lastYaw)) / math.max(dt, 1 / 240)
+	self.lastYaw = yaw
+	self.sway += (math.clamp(turn * 3, -18, 18) - self.sway) * math.min(1, dt * 8)
+
+	local strafeYaw = 0
+	if view.strafe and speed > 2 and view.state ~= "Dodge" then
+		local angle = math.deg(math.atan2(right, math.abs(forward)))
+		strafeYaw = math.clamp(angle, -50, 50) * (if forward < -1 then -1 else 1)
+	end
+	local leanGoal = v(-math.clamp(forward * 0.45, -8, 11), strafeYaw, -math.clamp(right * 0.4, -9, 9))
+	self.lean = self.lean:Lerp(leanGoal, math.min(1, dt * 10))
+
+	local function add(name: string, value: Vector3)
+		target[name] = (target[name] or Vector3.zero) + value
+	end
+	add("Root", v(self.lean.X * 0.5, -self.lean.Y, self.lean.Z * 0.5))
+	add("Waist", v(self.lean.X * 0.5, self.lean.Y, self.lean.Z * 0.5))
+	add("Neck", v(-self.lean.X * 0.4, 0, -self.lean.Z * 0.5))
+	local bob = math.sin(self.clock * (if speed > 1 then 9 else 2))
+	add("RShoulder", v(bob * (if speed > 1 then 3 else 1.2), self.sway * 0.5, 0))
+	add("RWrist", v(bob * 2, self.sway, 0))
+
+	-- Foot IK only while standing still on the ground.
+	if not self.r6 and grounded and speed < 1 and view.state ~= "Dodge" and view.state ~= "Slide" then
+		local drop, r, l = footIK(self)
+		self.feet = self.feet:Lerp(v(drop, r, l), math.min(1, dt * 10))
+	else
+		self.feet = self.feet:Lerp(Vector3.zero, math.min(1, dt * 10))
+	end
+	local legLength = 2
+	for _, side in { { "R", self.feet.Y }, { "L", self.feet.Z } } do
+		local prefix, lift = side[1] :: string, side[2] :: number
+		if lift > 0.02 then
+			local bend = math.deg(math.acos(math.clamp(1 - lift / legLength, -1, 1)))
+			add(prefix .. "Hip", v(bend, 0, 0))
+			add(prefix .. "Knee", v(-2 * bend, 0, 0))
+			add(prefix .. "Ankle", v(bend, 0, 0))
+		end
+	end
+
+	-- R6 has no elbows or wrists, so fold part of them into the shoulders.
+	if self.r6 then
+		add("RShoulder", ((target.RElbow or Vector3.zero) + (target.RWrist or Vector3.zero)) * 0.25)
+		add("LShoulder", (target.LElbow or Vector3.zero) * 0.5)
+	end
+
+	self.drop += (dropTarget + self.feet.X - self.drop) * math.min(1, dt * 14)
+	local smooth = math.min(1, dt * (if view.state == "Attack" then 45 else 18))
+	for name, joint in self.joints do
+		local value = (self.current[name] or Vector3.zero):Lerp(target[name] or Vector3.zero, smooth)
+		self.current[name] = value
+		local override = 0
+		if table.find(ARMS, name) then
+			local w = self.weights[name] or 0
+			w += (weight - w) * math.min(1, dt * 20)
+			self.weights[name] = w
+			override = w
+		end
+		write(joint, value, if name == "Root" then v(0, self.drop, 0) else Vector3.zero, override)
+	end
+end
+
+return Animator
+]]></ProtectedString></Properties></Item></Item></Item></Item><Item class="ServerScriptService" referent="RBX12"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Script" referent="RBX11"><Properties><string name="Name">OzymandianServer</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Authoritative state machine, stamina/poise, hit resolution and movement sanity checks.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
+
+local Folder = ReplicatedStorage:WaitForChild("Ozymandian")
+local Shared = Folder:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("CombatConfig") :: ModuleScript)
+local Builder = require(Shared:WaitForChild("ProceduralAssetBuilder") :: ModuleScript)
+
+local Remotes = Instance.new("Folder")
+Remotes.Name = "Remotes"
+local ActionRemote = Instance.new("RemoteEvent")
+ActionRemote.Name = "Action"
+ActionRemote.Parent = Remotes
+local FxRemote = Instance.new("RemoteEvent")
+FxRemote.Name = "Fx"
+FxRemote.Parent = Remotes
+Remotes.Parent = Folder
+
+type Combatant = {
+	model: Model, humanoid: Humanoid, root: BasePart, player: Player?,
+	state: string, action: string?, start: number, duration: number, startup: number, motion: number,
+	hit: { [Model]: boolean }, buffer: { kind: string, dir: Vector3, expires: number, released: boolean }?,
+	combo: number, comboExpire: number, seq: number,
+	stamina: number, poise: number, lastSpend: number, lastPoiseHit: number, lastCombat: number,
+	sprint: boolean, blockHeld: boolean, blockStart: number, lastBlockEnd: number, parryArmed: boolean, rebukeUntil: number,
+	tokens: number, burstUntil: number, checkPos: Vector3, checkTime: number, strikes: number,
+}
+
+local combatants: { [Model]: Combatant } = {}
+local byPlayer: { [Player]: Combatant } = {}
+
+local function fx(kind: string, position: Vector3, attacker: Model?, target: Model?, amount: number?)
+	FxRemote:FireAllClients({ kind = kind, position = position, attacker = attacker, target = target, amount = amount })
+end
+
+local function publish(c: Combatant)
+	local m = c.model
+	m:SetAttribute("OZ_Stamina", math.floor(c.stamina))
+	m:SetAttribute("OZ_Poise", math.floor(c.poise))
+end
+
+local function setState(c: Combatant, state: string, duration: number?, action: string?)
+	c.state, c.start, c.duration, c.action = state, os.clock(), duration or 0, action
+	c.seq += 1
+	local m = c.model
+	m:SetAttribute("OZ_Action", action)
+	m:SetAttribute("OZ_Startup", c.startup)
+	m:SetAttribute("OZ_State", state)
+	m:SetAttribute("OZ_Seq", c.seq) -- set last: clients react to this
+	publish(c)
+end
+
+local function register(model: Model, plr: Player?): Combatant?
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not humanoid or not root then return nil end
+	local c: Combatant = {
+		model = model, humanoid = humanoid, root = root, player = plr,
+		state = "Free", action = nil, start = os.clock(), duration = 0, startup = 0, motion = 1,
+		hit = {}, buffer = nil, combo = 0, comboExpire = 0, seq = 0,
+		stamina = Config.Stamina.max, poise = Config.Poise.max, lastSpend = 0, lastPoiseHit = 0, lastCombat = -100,
+		sprint = false, blockHeld = false, blockStart = 0, lastBlockEnd = 0, parryArmed = false, rebukeUntil = 0,
+		tokens = 30, burstUntil = 0, checkPos = root.Position, checkTime = os.clock(), strikes = 0,
+	}
+	combatants[model] = c
+	CollectionService:AddTag(model, "OZ_Combatant")
+	setState(c, "Free")
+	humanoid.Died:Connect(function()
+		c.buffer = nil
+		setState(c, "Dead")
+	end)
+	return c
+end
+
+local function spend(c: Combatant, amount: number)
+	c.stamina = math.max(0, c.stamina - amount)
+	c.lastSpend = os.clock()
+	publish(c)
+end
+
+local function startAttack(c: Combatant, name: string, startup: number, motion: number)
+	c.startup, c.motion = startup, motion
+	table.clear(c.hit)
+	setState(c, "Attack", Config.total(Config.Attacks[name], startup), name)
+end
+
+-- Returns true when the request was executed.
+local function execute(c: Combatant, kind: string, dir: Vector3): boolean
+	local now = os.clock()
+	local request = if kind == "HeavyStart" then "Heavy" elseif kind == "BlockStart" then "Block" else kind
+	local rebuke = request == "Heavy" and now <= c.rebukeUntil
+	if not Config.canStart(c.state :: any, request :: any, now - c.start, c.action, c.startup, rebuke) then return false end
+	if request ~= "Block" and c.stamina <= 0 then return false end
+
+	if request == "Light" then
+		local chaining = c.state == "Attack" or now < c.comboExpire + 0.1
+		c.combo = if chaining then c.combo % Config.Combo.length + 1 else 1
+		local name = "Light" .. c.combo
+		spend(c, Config.Attacks[name].stamina)
+		startAttack(c, name, Config.Attacks[name].startup, Config.Attacks[name].motion)
+	elseif request == "Heavy" then
+		c.combo = 0
+		if rebuke then
+			c.rebukeUntil = 0
+			spend(c, Config.Attacks.Rebuke.stamina)
+			startAttack(c, "Rebuke", Config.Attacks.Rebuke.startup, Config.Attacks.Rebuke.motion)
+		else
+			spend(c, Config.Attacks.Heavy.stamina)
+			c.startup = Config.Attacks.Heavy.startup
+			setState(c, "Charge", Config.Heavy.maxCharge, "Heavy")
+		end
+	elseif request == "Dodge" then
+		spend(c, Config.Stamina.dodge)
+		c.burstUntil = now + 1
+		c.model:SetAttribute("OZ_Dir", dir)
+		setState(c, "Dodge", Config.Dodge.duration)
+	elseif request == "Slide" then
+		if not c.sprint then return false end
+		spend(c, Config.Stamina.slide)
+		c.burstUntil = now + 1.2
+		c.model:SetAttribute("OZ_Dir", dir)
+		setState(c, "Slide", Config.Slide.duration)
+	elseif request == "Block" then
+		c.blockStart = now
+		c.parryArmed = now - c.lastBlockEnd >= Config.Parry.rearm -- no parry from button mashing
+		setState(c, "Block")
+	else
+		return false
+	end
+	return true
+end
+
+local function releaseHeavy(c: Combatant)
+	if c.state ~= "Charge" then return end
+	local held = os.clock() - c.start
+	local base = Config.Attacks.Heavy
+	local startup = math.max(Config.Heavy.minRelease, base.startup - held)
+	local charge = math.clamp((held - base.startup) / (Config.Heavy.maxCharge - base.startup), 0, 1)
+	startAttack(c, "Heavy", startup, base.motion + Config.Heavy.bonusMotion * charge)
+end
+
+-- ---------- remote validation ----------
+local VALID = { Light = true, HeavyStart = true, HeavyRelease = true, BlockStart = true, BlockEnd = true,
+	Dodge = true, Slide = true, SprintStart = true, SprintEnd = true }
+local RELEASES = { HeavyRelease = true, BlockEnd = true, SprintEnd = true }
+
+ActionRemote.OnServerEvent:Connect(function(plr: Player, kind: unknown, dir: unknown)
+	local c = byPlayer[plr]
+	if not c or c.humanoid.Health <= 0 then return end
+	if typeof(kind) ~= "string" or not (VALID :: any)[kind] then return end
+	if not (RELEASES :: any)[kind] then
+		if c.tokens < 1 then return end -- rate limit (releases always pass so nothing sticks)
+		c.tokens -= 1
+	end
+
+	local direction = -c.root.CFrame.LookVector
+	if typeof(dir) == "Vector3" then
+		local flat = Vector3.new(dir.X, 0, dir.Z)
+		local m = flat.Magnitude
+		if m == m and m > 0.1 and m < 10 then direction = flat.Unit end -- m == m rejects NaN
+	end
+
+	if kind == "SprintStart" then
+		c.sprint = true
+	elseif kind == "SprintEnd" then
+		c.sprint = false
+	elseif kind == "HeavyRelease" then
+		if c.buffer and c.buffer.kind == "HeavyStart" then c.buffer.released = true else releaseHeavy(c) end
+	elseif kind == "BlockEnd" then
+		c.blockHeld = false
+		c.lastBlockEnd = os.clock()
+		if c.buffer and c.buffer.kind == "BlockStart" then c.buffer = nil end
+		if c.state == "Block" then setState(c, "Free") end
+	else
+		if kind == "BlockStart" then c.blockHeld = true end
+		if execute(c, kind, direction) then
+			c.buffer = nil
+		else
+			-- buffering absorbs network jitter around chain windows
+			c.buffer = { kind = kind, dir = direction, expires = os.clock() + Config.Buffer, released = false }
+		end
+	end
+end)
+
+-- ---------- damage ----------
+local function stagger(c: Combatant, duration: number)
+	c.buffer = nil
+	c.combo = 0
+	c.poise = Config.Poise.max
+	setState(c, "Stagger", duration)
+end
+
+local function facing(defender: Combatant, point: Vector3, arc: number): boolean
+	local to = (point - defender.root.Position) * Vector3.new(1, 0, 1)
+	local look = defender.root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if to.Magnitude < 0.01 then return true end
+	return look.Unit:Dot(to.Unit) >= math.cos(math.rad(arc / 2))
+end
+
+local function applyHit(attacker: Combatant, victim: Combatant, damage: number, poise: number, guard: number)
+	local now = os.clock()
+	local where = victim.root.Position + Vector3.new(0, 1, 0)
+	if victim.state == "Dodge" then
+		local t = now - victim.start
+		if t >= Config.Dodge.iStart and t <= Config.Dodge.iEnd then return end -- i-frames
+	end
+	attacker.lastCombat, victim.lastCombat = now, now
+
+	local guarding = (victim.state == "Block" or victim.state == "BlockStun") and facing(victim, attacker.root.Position, Config.Block.arc)
+	if guarding then
+		local ping = if victim.player then math.min(victim.player:GetNetworkPing(), Config.Parry.maxPingBonus) else 0
+		if victim.parryArmed and now - victim.blockStart <= Config.Parry.window + ping then
+			victim.rebukeUntil = now + Config.Parry.rebukeWindow + 0.15 + ping
+			fx("Parry", where, attacker.model, victim.model)
+			stagger(attacker, Config.Parry.attackerStagger)
+			return
+		end
+		if victim.state == "BlockStun" or now - victim.blockStart >= Config.Block.raise then
+			local shield = victim.model:FindFirstChild("OzShield") ~= nil
+			local reduction = if shield then Config.Block.shieldReduction else Config.Block.weaponReduction
+			spend(victim, guard * (if shield then 1 else Config.Block.weaponCostMult))
+			victim.humanoid:TakeDamage(math.floor(damage * (1 - reduction)))
+			if victim.stamina <= 0 then
+				fx("GuardBreak", where, attacker.model, victim.model)
+				stagger(victim, Config.Stagger.guardBreak)
+			else
+				victim.rebukeUntil = now + Config.Parry.rebukeWindow + ping
+				fx("Block", where, attacker.model, victim.model)
+				setState(victim, "BlockStun", Config.Block.stun)
+			end
+			return
+		end
+	end
+
+	victim.humanoid:TakeDamage(damage)
+	victim.poise -= poise
+	victim.lastPoiseHit = now
+	publish(victim)
+	fx("Hit", where, attacker.model, victim.model, damage)
+	if victim.humanoid.Health > 0 and (damage >= Config.Stagger.damageThreshold or victim.poise <= 0) then
+		fx("Stagger", where + Vector3.new(0, 1.5, 0), attacker.model, victim.model)
+		stagger(victim, Config.Stagger.duration)
+	end
+end
+
+local function clearPath(a: Combatant, b: Combatant): boolean
+	local ignore: { Instance } = {}
+	for model in combatants do table.insert(ignore, model) end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	return workspace:Raycast(a.root.Position, b.root.Position - a.root.Position, params) == nil
+end
+
+local function resolveSwing(c: Combatant)
+	local weapon = Config.Weapon
+	local attack = Config.Attacks[c.action or "Light1"]
+	for model, other in combatants do
+		if other == c or c.hit[model] or other.humanoid.Health <= 0 then continue end
+		if c.player and other.player and not Config.FriendlyFire then continue end
+		local delta = other.root.Position - c.root.Position
+		local flat = Vector3.new(delta.X, 0, delta.Z)
+		if flat.Magnitude > weapon.reach + weapon.targetRadius or math.abs(delta.Y) > weapon.height then continue end
+		if not facing(c, other.root.Position, weapon.arc) or not clearPath(c, other) then continue end
+		c.hit[model] = true
+		applyHit(c, other, Config.damage(c.motion), attack.poise, attack.guard)
+		if c.state ~= "Attack" then break end -- parried
+	end
+end
+
+-- Horizontal speed sanity check; snaps back on repeated violations.
+local function checkMovement(c: Combatant, now: number)
+	local dt = now - c.checkTime
+	if dt < 0.5 then return end
+	local delta = c.root.Position - c.checkPos
+	local distance = Vector3.new(delta.X, 0, delta.Z).Magnitude
+	local limit = (if now < c.burstUntil then Config.Slide.startSpeed else Config.Move.sprint) * dt * 1.35 + 5
+	if distance > limit and not c.humanoid.SeatPart then
+		c.strikes += 1
+		if c.strikes >= 2 then
+			c.model:PivotTo(c.root.CFrame.Rotation + c.checkPos)
+			c.strikes = 0
+			c.checkTime = now
+			return
+		end
+	else
+		c.strikes = 0
+	end
+	c.checkPos, c.checkTime = c.root.Position, now
+end
+
+-- ---------- simulation ----------
+RunService.Heartbeat:Connect(function(dt)
+	local now = os.clock()
+	for model, c in combatants do
+		if not model:IsDescendantOf(workspace) then
+			combatants[model] = nil
+			continue
+		end
+		if c.state == "Dead" then continue end
+		local elapsed = now - c.start
+		c.tokens = math.min(30, c.tokens + dt * 20)
+
+		if c.state == "Attack" and c.action then
+			local a = Config.Attacks[c.action]
+			if elapsed >= c.startup and elapsed - dt <= c.startup + a.active then resolveSwing(c) end
+			if c.state == "Attack" and elapsed >= c.duration then
+				c.comboExpire = now + Config.Combo.resetAfter
+				setState(c, "Free")
+			end
+		elseif c.state == "Charge" and elapsed >= c.duration then
+			releaseHeavy(c)
+		elseif c.state == "BlockStun" and elapsed >= c.duration then
+			c.parryArmed = false
+			setState(c, if c.blockHeld then "Block" else "Free")
+		elseif (c.state == "Dodge" or c.state == "Slide" or c.state == "Stagger") and elapsed >= c.duration then
+			setState(c, "Free")
+		end
+
+		local queued = c.buffer
+		if queued then
+			if now > queued.expires then
+				c.buffer = nil
+				if c.player then FxRemote:FireClient(c.player, { kind = "Reject", position = c.root.Position }) end
+			elseif execute(c, queued.kind, queued.dir) then
+				c.buffer = nil
+				if queued.released then releaseHeavy(c) end
+			end
+		end
+
+		-- stamina and poise
+		local before = math.floor(c.stamina) + math.floor(c.poise)
+		local speed = (c.root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude
+		if c.sprint and c.state == "Free" and speed > Config.Move.walk + 2 and now - c.lastCombat < Config.CombatTimeout then
+			c.stamina = math.max(0, c.stamina - Config.Stamina.sprint * dt)
+			c.lastSpend = now
+		elseif (c.state == "Free" or c.state == "Block") and now - c.lastSpend >= Config.Stamina.delay then
+			local rate = if c.state == "Block" then Config.Stamina.blockRegen else Config.Stamina.regen
+			c.stamina = math.min(Config.Stamina.max, c.stamina + rate * dt)
+		end
+		if now - c.lastPoiseHit >= Config.Poise.delay then
+			c.poise = math.min(Config.Poise.max, c.poise + Config.Poise.regen * dt)
+		end
+		if math.floor(c.stamina) + math.floor(c.poise) ~= before then publish(c) end
+
+		if c.player then checkMovement(c, now) end
+	end
+end)
+
+-- ---------- players ----------
+local function onCharacter(plr: Player, char: Model)
+	while not char:IsDescendantOf(workspace) do char.AncestryChanged:Wait() end
+	local humanoid = char:WaitForChild("Humanoid") :: Humanoid
+	char:WaitForChild("HumanoidRootPart")
+	char:WaitForChild(if humanoid.RigType == Enum.HumanoidRigType.R15 then "RightHand" else "Right Arm")
+	task.wait(0.2) -- let avatar scaling settle before welding
+	if plr.Character ~= char then return end
+	humanoid.UseJumpPower = true
+	humanoid.JumpPower = 0
+	Builder.equip(char, Config.HasShield)
+	byPlayer[plr] = register(char, plr) :: Combatant
+end
+
+local function onPlayer(plr: Player)
+	plr.DevEnableMouseLock = false -- Shift is sprint, not shift-lock
+	plr.CharacterAdded:Connect(function(char) onCharacter(plr, char) end)
+	plr.CharacterRemoving:Connect(function(char)
+		combatants[char] = nil
+		byPlayer[plr] = nil
+	end)
+	if plr.Character then task.spawn(onCharacter, plr, plr.Character) end
+end
+Players.PlayerAdded:Connect(onPlayer)
+for _, plr in Players:GetPlayers() do task.spawn(onPlayer, plr) end
+Players.PlayerRemoving:Connect(function(plr) byPlayer[plr] = nil end)
+
+-- ---------- training dummies ----------
+local function spawnDummy(name: string, position: Vector3, color: Color3, aggressive: boolean)
+	local ground = workspace:Raycast(position + Vector3.new(0, 50, 0), Vector3.new(0, -200, 0))
+	local y = if ground then ground.Position.Y else 0
+	local home = CFrame.new(position.X, y + 3, position.Z) * CFrame.Angles(0, math.pi, 0)
+	local model = Builder.buildDummy(name, home, color)
+	model.Parent = workspace
+	local c = register(model, nil) :: Combatant
+
+	c.humanoid.Died:Connect(function()
+		task.wait(3)
+		combatants[model] = nil
+		model:Destroy()
+		spawnDummy(name, position, color, aggressive)
+	end)
+
+	if not aggressive then return end
+	task.spawn(function()
+		while model.Parent and c.humanoid.Health > 0 do
+			task.wait(2.2)
+			if c.state ~= "Free" then continue end
+			local target: Combatant? = nil
+			for _, other in byPlayer do
+				if other.humanoid.Health > 0 and (other.root.Position - c.root.Position).Magnitude < 10 then target = other end
+			end
+			if not target then continue end
+			local look = (target.root.Position - c.root.Position) * Vector3.new(1, 0, 1)
+			if look.Magnitude < 0.1 then continue end
+			c.root.CFrame = CFrame.lookAt(c.root.Position, c.root.Position + look)
+			local seq = c.seq
+			fx("Telegraph", c.root.Position + Vector3.new(0, 3.5, 0), model, model, 0.7)
+			task.wait(0.7)
+			if c.seq ~= seq or c.humanoid.Health <= 0 then continue end -- interrupted
+			for _, other in byPlayer do
+				if other.humanoid.Health > 0 and (other.root.Position - c.root.Position).Magnitude <= 8
+					and facing(c, other.root.Position, 110) then
+					applyHit(c, other, 18, 30, 20)
+					if c.state == "Stagger" then break end
+				end
+			end
+		end
+	end)
+end
+
+task.defer(function()
+	local spawnPad = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
+	local origin = if spawnPad then spawnPad.Position else Vector3.zero
+	spawnDummy("Straw Sentinel", origin + Vector3.new(-7, 0, -18), Color3.fromRGB(190, 160, 110), false)
+	spawnDummy("Ashen Duelist", origin + Vector3.new(9, 0, -22), Color3.fromRGB(150, 60, 45), true)
+end)
+]]></ProtectedString></Properties></Item></Item><Item class="StarterPlayer" referent="RBX15"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX14"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript" referent="RBX13"><Properties><string name="Name">OzymandianClient</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Input, prediction, movement, camera, HUD, and presentation for every combatant.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local CollectionService = game:GetService("CollectionService")
+
+local Folder = ReplicatedStorage:WaitForChild("Ozymandian")
+local Shared = Folder:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("CombatConfig") :: ModuleScript)
+local Builder = require(Shared:WaitForChild("ProceduralAssetBuilder") :: ModuleScript)
+local Hitbox = require(Shared:WaitForChild("HitboxModule") :: ModuleScript)
+local Animator = require(Shared:WaitForChild("ProceduralAnimator") :: ModuleScript)
+local Remotes = Folder:WaitForChild("Remotes")
+local ActionRemote = Remotes:WaitForChild("Action") :: RemoteEvent
+local FxRemote = Remotes:WaitForChild("Fx") :: RemoteEvent
+
+local player = Players.LocalPlayer
+
+-- ---------- predicted local state ----------
+local me = {
+	state = "Free", action = nil :: string?, start = os.clock(), startup = 0,
+	combo = 0, comboExpire = 0, rebukeUntil = 0, dodgeDir = Vector3.zero,
+	sprint = false, blockHeld = false, heavyHeld = false, frozenUntil = 0,
+}
+local buffer: { request: string, expires: number }? = nil
+local predicted: { [Instance]: number } = {} -- targets already given predicted feedback
+local trauma, roll = 0, 0
+
+local character: Model? = nil
+local humanoid: Humanoid? = nil
+local rootPart: BasePart? = nil
+local dashForce: LinearVelocity? = nil
+local hitbox: any = nil
+
+local function attr(name: string, default: number): number
+	local value = character and character:GetAttribute(name)
+	return if typeof(value) == "number" then value else default
+end
+
+local function enter(state: string, action: string?, startup: number?)
+	me.state, me.action, me.startup, me.start = state, action, startup or 0, os.clock()
+	if hitbox then hitbox:Stop() end
+end
+
+local function moveDirection(): Vector3
+	local d = if humanoid then humanoid.MoveDirection else Vector3.zero
+	return Vector3.new(d.X, 0, d.Z)
+end
+
+-- Screen freeze + joint micro-pause: stop animation tracks and shift the action clock.
+local function hitStop(duration: number)
+	local h = humanoid
+	if not h or os.clock() < me.frozenUntil then return end
+	me.frozenUntil = os.clock() + duration
+	me.start += duration
+	local animator = h:FindFirstChildOfClass("Animator")
+	local paused: { [AnimationTrack]: number } = {}
+	if animator then
+		for _, track in animator:GetPlayingAnimationTracks() do
+			paused[track] = track.Speed
+			track:AdjustSpeed(0)
+		end
+	end
+	local camera = workspace.CurrentCamera
+	if camera then camera.FieldOfView -= 4 end
+	task.delay(duration, function()
+		for track, speed in paused do track:AdjustSpeed(speed) end
+	end)
+end
+
+-- ---------- requests ----------
+local function tryRequest(request: string): boolean
+	local h, r = humanoid, rootPart
+	if not h or not r or h.Health <= 0 then return false end
+	local now = os.clock()
+	local elapsed = now - me.start
+	local rebuke = request == "Heavy" and now < me.rebukeUntil
+	if not Config.canStart(me.state :: any, request :: any, elapsed, me.action, me.startup, rebuke) then return false end
+	if request ~= "Block" and attr("OZ_Stamina", 100) <= 0 then return false end
+
+	if request == "Light" then
+		local chaining = me.state == "Attack" or now < me.comboExpire
+		me.combo = if chaining then me.combo % Config.Combo.length + 1 else 1
+		enter("Attack", "Light" .. me.combo, Config.Attacks["Light" .. me.combo].startup)
+		table.clear(predicted)
+		ActionRemote:FireServer("Light")
+	elseif request == "Heavy" then
+		me.combo = 0
+		table.clear(predicted)
+		if rebuke then
+			me.rebukeUntil = 0
+			enter("Attack", "Rebuke", Config.Attacks.Rebuke.startup)
+			ActionRemote:FireServer("HeavyStart")
+		else
+			enter("Charge", "Heavy", Config.Attacks.Heavy.startup)
+			ActionRemote:FireServer("HeavyStart")
+		end
+	elseif request == "Dodge" then
+		local dir = moveDirection()
+		me.dodgeDir = if dir.Magnitude > 0.1 then dir.Unit else -r.CFrame.LookVector
+		enter("Dodge")
+		ActionRemote:FireServer("Dodge", me.dodgeDir)
+		Builder.dashWind(r, me.dodgeDir)
+	elseif request == "Slide" then
+		local dir = moveDirection()
+		if not me.sprint or dir.Magnitude < 0.5 or h.FloorMaterial == Enum.Material.Air then return false end
+		me.dodgeDir = dir.Unit
+		enter("Slide")
+		ActionRemote:FireServer("Slide", me.dodgeDir)
+		Builder.dashWind(r, me.dodgeDir)
+	elseif request == "Block" then
+		enter("Block")
+		ActionRemote:FireServer("BlockStart")
+	end
+	return true
+end
+
+local function press(request: string)
+	if tryRequest(request) then
+		buffer = nil
+	else
+		buffer = { request = request, expires = os.clock() + Config.Buffer } -- newest press wins
+	end
+end
+
+local function releaseHeavy()
+	me.heavyHeld = false
+	if me.state ~= "Charge" then return end
+	local held = os.clock() - me.start
+	local startup = math.max(Config.Heavy.minRelease, Config.Attacks.Heavy.startup - held)
+	-- Keep the wind-up pose continuous: begin the attack part-way through its startup.
+	enter("Attack", "Heavy", Config.Attacks.Heavy.startup)
+	me.start -= Config.Attacks.Heavy.startup - startup
+	ActionRemote:FireServer("HeavyRelease")
+end
+
+local function setBlock(held: boolean)
+	me.blockHeld = held
+	if held then
+		press("Block")
+	else
+		ActionRemote:FireServer("BlockEnd")
+		if me.state == "Block" or me.state == "BlockStun" then enter("Free") end
+	end
+end
+
+local function setSprint(held: boolean)
+	me.sprint = held
+	ActionRemote:FireServer(if held then "SprintStart" else "SprintEnd")
+end
+
+local function onInput(key: Enum.KeyCode, mouse: Enum.UserInputType, down: boolean)
+	if mouse == Enum.UserInputType.MouseButton1 or key == Enum.KeyCode.ButtonR1 then
+		if down then press("Light") end
+	elseif mouse == Enum.UserInputType.MouseButton2 or key == Enum.KeyCode.ButtonL1 then
+		setBlock(down)
+	elseif key == Enum.KeyCode.R or key == Enum.KeyCode.ButtonR2 then
+		if down then me.heavyHeld = true; press("Heavy") else releaseHeavy() end
+	elseif key == Enum.KeyCode.Space or key == Enum.KeyCode.ButtonB then
+		if down then press("Dodge") end
+	elseif key == Enum.KeyCode.LeftShift or key == Enum.KeyCode.ButtonL3 then
+		setSprint(down)
+	elseif (key == Enum.KeyCode.C or key == Enum.KeyCode.DPadDown) and down then
+		press("Slide")
+	end
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	-- Default control bindings mark Space, Shift and gamepad buttons as "processed", so only
+	-- left clicks are filtered (those landing on UI). Typing is caught by the TextBox check.
+	if processed and input.UserInputType == Enum.UserInputType.MouseButton1 then return end
+	if UserInputService:GetFocusedTextBox() then return end
+	onInput(input.KeyCode, input.UserInputType, true)
+end)
+UserInputService.InputEnded:Connect(function(input)
+	onInput(input.KeyCode, input.UserInputType, false)
+end)
+
+-- ---------- HUD ----------
+local gui = Instance.new("ScreenGui")
+gui.Name = "OzHud"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function bar(y: number, color: Color3): Frame
+	local back = Instance.new("Frame")
+	back.Size = UDim2.fromOffset(260, 10)
+	back.Position = UDim2.new(0.5, -130, 1, y)
+	back.BackgroundColor3 = Color3.fromRGB(30, 25, 18)
+	back.BorderSizePixel = 0
+	back.Parent = gui
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = color
+	fill.BorderSizePixel = 0
+	fill.Parent = back
+	return fill
+end
+local staminaFill = bar(-110, Color3.fromRGB(110, 190, 90))
+local poiseFill = bar(-96, Color3.fromRGB(227, 168, 87))
+
+if UserInputService.TouchEnabled then
+	local function button(text: string, x: number, y: number, down: () -> (), up: (() -> ())?)
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.fromOffset(64, 64)
+		b.Position = UDim2.new(1, x, 1, y)
+		b.Text = text
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 13
+		b.TextColor3 = Color3.new(1, 1, 1)
+		b.BackgroundColor3 = Color3.fromRGB(40, 32, 22)
+		b.BackgroundTransparency = 0.25
+		b.Parent = gui
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = b
+		b.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.Touch then down() end end)
+		b.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.Touch and up then up() end end)
+	end
+	button("Attack", -170, -170, function() press("Light") end)
+	button("Heavy", -250, -150, function() me.heavyHeld = true; press("Heavy") end, releaseHeavy)
+	button("Block", -170, -250, function() setBlock(true) end, function() setBlock(false) end)
+	button("Dodge", -90, -260, function() press("Dodge") end)
+	button("Sprint", -250, -230, function() setSprint(not me.sprint) end)
+	button("Slide", -330, -150, function() press("Slide") end)
+end
+
+-- ---------- character setup ----------
+local function onCharacter(char: Model)
+	character = char
+	local h = char:WaitForChild("Humanoid") :: Humanoid
+	local r = char:WaitForChild("HumanoidRootPart") :: BasePart
+	humanoid, rootPart, hitbox, buffer = h, r, nil, nil
+	me.sprint, me.blockHeld, me.heavyHeld, me.combo = false, false, false, 0
+	enter("Free")
+	h.UseJumpPower = true
+	h.JumpPower = 0
+	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+
+	local at = Instance.new("Attachment")
+	at.Parent = r
+	local force = Instance.new("LinearVelocity")
+	force.Attachment0 = at
+	force.RelativeTo = Enum.ActuatorRelativeTo.World
+	force.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+	force.PrimaryTangentAxis = Vector3.xAxis
+	force.SecondaryTangentAxis = Vector3.zAxis
+	force.MaxForce = 100000
+	force.Enabled = false
+	force.Parent = r
+	dashForce = force
+
+	-- Server authority wins for interruptions.
+	char:GetAttributeChangedSignal("OZ_Seq"):Connect(function()
+		local state = char:GetAttribute("OZ_State")
+		if state == "Stagger" or state == "BlockStun" then
+			buffer = nil
+			enter(state)
+		elseif state == "Free" and (me.state == "Stagger" or me.state == "BlockStun") then
+			enter("Free")
+		end
+	end)
+
+	local weapon = char:WaitForChild("OzWeapon", 10)
+	if weapon and character == char then
+		weapon:WaitForChild("Blade", 5)
+		hitbox = Hitbox.new(weapon, char, function(target, _, position)
+			local model = target.Parent
+			if not model or predicted[model] then return end
+			if not Config.FriendlyFire and Players:GetPlayerFromCharacter(model :: Model) then return end
+			predicted[model] = os.clock()
+			Builder.sparks(position, Color3.fromRGB(255, 220, 140), 14)
+			hitStop(Config.Hitstop)
+			trauma = math.min(1, trauma + 0.3)
+		end)
+	end
+end
+player.CharacterAdded:Connect(onCharacter)
+if player.Character then task.spawn(onCharacter, player.Character) end
+
+-- ---------- server effects ----------
+FxRemote.OnClientEvent:Connect(function(data)
+	local kind: string, position: Vector3 = data.kind, data.position
+	local target: Model? = data.target
+	local mine = character ~= nil and (target == character or data.attacker == character)
+	if kind == "Hit" then
+		if not (data.attacker == character and target and predicted[target]) then
+			Builder.sparks(position, Color3.fromRGB(255, 200, 120), 14)
+			if mine then hitStop(Config.Hitstop) end
+		end
+		if target then Builder.flash(target, Color3.fromRGB(255, 70, 50), 0.2) end
+		Builder.floatText(position, tostring(data.amount), Color3.fromRGB(255, 225, 160))
+		if target == character then trauma = math.min(1, trauma + 0.6) end
+	elseif kind == "Block" then
+		Builder.sparks(position, Color3.fromRGB(190, 200, 220), 22)
+		Builder.floatText(position, "BLOCK", Color3.fromRGB(190, 200, 220))
+		if target == character then
+			me.rebukeUntil = os.clock() + Config.Parry.rebukeWindow
+			trauma = math.min(1, trauma + 0.35)
+		end
+	elseif kind == "Parry" then
+		Builder.burst(position, Color3.fromRGB(255, 240, 180), 7)
+		Builder.sparks(position, Color3.new(1, 1, 1), 40)
+		Builder.floatText(position, "PARRY!", Color3.fromRGB(255, 240, 150))
+		if target then Builder.flash(target, Color3.fromRGB(255, 245, 200), 0.35) end
+		if mine then hitStop(0.14); trauma = math.min(1, trauma + 0.5) end
+		if target == character then me.rebukeUntil = os.clock() + Config.Parry.rebukeWindow + 0.15 end
+	elseif kind == "GuardBreak" then
+		Builder.burst(position, Color3.fromRGB(255, 90, 40), 5)
+		Builder.floatText(position, "GUARD BREAK", Color3.fromRGB(255, 120, 60))
+	elseif kind == "Stagger" then
+		Builder.floatText(position, "STAGGER", Color3.fromRGB(255, 180, 90))
+	elseif kind == "Telegraph" and target then
+		Builder.flash(target, Color3.fromRGB(255, 40, 20), data.amount)
+		Builder.floatText(position, "!", Color3.fromRGB(255, 60, 40))
+	elseif kind == "Reject" then
+		buffer = nil
+		if me.state ~= "Stagger" then enter("Free") end
+	end
+end)
+
+-- ---------- per-frame simulation ----------
+local rigs: { [Model]: any } = {}
+local remote: { [Model]: { seq: number, at: number } } = {}
+
+RunService.PreSimulation:Connect(function(dt)
+	local now = os.clock()
+	local h, r, char = humanoid, rootPart, character
+	if h and r and char and h.Health > 0 then
+		local elapsed = now - me.start
+		-- timers
+		if me.state == "Attack" and me.action then
+			if elapsed >= Config.total(Config.Attacks[me.action], me.startup) then
+				me.comboExpire = now + Config.Combo.resetAfter
+				enter("Free")
+			end
+		elseif me.state == "Charge" and elapsed >= Config.Heavy.maxCharge then
+			releaseHeavy()
+		elseif me.state == "Dodge" and elapsed >= Config.Dodge.duration then
+			enter("Free")
+		elseif me.state == "Slide" and elapsed >= Config.Slide.duration then
+			enter("Free")
+		elseif me.state == "Stagger" and elapsed >= Config.Stagger.guardBreak + 0.5 then
+			enter("Free")
+		elseif me.state == "BlockStun" and elapsed >= Config.Block.stun then
+			enter(if me.blockHeld then "Block" else "Free")
+		end
+
+		-- input buffer and held block
+		local queued = buffer
+		if queued then
+			if now > queued.expires then
+				buffer = nil
+			elseif tryRequest(queued.request) then
+				buffer = nil
+				if queued.request == "Heavy" and not me.heavyHeld then releaseHeavy() end
+			end
+		elseif me.blockHeld and me.state == "Free" then
+			tryRequest("Block")
+		end
+
+		-- dash / slide velocity
+		local force = dashForce
+		if force then
+			local t = now - me.start
+			local speed = 0
+			if me.state == "Dodge" and t < Config.Dodge.travel then
+				-- linear ease-out whose integral equals Config.Dodge.distance
+				speed = 2 * Config.Dodge.distance / Config.Dodge.travel * (1 - t / Config.Dodge.travel)
+			elseif me.state == "Slide" then
+				speed = Config.Slide.startSpeed + (Config.Slide.endSpeed - Config.Slide.startSpeed) * t / Config.Slide.duration
+			end
+			force.Enabled = speed > 0
+			force.PlaneVelocity = Vector2.new(me.dodgeDir.X, me.dodgeDir.Z) * speed
+		end
+
+		local speeds = { Attack = Config.Move.attack, Charge = Config.Move.charge, Block = Config.Move.block,
+			BlockStun = Config.Move.block, Stagger = Config.Move.stagger }
+		local canSprint = me.sprint and attr("OZ_Stamina", 100) > 0
+		h.WalkSpeed = (speeds :: any)[me.state] or (if canSprint then Config.Move.sprint else Config.Move.walk)
+
+		-- face the camera while fighting so that strafing reads correctly
+		local fighting = me.state == "Attack" or me.state == "Charge" or me.state == "Block" or me.state == "BlockStun"
+		h.AutoRotate = not (fighting or me.state == "Dodge" or me.state == "Slide" or me.state == "Stagger")
+		local camera = workspace.CurrentCamera
+		if fighting and camera then
+			local look = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
+			if look.Magnitude > 0.05 then
+				local goal = CFrame.lookAt(r.Position, r.Position + look)
+				r.CFrame = r.CFrame:Lerp(goal, math.min(1, dt * 14))
+			end
+		end
+	end
+
+	-- pose every combatant (Transform edits are local, so each client does its own)
+	for _, model in CollectionService:GetTagged("OZ_Combatant") do
+		if not model:IsA("Model") or not model:IsDescendantOf(workspace) then continue end
+		local rig = rigs[model]
+		if rig == nil then
+			if not model:FindFirstChild("OzWeapon") then continue end
+			rig = Animator.new(model)
+			if not rig then continue end
+			rigs[model] = rig
+		end
+		local h2 = model:FindFirstChildOfClass("Humanoid")
+		if not h2 or h2.Health <= 0 then continue end
+
+		local view
+		if model == character then
+			view = { state = me.state, action = me.action, t = now - me.start, startup = me.startup,
+				dodgeDir = me.dodgeDir, strafe = not h2.AutoRotate }
+		else
+			local seq = model:GetAttribute("OZ_Seq") or 0
+			local state = model:GetAttribute("OZ_State") or "Free"
+			local info = remote[model]
+			if not info or info.seq ~= seq then
+				info = { seq = seq :: number, at = now }
+				remote[model] = info
+				local otherRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if otherRoot and (state == "Dodge" or state == "Slide") then
+					Builder.dashWind(otherRoot, model:GetAttribute("OZ_Dir") :: any or Vector3.zero)
+				end
+			end
+			view = { state = state :: any, action = model:GetAttribute("OZ_Action") :: any, t = now - info.at,
+				startup = model:GetAttribute("OZ_Startup") :: any or 0,
+				dodgeDir = model:GetAttribute("OZ_Dir") :: any or Vector3.zero, strafe = true }
+		end
+		-- freeze the local pose during hit-stop
+		if not (model == character and now < me.frozenUntil) then
+			rig:update(dt, view)
+		else
+			rig:update(0, view)
+		end
+
+		local blade = model:FindFirstChild("OzWeapon") and (model :: any).OzWeapon:FindFirstChild("Blade")
+		local trail = blade and blade:FindFirstChild("SwingTrail")
+		if trail then
+			local a = view.action and Config.Attacks[view.action]
+			trail.Enabled = view.state == "Attack" and a ~= nil
+				and view.t >= view.startup - 0.03 and view.t <= view.startup + a.active + 0.03
+		end
+	end
+	for model in rigs do
+		if not model:IsDescendantOf(workspace) then
+			rigs[model], remote[model] = nil, nil
+		end
+	end
+end)
+
+-- Blade tracing runs after physics so attachments reflect this frame's pose.
+RunService.PostSimulation:Connect(function()
+	if not hitbox then return end
+	local a = me.action and Config.Attacks[me.action]
+	local t = os.clock() - me.start
+	local live = me.state == "Attack" and a ~= nil and t >= me.startup and t <= me.startup + a.active
+	if live and not hitbox.active then hitbox:Start() elseif not live and hitbox.active then hitbox:Stop() end
+	hitbox:Step()
+end)
+
+-- ---------- camera and HUD ----------
+RunService:BindToRenderStep("OzCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	local camera, r = workspace.CurrentCamera, rootPart
+	if not camera or not r then return end
+	local velocity = camera.CFrame:VectorToObjectSpace(r.AssemblyLinearVelocity)
+	roll += (math.clamp(-velocity.X * 0.09, -3, 3) - roll) * math.min(1, dt * 8)
+	trauma = math.max(0, trauma - dt * 2.2)
+	local shake = trauma * trauma
+	local n = os.clock() * 28
+	camera.CFrame *= CFrame.Angles(
+		math.noise(n, 0, 0) * 0.05 * shake,
+		math.noise(0, n, 0) * 0.05 * shake,
+		math.rad(roll) + math.noise(0, 0, n) * 0.07 * shake)
+	local fov = 70
+	if me.state == "Dodge" or me.state == "Slide" then fov = 82
+	elseif me.sprint and r.AssemblyLinearVelocity.Magnitude > 18 then fov = 78
+	elseif me.state == "Charge" then fov = 63 end
+	camera.FieldOfView += (fov - camera.FieldOfView) * math.min(1, dt * 7)
+
+	staminaFill.Size = UDim2.fromScale(math.clamp(attr("OZ_Stamina", 100) / Config.Stamina.max, 0, 1), 1)
+	poiseFill.Size = UDim2.fromScale(math.clamp(attr("OZ_Poise", 100) / Config.Poise.max, 0, 1), 1)
+end)
+]]></ProtectedString></Properties></Item></Item></Item></roblox>
