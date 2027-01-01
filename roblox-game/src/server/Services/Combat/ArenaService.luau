@@ -318,7 +318,7 @@ function ArenaService.register(definition: Definition)
 
 	local participants: { [Player]: boolean } = {}
 	local arena: Types.Arena = {
-		id = definition.id, center = center, radius = radius,
+		id = definition.id, center = center, radius = radius, entrance = entrance,
 		participants = function()
 			local list: { CombatService.Combatant } = {}
 			for player in participants do

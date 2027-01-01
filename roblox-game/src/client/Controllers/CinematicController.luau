@@ -107,7 +107,7 @@ local function lock()
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.ContextActionPriority.High.Value + 20,
-		Enum.KeyCode.Space, Enum.KeyCode.E, Enum.KeyCode.Q, Enum.KeyCode.Tab, Enum.KeyCode.R, Enum.KeyCode.F,
+		Enum.KeyCode.Space, Enum.KeyCode.X, Enum.KeyCode.E, Enum.KeyCode.Q, Enum.KeyCode.Tab, Enum.KeyCode.R, Enum.KeyCode.F,
 		Enum.KeyCode.G, Enum.KeyCode.C, Enum.KeyCode.I, Enum.KeyCode.M, Enum.KeyCode.J, Enum.KeyCode.LeftShift,
 		Enum.KeyCode.ButtonB, Enum.KeyCode.ButtonX, Enum.KeyCode.ButtonY, Enum.KeyCode.ButtonR1,
 		Enum.KeyCode.ButtonR2, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR3)

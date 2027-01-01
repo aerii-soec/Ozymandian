@@ -11,13 +11,13 @@ local Rig = require(AI.VoxelRig)
 
 type Boss = Types.Boss
 
-local FEATHER = Color3.fromRGB(74, 58, 82)
-local FEATHER_DARK = Color3.fromRGB(46, 38, 54)
-local FEATHER_EDGE = Color3.fromRGB(150, 70, 52)
-local HIDE = Color3.fromRGB(150, 110, 100)
+local FEATHER = Color3.fromRGB(90, 52, 45)
+local FEATHER_DARK = Color3.fromRGB(46, 28, 27)
+local FEATHER_EDGE = Color3.fromRGB(162, 74, 44)
+local HIDE = Color3.fromRGB(106, 49, 39)
 local BONE = Color3.fromRGB(216, 202, 168)
 local GOLD = Color3.fromRGB(196, 150, 60)
-local GLOW = Color3.fromRGB(96, 240, 200)
+local GLOW = Color3.fromRGB(255, 181, 49)
 
 local DIVES = 3
 local DIVE_EVERY = 2.2
@@ -32,30 +32,94 @@ local v = Vector3.new
 
 -- `side` is -1 or 1; `span` scales the whole wing; `drop` angles it toward the ground.
 local function wing(name: string, side: number, root: Vector3, span: number, drop: number): Rig.BoneSpec
-	local box, limb = Rig.box, Rig.limb
 	local function out(x: number, y: number, z: number): Vector3
 		return root + v(side * x * span, (y - x * drop) * span, z * span)
 	end
-	local solids: { Rig.Solid } = {
-		limb(out(0, 0, 0), out(9, 3, -1), 1.5, 1.1, HIDE),
-		limb(out(9, 3, -1), out(20, 2, 2), 1.1, 0.7, BONE),
+	local details: { Rig.Detail } = {}
+	local elbow = out(9, 7.7, -1.6)
+	local tip = out(20, 3.6, 0.3)
+	local solids = {
+		Rig.limb(root, elbow, 1.6, 1.2, FEATHER_DARK),
+		Rig.limb(elbow, tip, 1.2, 0.65, HIDE),
 	}
-	-- flight feathers: a ragged row hanging behind the arm, longest at the tip
-	for i = 1, 9 do
-		local x = i * 2.15
-		local y = if x < 9 then x / 3 else 3 - (x - 9) / 11
-		local length = 4 + i * 0.7 + (i % 2) * 1.5
-		table.insert(solids, box(out(x, y - 0.4, length / 2), v(2 * span, 1, length * span), if i % 2 == 0 then FEATHER else FEATHER_DARK))
-		table.insert(solids, box(out(x, y - 0.4, length + 0.4), v(1.2 * span, 1, 1.6 * span), FEATHER_EDGE))
+	local cloth, metal = Enum.Material.Fabric, Enum.Material.Metal
+	-- A curved leading edge and overlapping rows of flight feathers. All
+	-- three layers follow the existing wing bone, including during dives.
+	for i = 0, 12 do
+		local x = 1.5 + i * 1.48
+		local y = if x < 9 then x * 0.85 else 7.7 - (x - 9) * 0.38
+		local z = -1.6 + math.abs(x - 9) * 0.17
+		local rag = (i * 7 % 5) * 0.5
+		local start = out(x, y, z)
+		local finish = out(x * 1.26 + 0.5, y - 5.8 - rag - 3*math.sin(i*0.25), z + 3.8 + rag)
+		local tone = if i%3 == 1 then FEATHER else (if i%3 == 2 then FEATHER_EDGE else HIDE)
+		table.insert(details, Rig.strip(start, finish, 2.46*span, 0.93*span, tone, cloth, true))
+		local mid = start:Lerp(finish, 0.64)
+		table.insert(details, Rig.strip(mid, finish + v(side*0.6,-0.8,0.4), 1.32*span, 0.54*span, FEATHER_DARK, cloth, true))
+		table.insert(details, Rig.strip(out(x, y+0.28, z-0.54), out(x+1.8, y-2.5-rag*0.42, z+0.38),
+			2*span, 1.16*span, if i%2 == 1 then FEATHER else FEATHER_DARK, cloth, true))
+		if i%3 == 1 then
+			table.insert(details, Rig.strip(out(x, y+0.25, z-1.22), out(x+0.6, y-1.7, z-0.92), 0.22, 0.26, GOLD, metal))
+		end
 	end
-	return {
-		name = name, pivot = root, solids = solids,
-		details = { Rig.detail(v(0.5, 0.5, 2.4), CFrame.new(out(9.4, 3.8, -2.4)), BONE, Enum.Material.Marble) },
-	}
+	table.insert(details, Rig.strip(elbow, out(10.6, 9.7, -2.2), 0.9, 1.3, BONE, Enum.Material.Marble, true))
+	return { name = name, pivot = root, solids = solids, details = details }
 end
 
 local function build(home: CFrame, health: number): Rig.Rig
 	local box, ball, limb, detail = Rig.box, Rig.ball, Rig.limb, Rig.detail
+	local metal, ivory, cloth = Enum.Material.Metal, Enum.Material.Marble, Enum.Material.Fabric
+	local crest: { Rig.Detail } = {}
+	local mantle: { Rig.Detail } = {}
+	local feet: { Rig.Detail } = {}
+	local function sun(angle: number, radius: number): Vector3
+		return v(math.cos(angle)*radius, 15+math.sin(angle)*radius, -4.5)
+	end
+	-- The broken solar reliquary sits behind the neck, attached to the hump.
+	for i = 0, 13 do
+		local a, b = i * math.pi/14, (i+1) * math.pi/14
+		table.insert(mantle, Rig.strip(sun(a, 5), sun(b, 5), 0.26, 0.26, GOLD, metal))
+		table.insert(mantle, Rig.strip(sun(a, 3.3), sun(b, 3.3), 0.19, 0.19, GOLD, metal))
+		table.insert(mantle, Rig.strip(sun(a, 3.2), sun(a, if i%2 == 1 then 7.2 else 5.8), 0.25, 0.38, GOLD, metal, true))
+	end
+	for _, sign in { -1, 1 } do
+		local eye = CFrame.new(sign*1.75, 15.9, -12.27) * CFrame.Angles(0,-sign*0.82,0)
+		table.insert(crest, detail(v(1.72, 1.55, 0.53), eye, FEATHER_DARK, ivory))
+		local pupil = detail(v(0.66, 0.67, 0.55), eye * CFrame.new(0,0,-0.32), GLOW)
+		pupil.shape = Enum.PartType.Ball
+		table.insert(crest, pupil)
+		table.insert(crest, detail(v(2.18,0.51,0.84), eye * CFrame.new(0,0.81,0) * CFrame.Angles(0,0,sign*0.2), BONE, ivory))
+		for i = 0, 5 do
+			local x = sign * (1.2 + (i%3)*0.53)
+			table.insert(crest, Rig.strip(v(x, 10.5+i*0.8, -4.7-i*0.71), v(x*1.5, 13.6+i*0.8, -1.9-i*0.8),
+				1.38, 1.46, if i%2 == 0 then FEATHER else HIDE, cloth, true))
+			table.insert(mantle, Rig.strip(v(sign*(i*0.54), 9.9, -5.2+i*0.27), v(sign*(i*0.85), 4.3+i*0.7, -5.6+i*0.14),
+				1.16, 1.47, if i%2 == 0 then FEATHER_DARK else FEATHER, cloth, true))
+		end
+		-- Two draped chains, with an ankh suspended below.
+		for j = 0, 1 do
+			local last = v(0, 6.6+j*1.3, -6.4)
+			for i = 1, 5 do
+				local nextLink = v(sign*i*0.69, 6.6+j*1.3+0.128*i*i, -6.4+0.07*i*i)
+				table.insert(mantle, Rig.strip(last, nextLink, 0.2, 0.24, GOLD, metal))
+				table.insert(mantle, detail(v(0.37,0.42,0.31), CFrame.new(nextLink)*CFrame.Angles(0,0,0.78), GOLD, metal))
+				last = nextLink
+			end
+		end
+		for i = -1, 1 do
+			local endToe = v(3.1*sign+i*1.56,0.95,-4.9+math.abs(i))
+			table.insert(feet, Rig.strip(v(3*sign, 1.1, -0.5), endToe, 0.75, 0.74, GOLD, metal))
+			table.insert(feet, Rig.strip(endToe, endToe+v(0,-0.87,-1.2), 0.47, 0.9, BONE, ivory, true))
+		end
+	end
+	table.insert(mantle, detail(v(0.42,2.78,0.34), CFrame.new(0,5.33,-6.41), GOLD, metal))
+	table.insert(mantle, detail(v(2.04,0.42,0.34), CFrame.new(0,5.77,-6.41), GOLD, metal))
+	table.insert(mantle, detail(v(1.1,1.1,0.45), CFrame.new(0,6.92,-6.43)*CFrame.Angles(0,0,0.78), GOLD, metal))
+	local beak = Color3.fromRGB(169, 125, 82)
+	table.insert(crest, Rig.strip(v(0,15.6,-12),v(0,15.2,-15.45),2.28,1.6,beak,ivory))
+	table.insert(crest, Rig.strip(v(0,15.54,-15.15),v(0,13.67,-16.1),1.38,1.64,beak,ivory,true))
+	table.insert(crest, Rig.strip(v(0,14.43,-12),v(0,12.38,-14.82),1.64,0.75,FEATHER_DARK,ivory))
+	table.insert(crest, Rig.strip(v(0,14.61,-12.44),v(0,12.97,-14.68),1.26,0.5,HIDE,cloth))
 	local specs: { Rig.BoneSpec } = {
 		{
 			name = "Body", pivot = v(0, 8, 0),
@@ -65,37 +129,22 @@ local function build(home: CFrame, health: number): Rig.Rig
 				ball(v(0, 7, -3.5), v(5.5, 5, 4), HIDE),
 				box(v(0, 9.5, 2), v(1.4, 4, 8), BONE),
 			},
-			details = {
-				-- the ankh branded on its breast
-				detail(v(0.6, 2.8, 0.4), CFrame.new(0, 6.4, -5.6), GOLD),
-				detail(v(2.4, 0.6, 0.4), CFrame.new(0, 7.4, -5.6), GOLD),
-				detail(v(1.6, 0.5, 0.4), CFrame.new(0, 9.3, -5.6), GOLD),
-				detail(v(0.5, 1.4, 0.4), CFrame.new(-0.8, 8.6, -5.6), GOLD),
-				detail(v(0.5, 1.4, 0.4), CFrame.new(0.8, 8.6, -5.6), GOLD),
-			},
+			details = mantle,
 		},
 		{
 			name = "Head", pivot = v(0, 10, -4),
 			solids = {
 				limb(v(0, 10, -4), v(0, 15, -7), 2, 1.3, HIDE),
 				limb(v(0, 15, -7), v(0, 15.5, -10), 1.3, 1.5, HIDE),
-				ball(v(0, 10.8, -4.6), v(6, 3.5, 4), BONE), -- ruff
-				ball(v(0, 16, -11), v(4, 4, 4.5), BONE),
-				box(v(0, 17.6, -11.5), v(4.4, 1, 2.5), FEATHER_DARK), -- brow
-				limb(v(0, 16, -12.5), v(0, 15.4, -16), 1.2, 0.7, GOLD), -- hooked beak
-				limb(v(0, 15.4, -16), v(0, 13.4, -16.4), 0.8, 0.4, GOLD),
-				limb(v(0, 14, -12), v(0, 13.6, -14.8), 0.8, 0.5, GOLD),
+				ball(v(0, 10.8, -4.6), v(6, 4, 4), FEATHER_DARK),
+				ball(v(0, 16, -11), v(4, 3.9, 4.5), BONE),
 			},
-			details = {
-				detail(v(0.4, 0.9, 1.1), CFrame.new(-2.1, 16.4, -11.8), GLOW),
-				detail(v(0.4, 0.9, 1.1), CFrame.new(2.1, 16.4, -11.8), GLOW),
-				detail(v(0.5, 3, 1.2), CFrame.new(0, 19.2, -9.8) * CFrame.Angles(0.7, 0, 0), FEATHER_EDGE, Enum.Material.Fabric),
-			},
+			details = crest,
 		},
 		wing("WingUL", -1, v(-3, 11, -1), 1, -0.12),
 		wing("WingUR", 1, v(3, 11, -1), 1, -0.12),
-		wing("WingLL", -1, v(-3, 8, 2), 0.7, 0.2),
-		wing("WingLR", 1, v(3, 8, 2), 0.7, 0.2),
+		wing("WingLL", -1, v(-3, 8, 1), 0.78, 0.25),
+		wing("WingLR", 1, v(3, 8, 1), 0.78, 0.25),
 		{
 			name = "Tail", pivot = v(0, 8, 5), details = {},
 			solids = {
@@ -107,7 +156,7 @@ local function build(home: CFrame, health: number): Rig.Rig
 			},
 		},
 		{
-			name = "Legs", pivot = v(0, 6, 0), details = {},
+			name = "Legs", pivot = v(0, 6, 0), details = feet,
 			solids = {
 				limb(v(-2.5, 6, 0), v(-3, 3, 1), 1.4, 0.9, HIDE),
 				limb(v(-3, 3, 1), v(-3, 0.8, -0.5), 0.8, 0.8, GOLD),
@@ -169,7 +218,7 @@ local function pose(boss: Boss, now: number): { [string]: CFrame }
 		WingUR = wingPose(1, false),
 		WingLL = wingPose(-1, true),
 		WingLR = wingPose(1, true),
-		Head = CFrame.Angles(neck, math.sin(now * 0.9) * 0.15, 0),
+		Head = CFrame.Angles(neck, math.sin(now * 0.9) * (if cast then 0.1 else 0.34), 0),
 		Tail = CFrame.Angles(beat * 0.08, math.sin(now * 1.1) * 0.1, 0),
 		Legs = CFrame.Angles(if airborne then -0.7 else 0, 0, 0),
 		Body = CFrame.Angles(if boss.state == "Staggered" then -0.2 else 0, 0, 0),

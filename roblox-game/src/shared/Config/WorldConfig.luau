@@ -76,7 +76,7 @@ WorldConfig.Lock = {
 
 WorldConfig.Prompt = { distance = 16, hold = 0.6 }
 
--- Near an enemy or inside the court, Space rolls; elsewhere it jumps.
+-- Near a hostile or in an arena, show the additional touch attack buttons.
 WorldConfig.CombatZone = { enemyRange = 14, courtMargin = 10 }
 
 return WorldConfig

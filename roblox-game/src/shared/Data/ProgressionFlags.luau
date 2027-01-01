@@ -157,6 +157,11 @@ function ProgressionFlags.sanitize(raw: unknown): Progression
 		movementUnlocks = flags(data.movementUnlocks, base.movementUnlocks),
 		endingChosen = if type(data.endingChosen) == "string" then data.endingChosen else "",
 	}
+	-- Recover the full Sand-Strider reward from an older or partially saved victory.
+	if result.bossesDefeated.khem_ra or result.movementUnlocks.dashUnlocked then
+		result.movementUnlocks.dashUnlocked = true
+		result.movementUnlocks.airDashUnlocked = true
+	end
 	for bossId, region in unlockGraph do
 		if (result.bossesDefeated :: any)[bossId] then
 			(result.regionsUnlocked :: any)[region] = true

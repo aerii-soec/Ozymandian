@@ -102,6 +102,7 @@ local function onDied(player: Player, state: State, c: CombatService.Combatant)
 end
 
 local function onCharacter(player: Player, character: Model)
+	airDashed[player] = nil
 	local state = states[player]
 	if not state then
 		return
@@ -224,13 +225,14 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 	c.ack = math.max(c.ack, seq)
 
 	-- A roll or slide needs something to push off from.
-	if (intent == "Dodge" or intent == "Slide") and not Guard.groundBelow(c.model, c.humanoid, c.root) then
+	local airborne = (intent == "Dodge" or intent == "Slide")
+		and (c.humanoid.FloorMaterial == Enum.Material.Air or not Guard.groundBelow(c.model, c.humanoid, c.root))
+	if airborne then
 		-- Sand-Strider allows a single dash per jump
 		if intent ~= "Dodge" or airDashed[player] or player:GetAttribute("OZ_Unlock_airDash") ~= true then
 			c.rejected, c.dirty = true, true
 			return
 		end
-		airDashed[player] = true
 	end
 	local now = os.clock()
 	-- Stun, stagger and recovery reject the packet outright (nothing is buffered).
@@ -238,7 +240,14 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 		c.rejected, c.dirty = true, true
 		return
 	end
-	if SM.send(m, intent, direction, now) ~= "Executed" then
+	if SM.send(m, intent, direction, now, airborne) == "Executed" then
+		if airborne then
+			airDashed[player] = true
+		end
+	else
+		if airborne then
+			c.rejected = true
+		end
 		c.dirty = true -- tell the client what we actually are
 	end
 end
@@ -294,9 +303,11 @@ local function step(dt: number)
 		local character, humanoid, root = ownedRoot(player)
 		local c = CombatService.combatantOf(player)
 		if character and humanoid and root and humanoid.Health > 0 and c and c.machine then
+			if airDashed[player] and humanoid.FloorMaterial ~= Enum.Material.Air and Guard.groundBelow(character, humanoid, root) then
+				airDashed[player] = nil
+			end
 			if trackGround and Guard.groundBelow(character, humanoid, root) then
 				state.safe = root.Position
-				airDashed[player] = nil
 			end
 			drink(player, c, c.machine, now)
 		end

@@ -42,6 +42,7 @@ export type PhaseMachine = { phases: { Phase }, index: number }
 
 -- What a boss may ask of the arena it lives in.
 export type Arena = {
+	entrance: Vector3?,
 	id: string,
 	center: Vector3, -- on the floor
 	radius: number,

@@ -106,6 +106,22 @@ local cubes = #khem.rig.cubes
 print("      khem parts: " .. cubes .. "   ankh parts: " .. #ankh.rig.cubes)
 check(cubes > 100 and cubes < 1500 and #ankh.rig.cubes < 1500, "boss rigs stay within a sane part budget")
 
+local function named(folder, name)
+	local n = 0
+	for _, p in folder:GetDescendants() do
+		if p.Name == name then n += 1 end
+	end
+	return n
+end
+check(named(workspace, "SunStandard") == 2 and named(workspace, "Fang") >= 12, "arch and leviathan frame the arenas")
+local feathers = 0
+for _, part in ankh.rig.cubes do
+	if part.Shape == Enum.PartType.Wedge then
+		assert(not part.CanQuery and not part.CanCollide)
+		feathers += 1
+	end
+end
+check(feathers >= 140, "layered feathers do not change hit queries")
 local function enter(id)
 	local record = Arenas.get(id)
 	local d = record.definition
@@ -199,6 +215,8 @@ check(not data().Progression.bossesDefeated.khem_ra, "rewards wait for the disso
 local essence = data().Essence
 run(6, heal)
 check(data().Progression.bossesDefeated.khem_ra, "the kill is recorded")
+local guide = alice.PlayerGui.OzFirstSteps
+check(guide.Enabled and guide.Guide.Objective.Text == "Sand-Strider", "victory teaches the air dash")
 check(data().Progression.movementUnlocks.dashUnlocked and alice:GetAttribute("OZ_Unlock_dash") == true, "Sand-Strider is granted")
 check(Progress:HasFlag("movementUnlocks.dashUnlocked") and Progress:HasFlag("bossesDefeated.khem_ra", alice), "HasFlag")
 check(Arenas.boss("GatesOfDustArena") == nil and Arenas.get("GatesOfDustArena").gate.Parent == nil, "gates open, boss gone")
@@ -241,6 +259,9 @@ check(data().Progression.regionsUnlocked.Region3, "a kindled shrine keeps its re
 -- the record survives a save round trip
 local copy = Schema.clone(data()); Schema.sanitize(copy)
 check(copy.Progression.bossesDefeated.ankh_vor and copy.Progression.movementUnlocks.dashUnlocked, "sanitize keeps progression")
+copy.Progression.movementUnlocks = {}
+Schema.sanitize(copy)
+check(copy.Progression.movementUnlocks.dashUnlocked and copy.Progression.movementUnlocks.airDashUnlocked, "older victories restore both movement rewards")
 Flags.newJourney(copy.Progression)
 check(not copy.Progression.bossesDefeated.khem_ra and copy.Progression.movementUnlocks.dashUnlocked, "NG+ keeps the dash")
 
@@ -252,4 +273,5 @@ if remaining > 0 then
 	for s in SIM.signals do for _, f in s.list do print("      left:", debug.info(f, "sl")) end end
 end
 check(remaining <= 0, "teardown releases connections: " .. remaining)
+check(next(SIM.bound) == nil and next(SIM.actions) == nil, "intro camera and controller bindings released")
 print(checks .. " boss checks passed")

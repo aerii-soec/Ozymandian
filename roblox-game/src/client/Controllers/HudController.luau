@@ -213,7 +213,7 @@ function HudController.Init()
 
 	local hint = text(gui, UDim2.fromOffset(640, 20), UDim2.new(1, -650, 0, 12), 16)
 	hint.TextXAlignment = Enum.TextXAlignment.Right
-	hint.Text = "Q lock · E examine · J journal · LMB combo · R heavy · RMB block · Space jump/roll · Shift sprint · I gear"
+	hint.Text = "Q lock · E examine · J journal · LMB combo · R heavy · RMB block · Space jump · X roll · Shift sprint · I gear"
 	hint.Visible = not touch
 	task.delay(20, function()
 		TweenService:Create(hint, TweenInfo.new(2), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()

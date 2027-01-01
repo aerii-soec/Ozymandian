@@ -15,4 +15,12 @@ function ArenaKit.part(parent: Instance, name: string, size: Vector3, cframe: CF
 	return p
 end
 
+-- Backdrops never add cover, block a gate or intercept a lock-on ray.
+function ArenaKit.decor(parent: Instance, name: string, size: Vector3, frame: CFrame, color: Color3, material: Enum.Material): Part
+	local p = ArenaKit.part(parent, name, size, frame, color, material)
+	p.CanCollide = false
+	p.CanQuery = false
+	return p
+end
+
 return ArenaKit

@@ -1,5 +1,5 @@
 --!strict
--- The Sunken Throne. Judges inventory, kills and quest flags, plays one of three endings, and turns the
+-- The Sunken Throne. Judges inventory, kills and quest flags, plays one of four endings, and turns the
 -- world over into New Game+.
 --
 -- The whole rollover is committed to the profile the moment an ending is chosen, so leaving during the
@@ -36,6 +36,38 @@ local pending: { [Player]: string } = {} -- ending awaiting "Continue"
 
 local EndingService = {}
 
+-- A shared server opening a border doesn't count as a personal victory.
+local roads = {
+	{ "Threshold", "CourtGate", "Pilgrim" },
+	{ "Aethelgard" }, { "Forges" }, { "Orrery" }, { "Necropolis" },
+}
+
+local function flames(data: Types.ProfileData): number
+	local count = 0
+	for _, shrines in roads do
+		for _, id in shrines do
+			if data.DiscoveredLocations["Monolith:" .. id] then
+				count += 1
+				break
+			end
+		end
+	end
+	return count
+end
+
+-- Storage is reversible. Depositing a memory must not invalidate a throne choice.
+local function hasMemory(data: Types.ProfileData, id: string): boolean
+	if ProfileSchema.countItem(data, id) > 0 then
+		return true
+	end
+	for _, slot in data.Storage do
+		if slot.itemId == id then
+			return true
+		end
+	end
+	return false
+end
+
 -- Can this ending be chosen, and if not, what is missing?
 function EndingService.evaluate(data: Types.ProfileData, id: string): (boolean, string?)
 	if not data.Quest.kills[StoryConfig.Colossus.id] then
@@ -48,10 +80,20 @@ function EndingService.evaluate(data: Types.ProfileData, id: string): (boolean, 
 			return true, nil
 		end
 		return false, "You do not know how a lamp ends (ask the astrologer, or the maiden)"
+	elseif id == "FiveDawns" then
+		local wins = data.Progression.bossesDefeated
+		if not wins.khem_ra or not wins.ankh_vor then
+			return false, if not wins.khem_ra then "Defeat Khem-Ra" else "Defeat Ankh-Vor"
+		end
+		local lit = flames(data)
+		if lit < #roads then
+			return false, `Kindle a monolith in each region ({lit}/5)`
+		end
+		return true, nil
 	elseif id == "NewSovereign" then
 		local held = 0
 		for _, remembrance in Lore.Remembrances do
-			if ProfileSchema.countItem(data, remembrance) > 0 then
+			if hasMemory(data, remembrance) then
 				held += 1
 			end
 		end
@@ -77,7 +119,9 @@ end
 local function statistics(data: Types.ProfileData): DialogueTypes.EndingStats
 	local remembrances = 0
 	for _, remembrance in Lore.Remembrances do
-		remembrances += ProfileSchema.countItem(data, remembrance)
+		if hasMemory(data, remembrance) then
+			remembrances += 1
+		end
 	end
 	local a = Formulas.attribute
 	return {
@@ -214,7 +258,7 @@ function EndingService.approach(player: Player)
 	table.insert(choices, { id = "leave", text = "Step back", locked = false })
 	QuestService.prompt(player, {
 		speaker = "The Sunken Throne", title = "where the noon is kept",
-		text = "The chair is still warm. Beneath it the Sun Core turns over, slowly, like a sleeper. It is waiting to be told what to do.",
+		text = "Beneath the warm stone, the Sun Core turns. Choosing an ending begins a new journey and resets bosses, shrines and Remembrances.",
 		voice = "VO_Throne", pitch = 0.5, focus = throne.Position, choices = choices,
 	}, function(choiceId)
 		if choiceId ~= "leave" then

@@ -36,6 +36,15 @@ local character = CLIENT("CharacterController")
 local l = character.get()
 check(l ~= nil and l.trace ~= nil, "client boots and finds its weapon")
 
+local guide = gui.OzFirstSteps
+check(guide.Enabled and gui.OzCompass.Strip:FindFirstChild("Guide"), "new players see the first step and compass star")
+local DataService = LOAD("DataService")
+local function discover(flag)
+	DataService.update(player, function(d) d.DiscoveredLocations[flag] = true return true end)
+	run(0.25)
+end
+discover("Monolith:Threshold")
+check(guide.Guide.Objective.Text == "Approach the Straw Sentinel", "kindling leads to practice")
 local function key(code, down)
 	local input = { KeyCode = code, UserInputType = Enum.UserInputType.Keyboard }
 	if down then UIS.InputBegan:Fire(input, false) else UIS.InputEnded:Fire(input) end
@@ -56,6 +65,14 @@ check(l.machine.state ~= "Dodging", "Space away from enemies is left to jumping"
 key(Enum.KeyCode.Space, false)
 char:PivotTo(CFrame.new(-9, 3, -12)); run(0.1) -- beside the straw dummy
 key(Enum.KeyCode.Space, true); run(0.1)
+check(l.machine.state ~= "Dodging", "Space remains jump in combat")
+key(Enum.KeyCode.Space, false)
+humanoid.MoveDirection = Vector3.new(1, 0, 0)
+UIS.InputBegan:Fire({ KeyCode = Enum.KeyCode.X, UserInputType = Enum.UserInputType.Keyboard }, true)
+run(0.05)
+check(l.machine.state ~= "Dodging", "UI-consumed X does not dodge")
+key(Enum.KeyCode.X, true); run(0.1)
+humanoid.MoveDirection = Vector3.zero
 check(l.machine.state == "Dodging" and l.dash.Enabled and server() == "Dodging", "dodge roll moves the character")
 check(l.machine.stamina <= 80, "stamina spent and synced")
 run(1)
@@ -67,6 +84,14 @@ key(Enum.KeyCode.R, true); run(0.9); key(Enum.KeyCode.R, false); run(0.1)
 check(l.machine.action == "Heavy" and l.machine.motion > 1.9, "charged heavy")
 run(2)
 
+check(guide.Guide.Objective.Text == "Read the Pedestal", "strike, guard and roll count in any order")
+discover("Pedestal")
+check(guide.Guide.Objective.Text == "Find the Pilgrim's Spear", "verse leads to first weapon")
+discover("Loot:spear")
+check(guide.Guide.Objective.Text == "The Gates of Dust", "weapon leads to Khem-Ra")
+guide.Guide.Dismiss.Activated:Fire()
+run(0.1)
+check(not guide.Enabled and not gui.OzCompass.Strip:FindFirstChild("Guide"), "dismissal removes the guide and its marker")
 -- Walk into the arena and survive a while with everything rendering.
 humanoid.MoveDirection = Vector3.zero
 local boss = workspace:FindFirstChild("OZYMANDIAS")
@@ -149,6 +174,22 @@ character.send("Dodge"); run(0.05)
 check(l.machine.action == "Roll" and l.dodgeDirection == "Right" and l.dash.Enabled and l.dash.PlaneVelocity.X > 20, "directional roll to the right")
 check(char:GetAttribute("OZ_Action") == "Roll", "server agrees on the roll")
 humanoid.MoveDirection = Vector3.zero; run(1.5)
+local function jump()
+	char:PivotTo(CFrame.new(60, 12, 60))
+	humanoid.FloorMaterial = Enum.Material.Air
+	key(Enum.KeyCode.X, true); run(0.05)
+end
+jump()
+check(server() ~= "Dodging" and not l.dash.Enabled, "air dodge requires Sand-Strider")
+SERVER("Services/Progression/ProgressionService"):GrantMovementUnlock("dash", player)
+run(1)
+jump()
+check(server() == "Dodging" and l.dash.Enabled, "Sand-Strider works away from enemies")
+run(1.5); jump()
+check(server() ~= "Dodging" and not l.dash.Enabled, "only one dash per jump")
+char:PivotTo(CFrame.new(60, 3, 60)); humanoid.FloorMaterial = Enum.Material.Sand
+run(0.1); jump()
+check(server() == "Dodging" and l.dash.Enabled, "brief landing restores air dash without any ground input")
 humanoid:TakeDamage(1000); run(1)
 check(l.machine.state == "Dead", "client shows death")
 print(`{checks} client/server checks passed ({SIM.sent} inputs sent)`)

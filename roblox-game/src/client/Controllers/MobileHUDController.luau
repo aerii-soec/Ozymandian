@@ -170,7 +170,10 @@ local function update()
 			b.Visible = combat
 		end
 	end
-	buttons.Jump.Visible = not combat
+	buttons.Jump.Visible = true
+	buttons.Roll.Visible = true
+	buttons.Roll.Text = if l and l.humanoid.FloorMaterial == Enum.Material.Air
+		and player:GetAttribute("OZ_Unlock_airDash") then "DASH" else "ROLL"
 	local verb = InteractionController.current()
 	buttons.Examine.Visible = verb ~= nil
 	buttons.Examine.Text = if verb then string.upper(verb) else ""

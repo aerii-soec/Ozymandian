@@ -453,7 +453,7 @@ end
 local function home(boss: Boss)
 	boss.position = boss.arena.center
 	boss.altitude = 0
-	boss.facing = Vector3.new(0, 0, 1)
+	boss.facing = boss.arena.entrance or Vector3.new(0, 0, 1)
 	boss.posture = 0
 	boss.nextCast = 0
 	table.clear(boss.cooldowns)

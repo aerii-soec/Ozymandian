@@ -19,6 +19,7 @@ local GOLD = Color3.fromRGB(214, 176, 104)
 local PARCHMENT = Color3.fromRGB(238, 224, 192)
 local INK = Color3.fromRGB(18, 14, 10)
 local CAMERA_SECONDS = 3.4
+local INTRO_CAMERA = "OzStoryBossCamera"
 local GHOST_RATE = 0.35 -- fraction of the bar per second
 
 local player = Players.LocalPlayer
@@ -78,6 +79,7 @@ end
 local function releaseCamera()
 	if cameraHeld then
 		cameraHeld = false
+		RunService:UnbindFromRenderStep(INTRO_CAMERA)
 		player:SetAttribute("OZ_Cinematic", nil)
 		local camera = workspace.CurrentCamera
 		if camera then
@@ -101,15 +103,20 @@ local function frameBoss(model: Model)
 		return
 	end
 	local direction = toBoss.Unit
-	local focus = theirs.Position + Vector3.new(0, 8, 0)
-	local start = CFrame.lookAt(from - direction * 10 + Vector3.new(6, 5, 0), focus)
-	local finish = CFrame.lookAt(theirs.Position - direction * 34 + Vector3.new(0, 7, 0), focus)
+	-- Look up from the sand. Show the sword in profile and leave room for the upper wings.
+	local bird = model:GetAttribute("OZ_StoryBoss") == "ankh_vor"
+	local side = direction:Cross(Vector3.yAxis)
+	local aspect = camera.ViewportSize.X / math.max(camera.ViewportSize.Y, 1)
+	local distance = math.clamp((if bird then 50 else 43) / aspect, 36, 53)
+	local focus = theirs.Position + Vector3.new(0, if bird then 4 else 9, 0)
+	local start = CFrame.lookAt(from - direction * 7 + side * 4 + Vector3.new(0, 1, 0), focus)
+	local finish = CFrame.lookAt(theirs.Position - direction * distance + side * (if bird then 10 else 13), focus)
 	cameraHeld = true
 	player:SetAttribute("OZ_Cinematic", true)
 	camera.CameraType = Enum.CameraType.Scriptable
 	camera.CFrame = start
 	local began = os.clock()
-	card:Add(RunService.Heartbeat:Connect(function()
+	RunService:BindToRenderStep(INTRO_CAMERA, Enum.RenderPriority.Camera.Value + 4, function()
 		if not cameraHeld then
 			return
 		end
@@ -118,7 +125,7 @@ local function frameBoss(model: Model)
 		if os.clock() - began >= CAMERA_SECONDS then
 			releaseCamera()
 		end
-	end), nil, "camera")
+	end)
 end
 
 local function fadeCard(visible: boolean)
@@ -234,9 +241,11 @@ function BossHUDController.Init()
 	panel = frame(gui, UDim2.new(), UDim2.new(), INK, 1)
 	scale = HUDLayout.apply(panel, "Boss", UserInputService.TouchEnabled)
 	panel.Visible = false
-	title = label(panel, UDim2.fromOffset(0, 6), UDim2.new(1, 0, 0, 22), 20, PARCHMENT)
+	title = label(panel, UDim2.fromOffset(0, 6), UDim2.new(0.65, 0, 0, 22), 20, PARCHMENT)
+	title.TextScaled = true
 	title.TextXAlignment = Enum.TextXAlignment.Left
-	status = label(panel, UDim2.fromOffset(0, 6), UDim2.new(1, 0, 0, 22), 15, GOLD)
+	status = label(panel, UDim2.new(0.67, 0, 0, 6), UDim2.new(0.33, 0, 0, 22), 15, GOLD)
+	status.TextScaled = true
 	status.TextXAlignment = Enum.TextXAlignment.Right
 	track = frame(panel, UDim2.fromOffset(0, 32), UDim2.new(1, 0, 0, 12), INK, 0.15)
 	local stroke = Instance.new("UIStroke")

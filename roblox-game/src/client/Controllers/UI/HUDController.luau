@@ -291,17 +291,17 @@ local function panel(name: string, isTouch: boolean): Frame
 	return f
 end
 
-local function slot(parent: Instance, name: string, x: number, y: number, hint: string)
+local function slot(parent: Instance, name: string, x: number, y: number): TextLabel
 	local box = frame(parent, UDim2.fromOffset(68, 58), UDim2.fromOffset(x, y), PANEL)
 	box.BackgroundTransparency = 0.35
 	outline(box)
 	local key = text(box, UDim2.new(1, -4, 0, 14), UDim2.fromOffset(3, 1), 12)
-	key.Text = hint
 	key.TextTransparency = 0.4
 	local label = text(box, UDim2.new(1, -6, 1, -16), UDim2.fromOffset(3, 14), 13)
 	label.TextWrapped = true
 	label.TextXAlignment = Enum.TextXAlignment.Center
 	slots[name] = label
+	return key
 end
 
 function HudController.Init()
@@ -325,10 +325,20 @@ function HudController.Init()
 	essenceLabel.TextXAlignment = Enum.TextXAlignment.Right
 
 	local equipment = panel("Equipment", isTouch)
-	slot(equipment, "Art", 71, 0, "F  art")
-	slot(equipment, "Secondary", 0, 62, "RMB")
-	slot(equipment, "Primary", 142, 62, "LMB")
-	slot(equipment, "Consumable", 71, 124, "G  vial")
+	local art, guard = slot(equipment, "Art", 71, 0), slot(equipment, "Secondary", 0, 62)
+	local strike, heal = slot(equipment, "Primary", 142, 62), slot(equipment, "Consumable", 71, 124)
+	local function labels()
+		local preferred = UserInputService.PreferredInput
+		if preferred == Enum.PreferredInput.Gamepad then
+			art.Text, guard.Text, strike.Text, heal.Text = "LT", "LB", "RB", "Y"
+		elseif preferred == Enum.PreferredInput.Touch or (not preferred and isTouch) then
+			art.Text, guard.Text, strike.Text, heal.Text = "ART", "BLOCK", "ATTACK", "VIAL"
+		else
+			art.Text, guard.Text, strike.Text, heal.Text = "F  art", "RMB", "LMB", "G  vial"
+		end
+	end
+	labels()
+	janitor:Add(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(labels))
 
 	posture = frame(gui, UDim2.new(), UDim2.new(), PANEL)
 	table.insert(scales, HUDLayout.apply(posture, "Posture", isTouch))
@@ -353,14 +363,6 @@ function HudController.Init()
 	banner.TextXAlignment = Enum.TextXAlignment.Center
 	banner.TextTransparency = 1
 	banner.TextStrokeTransparency = 1
-
-	local hint = text(gui, UDim2.fromOffset(700, 20), UDim2.new(1, -710, 0, 12), 15)
-	hint.TextXAlignment = Enum.TextXAlignment.Right
-	hint.Text = "E use · Q lock · F art · G vial · R heavy · Space roll · Shift sprint · I gear · M worlds · J journal"
-	hint.Visible = not isTouch
-	janitor:Add(task.delay(20, function()
-		TweenService:Create(hint, TweenInfo.new(2), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
-	end))
 end
 
 function HudController.Start()

@@ -246,7 +246,7 @@ local function releaseHeavy(m: Machine, now: number)
 end
 
 -- Single entry point for input. Illegal-now actions go into a one-slot buffer (newest wins).
-function SM.send(m: Machine, intent: Intent, dir: any, now: number): "Executed" | "Buffered" | "Ignored"
+function SM.send(m: Machine, intent: Intent, dir: any, now: number, immediateOnly: boolean?): "Executed" | "Buffered" | "Ignored"
 	if m.state == "Dead" then
 		return "Ignored"
 	end
@@ -285,6 +285,10 @@ function SM.send(m: Machine, intent: Intent, dir: any, now: number): "Executed" 
 	if execute(m, intent, dir, now) then
 		m.buffer = nil
 		return "Executed"
+	end
+	-- Air dodges cannot be carried into a later landing.
+	if immediateOnly then
+		return "Ignored"
 	end
 	m.buffer = { intent = intent, dir = dir, expires = now + Config.Buffer, released = false }
 	return "Buffered"

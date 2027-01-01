@@ -20,9 +20,18 @@ progression, the bloodstain death loop, summons and invasions, all server-author
 | Attack, heavy, guard | LMB, R, RMB | ATTACK, HEAVY, BLOCK | RB, RT, LB |
 | Weapon art | F | ART | LT |
 | Vial of Pure Sand | G | VIAL | Y |
-| Jump / Dodge | Space | JUMP / ROLL | A / B |
+| Jump / Dodge | Space / X | JUMP / ROLL | A / B |
 | Sprint / slide | Shift / C | SPRINT / SLIDE | L3 / D-pad down |
 | Gear, worlds, journal | I, M, J | GEAR, WORLDS, JOURNAL | D-pad right, left, up |
+
+## Phase 12.5
+
+- Space jumps and X dodges on either side of a combat boundary. Gamepad A/B and touch JUMP/ROLL remain independent. Move while dodging for a roll, or stand still to backstep. Overload and committed actions still restrict jumping.
+- Khem-Ra grants Sand-Strider. Jump and dodge once in midair, land and repeat. Older saves with a victory or dash flag recover the full unlock.
+- The optional first-journey guide uses a gold star on the compass. Kindle a shrine, practice near the Straw Sentinel, examine the Pedestal, loot the Pilgrim's Spear and approach the Gates of Dust. Any verse skips practice. The guide also points to the first lost essence and teaches the dash after victory. Dismiss with × for the session. Practice is local, while discoveries use the existing save.
+- Transposing at rest now asks for confirmation. Keeping a Remembrance in storage counts toward The New Sovereign. Sacrificing it for gear or essence still consumes it for this journey.
+- Ending D, Five Dawns, requires the Colossus, Khem-Ra and Ankh-Vor plus one kindled monolith in each of the five regions on the same journey. A–C retain their existing routes. Every ending starts NG+ immediately.
+- Khem-Ra wears a stone crown and carries a cracked slab sword beneath the sun banners. Ankh-Vor has four layered wings, an ivory head, a gold halo and talons under the leviathan's ribs. Both use the existing procedural bones and attack timelines.
 
 ## Progression
 - **Monoliths:** first use kindles it. Resting restores health, stamina and 3 vials, rebuilds every non-boss
@@ -100,9 +109,7 @@ src/client  -> StarterPlayer.StarterPlayerScripts.Ozymandian.Client
 ## Open world (phases 9-10)
 - **Five regions** in a plus shape: the Wastes in the middle, Gardens west, Forges east, Orrery south (+Z),
   Necropolis north (-Z). Each has its own sky, fog, particles, ambience, weather cycle and field boss.
-- **Region locks:** `Workspace` attribute `OZ_UnlockAllRegions` is **true** for playtesting. Set it to false in
-  `default.project.json` (or in Studio) and only the Wastes spawn anything until
-  `SpatialGridService:SetRegionUnlocked(regionId, true)` is called (phase 11's ProgressionService).
+- **Region locks:** the canal is gated. Regions 3–5 are open in the shipped project until their gatekeepers are built. Keep them accessible to make Five Dawns obtainable.
 - **Streaming:** `StreamingEnabled` is on. Chunks are 256 studs: dormant beyond 300, ambient (4 Hz) at 100-300,
   active (30 Hz) under 100 or engaged.
 - **Controls:** `N` / gamepad Select / MAP opens the map, `B` / MARK drops or lifts a beacon.

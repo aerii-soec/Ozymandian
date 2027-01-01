@@ -309,7 +309,28 @@ Combat.combatantOf(alice).machine.lastCombat = -100
 check(story("Transpose", uidOf("rem_warden"), "essence").error == "NotResting", "transposing needs a monolith")
 stand(16, 10); interact(alice, "Monolith:Threshold")
 check(story("Transpose", uidOf("rem_warden"), "khopesh").error == "NotUsable", "only that remembrance's own rewards")
-check(story("Transpose", uidOf("rem_warden"), "essence").ok and data().Essence == 9100 and count("rem_warden") == 0, "a remembrance becomes its reward")
+run(1)
+local function pressTrade(text)
+	for _, b in alice.PlayerGui.OzInspect:GetDescendants() do
+		if b:IsA("TextButton") and b.Text == text then
+			b.Activated:Fire()
+			return
+		end
+	end
+	error("Missing trade button " .. text)
+end
+Inspect.open(uidOf("rem_warden"))
+pressTrade("Transpose: 9000 essence")
+pressTrade("Keep")
+pressTrade("Transpose: 9000 essence")
+local back = SIM.actions.OzInspectBack.f("OzInspectBack", Enum.UserInputState.Begin)
+check(back == Enum.ContextActionResult.Sink and Inspect.isOpen(), "gamepad back cancels the trade without dodging")
+pressTrade("Sacrifice") -- stale activation after cancellation must do nothing
+check(data().Essence == 100 and count("rem_warden") == 1, "Keep preserves the memory and ending")
+pressTrade("Transpose: 9000 essence")
+pressTrade("Sacrifice")
+run(0.6)
+check(data().Essence == 9100 and count("rem_warden") == 0, "confirmed trade grants its reward once")
 
 ---------------------------------------------------------------- the endings
 stand(Throne.x, Throne.z); run(1)
@@ -317,6 +338,9 @@ interact(alice, "Throne"); run(0.2)
 check(not has("GoldenMirage").locked and not has("DustAndDespair").locked and has("NewSovereign").locked, "A and B open; C needs all four")
 story("Close")
 grant("rem_warden")
+local stored = SERVER("Data/ProfileSchema").clone(data())
+local savedMemory = uidOf("rem_warden")
+check(SERVER("Data/ProfileSchema").deposit(stored, savedMemory) and ES.evaluate(stored, "NewSovereign"), "stored Remembrances still count at the throne")
 local function weaken()
 	local m = Combat.combatantOf(alice)
 	local dummy = workspace:FindFirstChild("Straw Sentinel"):FindFirstChildOfClass("Humanoid")
@@ -361,6 +385,27 @@ check(Credits.isOpen() and not Cine.isPlaying(), "credits follow the cutscene")
 local body = alice.Character
 run(5); Credits.proceed(); run(1.5)
 check(not Credits.isOpen() and data().Quest.cycle == 2 and alice.Character ~= body and alice:GetAttribute("OZ_Cinematic") == nil, "NG+2 respawn after the credits")
+
+---------------------------------------------------------------- regional ending
+Data.update(alice, function(d)
+	d.Quest.kills.colossus = true
+	d.Progression.bossesDefeated.ankh_vor = true
+	for _, id in { "CourtGate", "Pilgrim", "Aethelgard", "Forges", "Orrery" } do
+		d.DiscoveredLocations["Monolith:" .. id] = true
+	end
+	return true
+end)
+check(ES.evaluate(data(), "GoldenMirage") and not ES.evaluate(data(), "FiveDawns"), "early ending preserved, Khem-Ra still required")
+Data.update(alice, function(d) d.Progression.bossesDefeated.khem_ra = true return true end)
+local ready, why = ES.evaluate(data(), "FiveDawns")
+check(not ready and string.find(why, "4/5"), "two Wastes shrines cannot replace a missing region")
+Data.update(alice, function(d) d.DiscoveredLocations["Monolith:Necropolis"] = true return true end)
+stand(Throne.x, Throne.z); run(1)
+interact(alice, "Throne"); run(0.2)
+check(not has("FiveDawns").locked, "both bosses and five regions unlock the fourth ending")
+pick("FiveDawns"); run(35)
+check(data().Quest.endings.FiveDawns and Credits.isOpen() and not ES.evaluate(data(), "FiveDawns"), "Five Dawns reaches credits and resets its requirements")
+Credits.proceed(); run(1.5)
 
 ---------------------------------------------------------------- migration
 check(data().Version == 3, "profiles are version 3")

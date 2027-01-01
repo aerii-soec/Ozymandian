@@ -130,7 +130,7 @@ local function lift(input) UIS.InputEnded:Fire(input); run(0.1) end
 
 stand("Pedestal", 20)
 aim(focus("Pedestal").Position)
-check(button("Jump").Visible and not button("Attack").Visible, "combat buttons hidden out in the desert")
+check(button("Jump").Visible and button("Roll").Visible and not button("Attack").Visible, "combat buttons hidden out in the desert")
 lift(finger(button("Lock"), 0.05)); check(lock.isLocked(), "LOCK button locks")
 lift(finger(button("Lock"), 0.05)); check(not lock.isLocked(), "LOCK button releases")
 humanoid.MoveDirection = Vector3.new(0, 0, 1)
@@ -166,7 +166,7 @@ check(game:GetService("Lighting") ~= nil and journal.Enabled, "climax runs with 
 
 -- enemies are lockable, and the court swaps the HUD to combat
 char:PivotTo(CFrame.new(-9, 3, -10)); run(0.2)
-check(button("Attack").Visible and not button("Jump").Visible, "combat buttons appear beside an enemy")
+check(button("Attack").Visible and button("Jump").Visible and button("Roll").Visible, "combat buttons appear beside an enemy")
 local dummies = {}
 for _, name in { "Straw Sentinel", "Ashen Duelist" } do dummies[name] = workspace:FindFirstChild(name).PrimaryPart end
 aim(dummies["Straw Sentinel"].Position); press("OzLockOn")

@@ -40,6 +40,11 @@ local untracked: { [string]: boolean } = {}
 local beaconSerial = 0
 
 local CompassController = {}
+local guide: Vector3? = nil
+
+function CompassController.guideTo(point: Vector3?)
+	guide = point
+end
 
 function CompassController.discovered(regionId: string): boolean
 	local snapshot = ProfileController.get()
@@ -150,7 +155,11 @@ local function update(dt: number)
 
 	local smoothing = 1 - math.exp(-14 * dt)
 	local seen: { [string]: boolean } = {}
-	for _, poi in CompassController.points() do
+	local points = CompassController.points()
+	if guide then
+		table.insert(points, { key = "Guide", kind = "Beacon", title = "", x = guide.X, z = guide.Z, id = "Guide" })
+	end
+	for _, poi in points do
 		seen[poi.key] = true
 		local dx, dz = poi.x - root.Position.X, poi.z - root.Position.Z
 		local offset = SpatialMath.relative(SpatialMath.bearing(dx, dz), heading)
@@ -166,14 +175,18 @@ local function update(dt: number)
 			label.TextSize = 13
 			label.TextColor3 = ICON[poi.kind].color
 			label.TextStrokeTransparency = 0.4
-			label.ZIndex = 2
+			label.ZIndex = if poi.key == "Guide" then 3 else 2
+			if poi.key == "Guide" then
+				label.TextColor3 = Color3.fromRGB(255, 219, 115)
+			end
 			label.Parent = strip
 			marker = { label = label, x = target }
 			markers[poi.key] = marker
 		end
 		marker.x += (target - marker.x) * smoothing
 		marker.label.Position = UDim2.new(marker.x, 0, 0, 1)
-		marker.label.Text = `{ICON[poi.kind].glyph}\n{math.floor(math.sqrt(dx * dx + dz * dz))}`
+		local glyph = if poi.key == "Guide" then "★" else ICON[poi.kind].glyph
+		marker.label.Text = `{glyph}\n{math.floor(math.sqrt(dx * dx + dz * dz))}`
 		-- things behind you linger faintly at the edge
 		marker.label.TextTransparency = if math.abs(offset) > HALF_FIELD then 0.65 else 0
 	end

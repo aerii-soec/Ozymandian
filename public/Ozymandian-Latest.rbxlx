@@ -758,7 +758,7 @@ local function releaseHeavy(m: Machine, now: number)
 end
 
 -- Single entry point for input. Illegal-now actions go into a one-slot buffer (newest wins).
-function SM.send(m: Machine, intent: Intent, dir: any, now: number): "Executed" | "Buffered" | "Ignored"
+function SM.send(m: Machine, intent: Intent, dir: any, now: number, immediateOnly: boolean?): "Executed" | "Buffered" | "Ignored"
 	if m.state == "Dead" then
 		return "Ignored"
 	end
@@ -797,6 +797,10 @@ function SM.send(m: Machine, intent: Intent, dir: any, now: number): "Executed" 
 	if execute(m, intent, dir, now) then
 		m.buffer = nil
 		return "Executed"
+	end
+	-- Air dodges cannot be carried into a later landing.
+	if immediateOnly then
+		return "Ignored"
 	end
 	m.buffer = { intent = intent, dir = dir, expires = now + Config.Buffer, released = false }
 	return "Buffered"
@@ -1735,7 +1739,7 @@ WorldConfig.Lock = {
 
 WorldConfig.Prompt = { distance = 16, hold = 0.6 }
 
--- Near an enemy or inside the court, Space rolls; elsewhere it jumps.
+-- Near a hostile or in an arena, show the additional touch attack buttons.
 WorldConfig.CombatZone = { enemyRange = 14, courtMargin = 10 }
 
 return WorldConfig
@@ -2068,10 +2072,10 @@ return BossDatabase
             <Properties>
               <string name="Name">EndingCutscenes</string>
               <string name="Source"><![CDATA[--!strict
--- The three endings: narration, camera keyframes (offsets from the Sunken Throne), title cards, epilogues.
+-- The four endings: narration, camera keyframes (offsets from the Sunken Throne), title cards, epilogues.
 -- The throne faces +Z, toward the court.
 
-export type EndingId = "GoldenMirage" | "DustAndDespair" | "NewSovereign"
+export type EndingId = "GoldenMirage" | "DustAndDespair" | "NewSovereign" | "FiveDawns"
 
 -- A cubic Bezier camera move from p0 to p3; `look` slides from the first point to the second.
 export type Keyframe = {
@@ -2191,8 +2195,27 @@ local sovereign: Ending = {
 	},
 }
 
+local dawns: Ending = {
+	id = "FiveDawns", letter = "D", name = "Five Dawns",
+	choice = "Divide the sun among the five roads",
+	tint = { 255, 206, 150 }, clockTime = 6.4,
+	shots = {
+		shot(v(0, 4, 16), v(-6, 5, 13), v(-7, 6, 8), v(-4, 8, 6), v(0, 5, 0), v(0, 10, -3), 7, 49, "VO_EndD_1",
+			"You lay a hand on the sun. Under your palm, five small fires answer."),
+		shot(v(-4, 8, 6), v(0, 14, 9), v(8, 19, 6), v(10, 25, -8), v(0, 10, -3), v(0, 6, 4), 8, 58, "VO_EndD_2",
+			"The first light goes down the canal. A gardener wakes and sees the shadow of her own hand move.", "FIVE DAWNS"),
+		shot(v(10, 25, -8), v(8, 32, -22), v(0, 44, -36), v(0, 54, -54), v(0, 6, 4), v(0, 10, 124), 8, 68, "VO_EndD_3",
+			"By the time the last ember leaves the throne, the road home is bright enough to walk."),
+	},
+	epilogue = {
+		"From the Wastes to the Necropolis, each keeper received a flame.",
+		"At the end of the first day, five villages stayed up to watch the stars.",
+	},
+	codas = { { flag = "mika_truth", text = "Mika marked the date in the margin of her oldest chart." } },
+}
+
 local EndingCutscenes = {}
-EndingCutscenes.List = { mirage, dust, sovereign }
+EndingCutscenes.List = { mirage, dust, sovereign, dawns }
 EndingCutscenes.VoiceAssets = {} :: { [string]: string } -- voice key -> rbxassetid://
 
 function EndingCutscenes.get(id: string): Ending?
@@ -3505,6 +3528,11 @@ function ProgressionFlags.sanitize(raw: unknown): Progression
 		movementUnlocks = flags(data.movementUnlocks, base.movementUnlocks),
 		endingChosen = if type(data.endingChosen) == "string" then data.endingChosen else "",
 	}
+	-- Recover the full Sand-Strider reward from an older or partially saved victory.
+	if result.bossesDefeated.khem_ra or result.movementUnlocks.dashUnlocked then
+		result.movementUnlocks.dashUnlocked = true
+		result.movementUnlocks.airDashUnlocked = true
+	end
 	for bossId, region in unlockGraph do
 		if (result.bossesDefeated :: any)[bossId] then
 			(result.regionsUnlocked :: any)[region] = true
@@ -5425,7 +5453,7 @@ local spots: { Spot } = {
 	spot("Attack", "ATTACK", -222, -50, 72, true),
 	spot("Block", "BLOCK", -214, -132, 64, true),
 	spot("Heavy", "HEAVY", -294, -94, 64, true),
-	spot("Roll", "ROLL", -126, -206, 64, true),
+	spot("Roll", "ROLL", -126, -206, 64, false),
 	spot("Slide", "SLIDE", -46, -218, 64, true),
 	spot("Art", "ART", -296, -176, 60, true),
 	spot("Vial", "VIAL", -208, -208, 60, true),
@@ -6652,7 +6680,7 @@ end
 local function home(boss: Boss)
 	boss.position = boss.arena.center
 	boss.altitude = 0
-	boss.facing = Vector3.new(0, 0, 1)
+	boss.facing = boss.arena.entrance or Vector3.new(0, 0, 1)
 	boss.posture = 0
 	boss.nextCast = 0
 	table.clear(boss.cooldowns)
@@ -6886,6 +6914,7 @@ export type PhaseMachine = { phases: { Phase }, index: number }
 
 -- What a boss may ask of the arena it lives in.
 export type Arena = {
+	entrance: Vector3?,
 	id: string,
 	center: Vector3, -- on the floor
 	radius: number,
@@ -6962,13 +6991,13 @@ local Rig = require(AI.VoxelRig)
 
 type Boss = Types.Boss
 
-local FEATHER = Color3.fromRGB(74, 58, 82)
-local FEATHER_DARK = Color3.fromRGB(46, 38, 54)
-local FEATHER_EDGE = Color3.fromRGB(150, 70, 52)
-local HIDE = Color3.fromRGB(150, 110, 100)
+local FEATHER = Color3.fromRGB(90, 52, 45)
+local FEATHER_DARK = Color3.fromRGB(46, 28, 27)
+local FEATHER_EDGE = Color3.fromRGB(162, 74, 44)
+local HIDE = Color3.fromRGB(106, 49, 39)
 local BONE = Color3.fromRGB(216, 202, 168)
 local GOLD = Color3.fromRGB(196, 150, 60)
-local GLOW = Color3.fromRGB(96, 240, 200)
+local GLOW = Color3.fromRGB(255, 181, 49)
 
 local DIVES = 3
 local DIVE_EVERY = 2.2
@@ -6983,30 +7012,94 @@ local v = Vector3.new
 
 -- `side` is -1 or 1; `span` scales the whole wing; `drop` angles it toward the ground.
 local function wing(name: string, side: number, root: Vector3, span: number, drop: number): Rig.BoneSpec
-	local box, limb = Rig.box, Rig.limb
 	local function out(x: number, y: number, z: number): Vector3
 		return root + v(side * x * span, (y - x * drop) * span, z * span)
 	end
-	local solids: { Rig.Solid } = {
-		limb(out(0, 0, 0), out(9, 3, -1), 1.5, 1.1, HIDE),
-		limb(out(9, 3, -1), out(20, 2, 2), 1.1, 0.7, BONE),
+	local details: { Rig.Detail } = {}
+	local elbow = out(9, 7.7, -1.6)
+	local tip = out(20, 3.6, 0.3)
+	local solids = {
+		Rig.limb(root, elbow, 1.6, 1.2, FEATHER_DARK),
+		Rig.limb(elbow, tip, 1.2, 0.65, HIDE),
 	}
-	-- flight feathers: a ragged row hanging behind the arm, longest at the tip
-	for i = 1, 9 do
-		local x = i * 2.15
-		local y = if x < 9 then x / 3 else 3 - (x - 9) / 11
-		local length = 4 + i * 0.7 + (i % 2) * 1.5
-		table.insert(solids, box(out(x, y - 0.4, length / 2), v(2 * span, 1, length * span), if i % 2 == 0 then FEATHER else FEATHER_DARK))
-		table.insert(solids, box(out(x, y - 0.4, length + 0.4), v(1.2 * span, 1, 1.6 * span), FEATHER_EDGE))
+	local cloth, metal = Enum.Material.Fabric, Enum.Material.Metal
+	-- A curved leading edge and overlapping rows of flight feathers. All
+	-- three layers follow the existing wing bone, including during dives.
+	for i = 0, 12 do
+		local x = 1.5 + i * 1.48
+		local y = if x < 9 then x * 0.85 else 7.7 - (x - 9) * 0.38
+		local z = -1.6 + math.abs(x - 9) * 0.17
+		local rag = (i * 7 % 5) * 0.5
+		local start = out(x, y, z)
+		local finish = out(x * 1.26 + 0.5, y - 5.8 - rag - 3*math.sin(i*0.25), z + 3.8 + rag)
+		local tone = if i%3 == 1 then FEATHER else (if i%3 == 2 then FEATHER_EDGE else HIDE)
+		table.insert(details, Rig.strip(start, finish, 2.46*span, 0.93*span, tone, cloth, true))
+		local mid = start:Lerp(finish, 0.64)
+		table.insert(details, Rig.strip(mid, finish + v(side*0.6,-0.8,0.4), 1.32*span, 0.54*span, FEATHER_DARK, cloth, true))
+		table.insert(details, Rig.strip(out(x, y+0.28, z-0.54), out(x+1.8, y-2.5-rag*0.42, z+0.38),
+			2*span, 1.16*span, if i%2 == 1 then FEATHER else FEATHER_DARK, cloth, true))
+		if i%3 == 1 then
+			table.insert(details, Rig.strip(out(x, y+0.25, z-1.22), out(x+0.6, y-1.7, z-0.92), 0.22, 0.26, GOLD, metal))
+		end
 	end
-	return {
-		name = name, pivot = root, solids = solids,
-		details = { Rig.detail(v(0.5, 0.5, 2.4), CFrame.new(out(9.4, 3.8, -2.4)), BONE, Enum.Material.Marble) },
-	}
+	table.insert(details, Rig.strip(elbow, out(10.6, 9.7, -2.2), 0.9, 1.3, BONE, Enum.Material.Marble, true))
+	return { name = name, pivot = root, solids = solids, details = details }
 end
 
 local function build(home: CFrame, health: number): Rig.Rig
 	local box, ball, limb, detail = Rig.box, Rig.ball, Rig.limb, Rig.detail
+	local metal, ivory, cloth = Enum.Material.Metal, Enum.Material.Marble, Enum.Material.Fabric
+	local crest: { Rig.Detail } = {}
+	local mantle: { Rig.Detail } = {}
+	local feet: { Rig.Detail } = {}
+	local function sun(angle: number, radius: number): Vector3
+		return v(math.cos(angle)*radius, 15+math.sin(angle)*radius, -4.5)
+	end
+	-- The broken solar reliquary sits behind the neck, attached to the hump.
+	for i = 0, 13 do
+		local a, b = i * math.pi/14, (i+1) * math.pi/14
+		table.insert(mantle, Rig.strip(sun(a, 5), sun(b, 5), 0.26, 0.26, GOLD, metal))
+		table.insert(mantle, Rig.strip(sun(a, 3.3), sun(b, 3.3), 0.19, 0.19, GOLD, metal))
+		table.insert(mantle, Rig.strip(sun(a, 3.2), sun(a, if i%2 == 1 then 7.2 else 5.8), 0.25, 0.38, GOLD, metal, true))
+	end
+	for _, sign in { -1, 1 } do
+		local eye = CFrame.new(sign*1.75, 15.9, -12.27) * CFrame.Angles(0,-sign*0.82,0)
+		table.insert(crest, detail(v(1.72, 1.55, 0.53), eye, FEATHER_DARK, ivory))
+		local pupil = detail(v(0.66, 0.67, 0.55), eye * CFrame.new(0,0,-0.32), GLOW)
+		pupil.shape = Enum.PartType.Ball
+		table.insert(crest, pupil)
+		table.insert(crest, detail(v(2.18,0.51,0.84), eye * CFrame.new(0,0.81,0) * CFrame.Angles(0,0,sign*0.2), BONE, ivory))
+		for i = 0, 5 do
+			local x = sign * (1.2 + (i%3)*0.53)
+			table.insert(crest, Rig.strip(v(x, 10.5+i*0.8, -4.7-i*0.71), v(x*1.5, 13.6+i*0.8, -1.9-i*0.8),
+				1.38, 1.46, if i%2 == 0 then FEATHER else HIDE, cloth, true))
+			table.insert(mantle, Rig.strip(v(sign*(i*0.54), 9.9, -5.2+i*0.27), v(sign*(i*0.85), 4.3+i*0.7, -5.6+i*0.14),
+				1.16, 1.47, if i%2 == 0 then FEATHER_DARK else FEATHER, cloth, true))
+		end
+		-- Two draped chains, with an ankh suspended below.
+		for j = 0, 1 do
+			local last = v(0, 6.6+j*1.3, -6.4)
+			for i = 1, 5 do
+				local nextLink = v(sign*i*0.69, 6.6+j*1.3+0.128*i*i, -6.4+0.07*i*i)
+				table.insert(mantle, Rig.strip(last, nextLink, 0.2, 0.24, GOLD, metal))
+				table.insert(mantle, detail(v(0.37,0.42,0.31), CFrame.new(nextLink)*CFrame.Angles(0,0,0.78), GOLD, metal))
+				last = nextLink
+			end
+		end
+		for i = -1, 1 do
+			local endToe = v(3.1*sign+i*1.56,0.95,-4.9+math.abs(i))
+			table.insert(feet, Rig.strip(v(3*sign, 1.1, -0.5), endToe, 0.75, 0.74, GOLD, metal))
+			table.insert(feet, Rig.strip(endToe, endToe+v(0,-0.87,-1.2), 0.47, 0.9, BONE, ivory, true))
+		end
+	end
+	table.insert(mantle, detail(v(0.42,2.78,0.34), CFrame.new(0,5.33,-6.41), GOLD, metal))
+	table.insert(mantle, detail(v(2.04,0.42,0.34), CFrame.new(0,5.77,-6.41), GOLD, metal))
+	table.insert(mantle, detail(v(1.1,1.1,0.45), CFrame.new(0,6.92,-6.43)*CFrame.Angles(0,0,0.78), GOLD, metal))
+	local beak = Color3.fromRGB(169, 125, 82)
+	table.insert(crest, Rig.strip(v(0,15.6,-12),v(0,15.2,-15.45),2.28,1.6,beak,ivory))
+	table.insert(crest, Rig.strip(v(0,15.54,-15.15),v(0,13.67,-16.1),1.38,1.64,beak,ivory,true))
+	table.insert(crest, Rig.strip(v(0,14.43,-12),v(0,12.38,-14.82),1.64,0.75,FEATHER_DARK,ivory))
+	table.insert(crest, Rig.strip(v(0,14.61,-12.44),v(0,12.97,-14.68),1.26,0.5,HIDE,cloth))
 	local specs: { Rig.BoneSpec } = {
 		{
 			name = "Body", pivot = v(0, 8, 0),
@@ -7016,37 +7109,22 @@ local function build(home: CFrame, health: number): Rig.Rig
 				ball(v(0, 7, -3.5), v(5.5, 5, 4), HIDE),
 				box(v(0, 9.5, 2), v(1.4, 4, 8), BONE),
 			},
-			details = {
-				-- the ankh branded on its breast
-				detail(v(0.6, 2.8, 0.4), CFrame.new(0, 6.4, -5.6), GOLD),
-				detail(v(2.4, 0.6, 0.4), CFrame.new(0, 7.4, -5.6), GOLD),
-				detail(v(1.6, 0.5, 0.4), CFrame.new(0, 9.3, -5.6), GOLD),
-				detail(v(0.5, 1.4, 0.4), CFrame.new(-0.8, 8.6, -5.6), GOLD),
-				detail(v(0.5, 1.4, 0.4), CFrame.new(0.8, 8.6, -5.6), GOLD),
-			},
+			details = mantle,
 		},
 		{
 			name = "Head", pivot = v(0, 10, -4),
 			solids = {
 				limb(v(0, 10, -4), v(0, 15, -7), 2, 1.3, HIDE),
 				limb(v(0, 15, -7), v(0, 15.5, -10), 1.3, 1.5, HIDE),
-				ball(v(0, 10.8, -4.6), v(6, 3.5, 4), BONE), -- ruff
-				ball(v(0, 16, -11), v(4, 4, 4.5), BONE),
-				box(v(0, 17.6, -11.5), v(4.4, 1, 2.5), FEATHER_DARK), -- brow
-				limb(v(0, 16, -12.5), v(0, 15.4, -16), 1.2, 0.7, GOLD), -- hooked beak
-				limb(v(0, 15.4, -16), v(0, 13.4, -16.4), 0.8, 0.4, GOLD),
-				limb(v(0, 14, -12), v(0, 13.6, -14.8), 0.8, 0.5, GOLD),
+				ball(v(0, 10.8, -4.6), v(6, 4, 4), FEATHER_DARK),
+				ball(v(0, 16, -11), v(4, 3.9, 4.5), BONE),
 			},
-			details = {
-				detail(v(0.4, 0.9, 1.1), CFrame.new(-2.1, 16.4, -11.8), GLOW),
-				detail(v(0.4, 0.9, 1.1), CFrame.new(2.1, 16.4, -11.8), GLOW),
-				detail(v(0.5, 3, 1.2), CFrame.new(0, 19.2, -9.8) * CFrame.Angles(0.7, 0, 0), FEATHER_EDGE, Enum.Material.Fabric),
-			},
+			details = crest,
 		},
 		wing("WingUL", -1, v(-3, 11, -1), 1, -0.12),
 		wing("WingUR", 1, v(3, 11, -1), 1, -0.12),
-		wing("WingLL", -1, v(-3, 8, 2), 0.7, 0.2),
-		wing("WingLR", 1, v(3, 8, 2), 0.7, 0.2),
+		wing("WingLL", -1, v(-3, 8, 1), 0.78, 0.25),
+		wing("WingLR", 1, v(3, 8, 1), 0.78, 0.25),
 		{
 			name = "Tail", pivot = v(0, 8, 5), details = {},
 			solids = {
@@ -7058,7 +7136,7 @@ local function build(home: CFrame, health: number): Rig.Rig
 			},
 		},
 		{
-			name = "Legs", pivot = v(0, 6, 0), details = {},
+			name = "Legs", pivot = v(0, 6, 0), details = feet,
 			solids = {
 				limb(v(-2.5, 6, 0), v(-3, 3, 1), 1.4, 0.9, HIDE),
 				limb(v(-3, 3, 1), v(-3, 0.8, -0.5), 0.8, 0.8, GOLD),
@@ -7120,7 +7198,7 @@ local function pose(boss: Boss, now: number): { [string]: CFrame }
 		WingUR = wingPose(1, false),
 		WingLL = wingPose(-1, true),
 		WingLR = wingPose(1, true),
-		Head = CFrame.Angles(neck, math.sin(now * 0.9) * 0.15, 0),
+		Head = CFrame.Angles(neck, math.sin(now * 0.9) * (if cast then 0.1 else 0.34), 0),
 		Tail = CFrame.Angles(beat * 0.08, math.sin(now * 1.1) * 0.1, 0),
 		Legs = CFrame.Angles(if airborne then -0.7 else 0, 0, 0),
 		Body = CFrame.Angles(if boss.state == "Staggered" then -0.2 else 0, 0, 0),
@@ -7443,9 +7521,9 @@ local STONE = Color3.fromRGB(176, 140, 96)
 local DARK = Color3.fromRGB(112, 88, 66)
 local LIGHT = Color3.fromRGB(208, 180, 134)
 local BRONZE = Color3.fromRGB(150, 104, 52)
-local LAPIS = Color3.fromRGB(52, 74, 116)
-local IRON = Color3.fromRGB(96, 98, 104)
-local GLOW = Color3.fromRGB(255, 176, 54)
+local CLOTH = Color3.fromRGB(62, 42, 34)
+local IRON = Color3.fromRGB(82, 66, 54)
+local GLOW = Color3.fromRGB(255, 186, 66)
 
 local SWEEP_REACH = 29
 local CLEAVE_REACH = 34
@@ -7460,19 +7538,88 @@ local v = Vector3.new
 local function build(home: CFrame, health: number): Rig.Rig
 	local box, ball, limb, detail = Rig.box, Rig.ball, Rig.limb, Rig.detail
 
+	local stone, bronze, cloth = Enum.Material.Sandstone, Enum.Material.Metal, Enum.Material.Fabric
 	local blade: { Rig.Detail } = {}
-	local hilt, tip = v(11, 8, -9), v(11, 3.5, -24)
-	local along = CFrame.lookAt(hilt, tip)
-	table.insert(blade, detail(v(1, 4, 15), along * CFrame.new(0, 0, -9), IRON, Enum.Material.CorrodedMetal))
-	table.insert(blade, detail(v(1.3, 0.6, 14), along * CFrame.new(0, 0, -9), GLOW)) -- fuller
-	table.insert(blade, detail(v(7, 1.2, 1.4), along * CFrame.new(0, 0, -1), BRONZE, Enum.Material.Metal))
-	table.insert(blade, detail(v(1.2, 1.2, 5), along * CFrame.new(0, 0, 1.6), DARK, Enum.Material.Fabric))
-	-- the break: two jagged teeth and shards still hanging in the air
-	table.insert(blade, detail(v(0.9, 1.4, 3.5), along * CFrame.new(0, 1.2, -18), IRON, Enum.Material.CorrodedMetal))
-	table.insert(blade, detail(v(0.9, 1, 2), along * CFrame.new(0, -1.3, -17.2), IRON, Enum.Material.CorrodedMetal))
-	table.insert(blade, detail(v(0.7, 1.6, 2.2), along * CFrame.new(0.2, 0.4, -21.5) * CFrame.Angles(0.5, 0, 0.6), IRON, Enum.Material.CorrodedMetal))
-	table.insert(blade, detail(v(0.6, 0.9, 1.4), along * CFrame.new(-0.3, -0.8, -23.5) * CFrame.Angles(-0.4, 0, 0.9), IRON, Enum.Material.CorrodedMetal))
+	local along = CFrame.lookAt(v(11, 8, -9), v(21, 3.25, -22.6))
+	local function slab(size: Vector3, x: number, y: number, z: number, color: Color3)
+		table.insert(blade, detail(size, along * CFrame.new(x, y, z), color, stone))
+	end
+	slab(v(1.6, 5.5, 17), 0, 0, -10, IRON)
+	slab(v(1.25, 0.58, 17.2), 0, -2.65, -10, DARK)
+	slab(v(1.45, 3.5, 2.4), 0, 0.88, -19.6, IRON)
+	slab(v(1.35, 1.9, 1.2), 0, -1.82, -19, IRON)
+	slab(v(2.4, 8.2, 1.3), 0, 0, -1.5, BRONZE)
+	slab(v(2.7, 3, 2), 0, 0, -1, DARK)
+	slab(v(1.35, 1.35, 6), 0, 0, 2, CLOTH)
+	-- Lightning seams on both broad faces of the broken slab.
+	for _, side in { -1, 1 } do
+		for i = 0, 3 do
+			local z = -4 - i * 4.15
+			local slope = if i % 2 == 0 then 1 else -1
+			local function point(y: number, offset: number): Vector3
+				return along:PointToWorldSpace(v(side * 0.81, y, z + offset * slope))
+			end
+			local joint = point(0.25, 0.6)
+			for _, pair in { {point(2.72, -1), joint}, {joint, point(-0.6, 0)},
+				{point(-0.6, 0), point(-2.7, 1.1)}, {joint, point(1, 1.65)} } do
+				table.insert(blade, Rig.strip(pair[1], pair[2], 0.105, 0.105, GLOW, Enum.Material.Neon))
+			end
+		end
+	end
 
+	local face: { Rig.Detail } = {}
+	local plates: { Rig.Detail } = {}
+	local function plate(list: { Rig.Detail }, size: Vector3, frame: CFrame, color: Color3, material: Enum.Material?)
+		table.insert(list, detail(size, frame, color, material or stone))
+	end
+	-- A broken ring of upright stone teeth with an inset solar seal.
+	for i = 0, 9 do
+		local yaw = (i + 0.5) * math.pi / 5
+		local band = CFrame.new(0, 23.25, -3.6) * CFrame.Angles(0, yaw, 0) * CFrame.new(0, 0, -3.55)
+		local height = 3 + ((i * 5) % 4) * 0.55
+		plate(face, v(2.42, 1.45, 0.84), band, BRONZE, bronze)
+		plate(face, v(0.94, height, 1.04), band * CFrame.Angles(-0.11, 0, 0) * CFrame.new(0, height/2 + 0.46, 0), DARK)
+		plate(face, v(1.05, 0.26, 1.15), band * CFrame.new(0, 1.45, -0.15), BRONZE, bronze)
+	end
+	local seal = CFrame.new(0, 23.35, -7.55) * CFrame.Angles(0, 0, math.pi/4)
+	plate(face, v(1.7, 1.7, 0.52), seal, IRON)
+	plate(face, v(1.18, 1.18, 0.55), seal * CFrame.new(0, 0, -0.15), BRONZE, bronze)
+	plate(face, v(0.78, 3.5, 0.7), CFrame.new(0, 20.8, -6.99), DARK)
+	plate(face, v(2.24, 1, 0.7), CFrame.new(0, 18.52, -6.85), DARK)
+	for _, sign in { -1, 1 } do
+		local eye = CFrame.new(sign * 1.52, 21.65, -7) * CFrame.Angles(0, 0, sign * 0.29)
+		plate(face, v(2.6, 1.3, 0.54), eye, CLOTH)
+		plate(face, v(1.73, 0.49, 0.3), eye * CFrame.new(0, 0, -0.31), GLOW, Enum.Material.Neon)
+		plate(face, v(1.55, 2.9, 0.9), CFrame.new(sign*2.06, 19.63, -6.8), DARK)
+		plate(face, v(0.13, 2.46, 0.25), CFrame.new(sign*1.17, 19.61, -7.18), GLOW, Enum.Material.Neon)
+		plate(face, v(0.91, 4.38, 3), CFrame.new(sign*3.04, 20.6, -4.95), BRONZE, bronze)
+		-- A cracked cuirass and layers of cloth hanging over the leading edge.
+		local breast = CFrame.new(sign*3.5, 12.6, -4.85) * CFrame.Angles(0, -sign*0.17, sign*0.16)
+		plate(plates, v(6.76, 5.1, 1.92), breast, STONE)
+		plate(plates, v(6.83, 0.37, 2), breast * CFrame.new(0, 2.18, 0), LIGHT)
+		for j = 0, 2 do
+			plate(plates, v(4.15 - j*0.55, 1.27, 1.8), CFrame.new(sign*(2.14-j*0.26), 9-j*1.42, -4.16+j*0.58)
+				* CFrame.Angles(0, 0, sign*0.19), if j == 1 then DARK else STONE)
+		end
+		plate(plates, v(2.75, 1.15, 8.2), CFrame.new(sign*8, 17.37, -0.32), CLOTH, cloth)
+		for j = 0, 4 do
+			local x = sign*(6.9+j*0.58)
+			local length = 7 + ((j*3 + sign) % 5) * 1.5
+			plate(plates, v(0.78, length, 0.55), CFrame.new(x, 17.65-length/2, -4.7+0.16*j)
+				* CFrame.Angles(-0.07, 0, sign*0.05), if j%2 == 1 then IRON else CLOTH, cloth)
+		end
+	end
+	local crack = { v(0,15,-6.4), v(0.32,13.4,-6.5), v(-0.18,12.5,-6.45), v(0.24,10,-6.2), v(0,9,-5.1), v(0.2,7,-4.6) }
+	for j = 2, #crack do
+		table.insert(plates, Rig.strip(crack[j-1], crack[j], 0.15, 0.15, GLOW, Enum.Material.Neon))
+	end
+	local fingers: { Rig.Detail } = {}
+	for j = 0, 3 do
+		local x = -14.58 + j*1.74
+		local reach = -14.3 - math.sin(j)*1.1
+		plate(fingers, v(1.51, 1.9, 4.4), CFrame.new(x, 2.72, reach+1.7) * CFrame.Angles(-0.24, 0, 0), STONE)
+		plate(fingers, v(1.46, 2.6, 1.8), CFrame.new(x, 1.21, reach-0.68), LIGHT)
+	end
 	local specs: { Rig.BoneSpec } = {
 		{
 			name = "Base", pivot = v(0, 1, 0), details = {},
@@ -7490,51 +7637,29 @@ local function build(home: CFrame, health: number): Rig.Rig
 				box(v(0, 7, 0), v(9, 5, 7), STONE),
 				ball(v(0, 12, 0), v(17, 11, 10), STONE),
 				box(v(0, 16, 0), v(13, 2, 8), BRONZE), -- broad collar
-				box(v(0, 16, -3.5), v(9, 2, 2), LAPIS),
+				box(v(0, 16, -3.5), v(9, 2, 2), DARK),
 				ball(v(-8.5, 14.5, 0), v(7, 6, 7), LIGHT),
 				ball(v(8.5, 14.5, 0), v(7, 6, 7), LIGHT),
 				box(v(0, 11, -4.5), v(5, 5, 1.5), BRONZE),
 				box(v(0, 10, 4.5), v(3, 10, 2), DARK),
 			},
-			details = {
-				detail(v(2.6, 2.6, 0.6), CFrame.new(0, 11, -5.4) * CFrame.Angles(0, 0, math.rad(45)), GLOW),
-				detail(v(0.35, 5, 0.35), CFrame.new(-3.6, 8.6, -4.1) * CFrame.Angles(0, 0, 0.6), GLOW),
-				detail(v(0.35, 4, 0.35), CFrame.new(3.8, 13, -5) * CFrame.Angles(0, 0, -0.9), GLOW),
-			},
+			details = plates,
 		},
 		{
-			name = "Head", pivot = v(0, 17, -1),
+			name = "Head", pivot = v(0, 17, -1), details = face,
 			solids = {
-				box(v(0, 18, -1), v(4, 2, 4), DARK),
-				box(v(0, 22, -1.5), v(7, 7, 6), LIGHT),
-				box(v(0, 25.5, -0.5), v(9, 3, 7), BRONZE), -- nemes
-				box(v(-4.8, 21.5, -0.5), v(2.6, 8, 4), BRONZE),
-				box(v(4.8, 21.5, -0.5), v(2.6, 8, 4), BRONZE),
-				box(v(-4.8, 23, -0.5), v(2.6, 1.2, 4), LAPIS),
-				box(v(4.8, 23, -0.5), v(2.6, 1.2, 4), LAPIS),
-				box(v(-4.8, 20, -0.5), v(2.6, 1.2, 4), LAPIS),
-				box(v(4.8, 20, -0.5), v(2.6, 1.2, 4), LAPIS),
-				box(v(0, 22, 2.5), v(7, 8, 2), LAPIS),
-				box(v(0, 23.8, -4.6), v(7, 1.2, 1), DARK), -- heavy brow
-				box(v(0, 17.5, -4), v(1.8, 3.5, 1.8), DARK), -- beard
-			},
-			details = {
-				detail(v(1.7, 0.7, 0.4), CFrame.new(-1.7, 22.4, -5.5), GLOW),
-				detail(v(1.7, 0.7, 0.4), CFrame.new(1.7, 22.4, -5.5), GLOW),
-				detail(v(0.8, 2.4, 0.8), CFrame.new(0, 27.6, -3.6) * CFrame.Angles(0.35, 0, 0), BRONZE, Enum.Material.Metal),
+				box(v(0, 18, -1.8), v(4, 4, 5), DARK),
+				box(v(0, 21, -3.6), v(6.2, 6.1, 5.9), IRON),
 			},
 		},
 		{
-			name = "ArmL", pivot = v(-9.5, 14, 0), details = {},
+			name = "ArmL", pivot = v(-9.5, 14, 0), details = fingers,
 			solids = {
 				limb(v(-10, 14, 0), v(-13.5, 8, -2), 2.4, 2, STONE),
 				ball(v(-13.5, 8, -2), v(4.5, 4.5, 4.5), DARK),
 				limb(v(-13.5, 8, -2), v(-12, 2.5, -9), 2.2, 2.8, STONE),
 				limb(v(-12.8, 5.5, -5), v(-12.4, 4, -7), 3, 3, BRONZE),
 				box(v(-12, 2, -11), v(6, 4, 5), LIGHT), -- the hand it drags itself with
-				box(v(-14, 1, -14), v(1.4, 2, 2.4), LIGHT),
-				box(v(-12, 1, -14.4), v(1.4, 2, 3), LIGHT),
-				box(v(-10, 1, -14), v(1.4, 2, 2.4), LIGHT),
 			},
 		},
 		{
@@ -7548,6 +7673,13 @@ local function build(home: CFrame, health: number): Rig.Rig
 			},
 		},
 	}
+	for _, arm in { specs[4], specs[5] } do
+		local sign = if arm.name == "ArmL" then -1 else 1
+		for j = 0, 2 do
+			local band = CFrame.new(sign*(10.7+j*1.3), 15.1-j*1.65, -0.73-j*0.51) * CFrame.Angles(0.25, 0, sign*0.65)
+			plate(arm.details, v(6.3-j*0.42, 1.9, 6.6-j*0.5), band, if j == 1 then DARK else STONE)
+		end
+	end
 	return Rig.build("KHEM-RA", home, 1.4, v(0, 4, -5), specs, health)
 end
 
@@ -7579,14 +7711,14 @@ local function pose(boss: Boss, now: number): { [string]: CFrame }
 	local breathe = math.sin(now * 1.3)
 	local poses: { [string]: CFrame } = {
 		Torso = CFrame.Angles(breathe * 0.02, 0, 0),
-		Head = CFrame.new(0, breathe * 0.15, 0),
+		Head = CFrame.new(0, breathe * 0.15, 0) * CFrame.Angles(-0.16, -0.06, 0.09),
 	}
 	if boss.state == "Dormant" then
 		poses.Head = CFrame.new(0, -1, -0.5) * CFrame.Angles(-0.45, 0, 0)
 		poses.Torso = CFrame.Angles(-0.08, 0, 0)
 	elseif boss.state == "Intro" then
 		local t = ease((now - boss.since - 0.8) / 2)
-		poses.Head = CFrame.Angles(-0.45 * (1 - t), 0, 0)
+		poses.Head = CFrame.Angles(-0.45 + 0.29 * t, -0.06 * t, 0.09 * t)
 		poses.ArmR = CFrame.Angles(1.2 * ease((now - boss.since - 2.2) / 0.6) * (1 - ease((now - boss.since - 3.6) / 0.6)), 0, 0)
 	elseif boss.state == "Transition" then
 		local roar = math.sin(math.clamp((now - boss.since) / 3, 0, 1) * math.pi)
@@ -8347,7 +8479,7 @@ export type Solid = {
 }
 
 -- Exact parts for details thinner than a cube: eyes, runes, teeth, blade edges.
-export type Detail = { size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material }
+export type Detail = { size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material, shape: Enum.PartType? }
 
 export type BoneSpec = { name: string, pivot: Vector3, solids: { Solid }, details: { Detail } }
 
@@ -8377,6 +8509,21 @@ end
 
 function VoxelRig.detail(size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material?): Detail
 	return { size = size, cframe = cframe, color = color, material = material or Enum.Material.Neon }
+end
+
+-- A strip between two rig-space points. Width runs across the strip, depth along its normal.
+-- A wedge tapers toward the second point (local -Z).
+function VoxelRig.strip(a: Vector3, b: Vector3, width: number, depth: number, color: Color3,
+	material: Enum.Material, tapered: boolean?): Detail
+	local back = (a - b).Unit
+	local axis = if math.abs(back.Y) > 0.98 then Vector3.zAxis else Vector3.yAxis
+	local right = axis:Cross(back).Unit
+	local frame = CFrame.fromMatrix((a + b) / 2, right, back:Cross(right), back)
+	local piece = VoxelRig.detail(Vector3.new(width, depth, (b - a).Magnitude), frame, color, material)
+	if tapered then
+		piece.shape = Enum.PartType.Wedge
+	end
+	return piece
 end
 
 local function bounds(solid: Solid): (Vector3, Vector3)
@@ -8524,6 +8671,10 @@ function VoxelRig.build(name: string, home: CFrame, cube: number, rootOffset: Ve
 		for _, detail in spec.details do
 			local part = block(detail.size, detail.color, detail.material)
 			part.Name = "Detail"
+			part.CanQuery = false -- decorative trim cannot extend combat reach
+			if detail.shape then
+				part.Shape = detail.shape
+			end
 			attach(bone, part, CFrame.new(-spec.pivot) * detail.cframe, home, model)
 			table.insert(rig.cubes, part)
 		end
@@ -10245,6 +10396,7 @@ local function onDied(player: Player, state: State, c: CombatService.Combatant)
 end
 
 local function onCharacter(player: Player, character: Model)
+	airDashed[player] = nil
 	local state = states[player]
 	if not state then
 		return
@@ -10367,13 +10519,14 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 	c.ack = math.max(c.ack, seq)
 
 	-- A roll or slide needs something to push off from.
-	if (intent == "Dodge" or intent == "Slide") and not Guard.groundBelow(c.model, c.humanoid, c.root) then
+	local airborne = (intent == "Dodge" or intent == "Slide")
+		and (c.humanoid.FloorMaterial == Enum.Material.Air or not Guard.groundBelow(c.model, c.humanoid, c.root))
+	if airborne then
 		-- Sand-Strider allows a single dash per jump
 		if intent ~= "Dodge" or airDashed[player] or player:GetAttribute("OZ_Unlock_airDash") ~= true then
 			c.rejected, c.dirty = true, true
 			return
 		end
-		airDashed[player] = true
 	end
 	local now = os.clock()
 	-- Stun, stagger and recovery reject the packet outright (nothing is buffered).
@@ -10381,7 +10534,14 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 		c.rejected, c.dirty = true, true
 		return
 	end
-	if SM.send(m, intent, direction, now) ~= "Executed" then
+	if SM.send(m, intent, direction, now, airborne) == "Executed" then
+		if airborne then
+			airDashed[player] = true
+		end
+	else
+		if airborne then
+			c.rejected = true
+		end
 		c.dirty = true -- tell the client what we actually are
 	end
 end
@@ -10437,9 +10597,11 @@ local function step(dt: number)
 		local character, humanoid, root = ownedRoot(player)
 		local c = CombatService.combatantOf(player)
 		if character and humanoid and root and humanoid.Health > 0 and c and c.machine then
+			if airDashed[player] and humanoid.FloorMaterial ~= Enum.Material.Air and Guard.groundBelow(character, humanoid, root) then
+				airDashed[player] = nil
+			end
 			if trackGround and Guard.groundBelow(character, humanoid, root) then
 				state.safe = root.Position
-				airDashed[player] = nil
 			end
 			drink(player, c, c.machine, now)
 		end
@@ -10859,7 +11021,7 @@ function ArenaService.register(definition: Definition)
 
 	local participants: { [Player]: boolean } = {}
 	local arena: Types.Arena = {
-		id = definition.id, center = center, radius = radius,
+		id = definition.id, center = center, radius = radius, entrance = entrance,
 		participants = function()
 			local list: { CombatService.Combatant } = {}
 			for player in participants do
@@ -10994,6 +11156,14 @@ function ArenaKit.part(parent: Instance, name: string, size: Vector3, cframe: CF
 	return p
 end
 
+-- Backdrops never add cover, block a gate or intercept a lock-on ray.
+function ArenaKit.decor(parent: Instance, name: string, size: Vector3, frame: CFrame, color: Color3, material: Enum.Material): Part
+	local p = ArenaKit.part(parent, name, size, frame, color, material)
+	p.CanCollide = false
+	p.CanQuery = false
+	return p
+end
+
 return ArenaKit
 ]]></string>
                 </Properties>
@@ -11030,22 +11200,51 @@ local function rim(folder: Instance, at: CFrame, index: number)
 end
 
 local function dress(folder: Instance, middle: Vector3): ArenaTypes.Dressing
-	-- the leviathan: spine and skull looming behind the far side of the field
-	local back = CFrame.lookAt(middle - entrance * (spot.radius + 16), middle)
+	-- Fossil spine above the back exit. The open jaws face right from the entrance.
+	local back = CFrame.lookAt(middle - entrance * (spot.radius + 10), middle)
+	local v, bone = Vector3.new, Enum.Material.Limestone
+	local function fossil(name: string, size: Vector3, frame: CFrame, color: Color3): Part
+		return Kit.decor(folder, name, size, back * frame, color, bone)
+	end
 	for i = -3, 3 do
-		local x, height = i * 11, 38 - math.abs(i) * 5
-		Kit.part(folder, "Vertebra", Vector3.new(10, 6, 8), back * CFrame.new(x, height, 10), STATUE, Enum.Material.Slate)
-		for _, side in { 0, 1 } do
-			Kit.part(folder, "StatueRib", Vector3.new(2.5, height, 3), back * CFrame.new(x, height / 2, 12 - side * 16)
-				* CFrame.Angles(if side == 0 then 0.15 else -0.2, 0, 0), STATUE, Enum.Material.Slate)
+		local x, height = i * 11, 48 - math.abs(i)*2.7
+		fossil("Vertebra", v(11, 8, 11), CFrame.new(x,height,0) * CFrame.Angles(0,0,-i*0.06), OLD)
+		for _, side in { -1, 1 } do
+			-- Half ellipses arch from the vertebrae and hook inward near the sand.
+			for j = 0, 6 do
+				local a = j * math.pi/8
+				local b = a + math.pi/8
+				local function point(angle: number): Vector3
+					return v(x+math.sin(angle)*i, height*(0.48+0.52*math.cos(angle)), side*(3+18*math.sin(angle)))
+				end
+				local start, finish = point(a), point(b)
+				local frame = CFrame.lookAt((start+finish)/2, finish)
+				fossil("StatueRib",v(4.8-j*0.43,4.5-j*0.38,(start-finish).Magnitude+0.8),frame,if j%3==0 then OLD else BONE)
+				if side < 0 and j%2==1 then
+					fossil("Carving",v(4.9-j*0.43,4.66-j*0.38,0.64),frame,STATUE)
+				end
+			end
 		end
 	end
-	Kit.part(folder, "Skull", Vector3.new(16, 14, 22), back * CFrame.new(44, 12, -2) * CFrame.Angles(0.1, 0.5, 0.15), STATUE,
-		Enum.Material.Slate)
+	local skull = CFrame.new(-41,41,-3) * CFrame.Angles(0,-0.25,0.08)
+	fossil("Skull",v(26,23,23),skull,OLD).Shape = Enum.PartType.Ball
+	fossil("Brow",v(19,6,21),skull*CFrame.new(-5,6,0)*CFrame.Angles(0,0,0.19),BONE)
+	fossil("EyeSocket",v(10,10,4),skull*CFrame.new(-3,1,-10.1),STATUE).Shape = Enum.PartType.Ball
+	fossil("Snout",v(24,8,14),skull*CFrame.new(-20,1,0)*CFrame.Angles(0,0,0.13),OLD)
+	fossil("Nostril",v(5,3,2),skull*CFrame.new(-27,1,-6.8),STATUE).Shape = Enum.PartType.Ball
+	local jaw = skull*CFrame.new(-4,-9,0)*CFrame.Angles(0,0,0.36)
+	fossil("Jaw",v(29,4,10),jaw*CFrame.new(-12,0,0),OLD)
+	for i = 0, 8 do
+		local x = -11-i*2.45
+		local tooth = if i%3==1 then 6 else 3.7
+		fossil("Fang",v(1.8,2.5,tooth),skull*CFrame.new(x,-3.8+(x+16)*0.13,-5)*CFrame.Angles(-1.42,0,0),BONE).Shape = Enum.PartType.Wedge
+		fossil("Fang",v(1.6,2.1,3.8),jaw*CFrame.new(x+6,3,-3)*CFrame.Angles(1.48,0,0),BONE).Shape = Enum.PartType.Wedge
+	end
 
 	local cover: { { at: Vector3, radius: number } } = {}
-	for i = 1, 6 do
-		local angle = i / 6 * math.pi * 2 + 0.4
+	-- Six covers at alternating radii with a clear aisle from the fog.
+	for i, offset in { 0.96, 1.69, 2.62, -2.62, -1.69, -0.96 } do
+		local angle = math.atan2(entrance.Z, entrance.X) + offset
 		local distance = if i % 2 == 0 then 34 else 22
 		local at = middle + Vector3.new(math.cos(angle), 0, math.sin(angle)) * distance
 		local turn = CFrame.new(at) * CFrame.Angles(0, -angle, 0)
@@ -11117,23 +11316,44 @@ local function rim(folder: Instance, at: CFrame, index: number)
 end
 
 local function dress(folder: Instance, middle: Vector3): ArenaTypes.Dressing
-	-- the triumphal arch over the far gate: one pier whole, one snapped, the lintel fallen between
+	-- Broken outer cornice, surviving inner arch and two frayed sun standards.
 	local back = CFrame.lookAt(middle - entrance * spot.radius, middle)
+	local v, block = Vector3.new, Kit.decor
+	local cloth = Color3.fromRGB(73, 43, 31)
 	for _, side in { -1, 1 } do
-		local height = if side < 0 then 46 else 28
-		Kit.part(folder, "Pier", Vector3.new(12, height, 12), back * CFrame.new(side * 16, height / 2, 0), STONE, Enum.Material.Sandstone)
-		Kit.part(folder, "Plinth", Vector3.new(15, 4, 15), back * CFrame.new(side * 16, 2, 0), DARK, Enum.Material.Sandstone)
+		local pier = back * CFrame.new(side * 21, 0, 0)
+		Kit.part(folder, "Pier", v(12, 38, 12), pier * CFrame.new(0, 19, 0), STONE, Enum.Material.Sandstone)
+		Kit.part(folder, "Plinth", v(15, 4, 15), pier * CFrame.new(0, 2, 0), DARK, Enum.Material.Sandstone)
+		block(folder, "Capital", v(15, 4, 15), pier * CFrame.new(0, 38, 0), DARK, Enum.Material.Sandstone)
+		local banner = pier * CFrame.new(0, 30, -7.9)
+		block(folder, "SunStandard", v(10, 20, 0.35), banner, cloth, Enum.Material.Fabric)
+		block(folder, "Rod", v(12.4, 0.52, 0.7), banner*CFrame.new(0,10,0), GOLD, Enum.Material.Metal)
+		for j = -3, 3 do
+			local length = 1 + ((j*5 + side) % 7)
+			block(folder, "Fringe", v(1.39,length,0.3), banner*CFrame.new(j*1.42,-9.9-length/2,0), cloth, Enum.Material.Fabric)
+		end
+		for j = 0, 11 do
+			local ray = banner * CFrame.Angles(0,0,j*math.pi/6)
+			block(folder, "SunSeal", v(1.17,0.26,0.18), ray*CFrame.new(0,2.06,-0.25), GOLD, Enum.Material.Metal)
+			block(folder, "SunRay", v(0.24,if j%2==0 then 2.5 else 1.5,0.18), ray*CFrame.new(0,3.42,-0.25), GOLD, Enum.Material.Metal)
+		end
 	end
-	Kit.part(folder, "Capital", Vector3.new(15, 4, 15), back * CFrame.new(-16, 48, 0), GOLD, Enum.Material.Metal)
-	Kit.part(folder, "BrokenSpan", Vector3.new(16, 7, 10), back * CFrame.new(-6, 48, 0) * CFrame.Angles(0, 0, -0.08), STONE,
-		Enum.Material.Sandstone)
-	Kit.part(folder, "FallenLintel", Vector3.new(24, 7, 9), back * CFrame.new(28, 3, 9) * CFrame.Angles(0.15, 0.5, 0.2), DARK,
+	for i = -7, 7 do
+		local arc = back*CFrame.new(0,37,0)*CFrame.Angles(0,0,i*math.pi/15)
+		block(folder, "Voussoir", v(4.38, if i==0 then 11 else 8, 12), arc*CFrame.new(0,19,0),
+			if i%3 == 0 then DARK else STONE, Enum.Material.Sandstone)
+		if i ~= 4 and i ~= 5 and i ~= -6 then
+			block(folder, "Cornice", v(5.3,1.8,14), arc*CFrame.new(0,23.5,0), STONE, Enum.Material.Sandstone)
+		end
+	end
+	Kit.part(folder, "FallenLintel", v(24, 7, 9), back * CFrame.new(28, 3, 9) * CFrame.Angles(0.15, 0.5, 0.2), DARK,
 		Enum.Material.Sandstone)
 
 	local pillars: { Pillar } = {}
-	for i = 1, 8 do
-		local angle = (i - 0.5) / 8 * math.pi * 2
-		local at = middle + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 33
+	-- Keep the opening vista clear of the eight destructible pillars.
+	local across = entrance:Cross(Vector3.yAxis)
+	for _, angle in { -2.72, -2.03, -1.45, -0.88, 0.88, 1.45, 2.03, 2.72 } do
+		local at = middle + (entrance * math.cos(angle) + across * math.sin(angle)) * 33
 		local parts = {
 			Kit.part(folder, "PillarBase", Vector3.new(6, 2, 6), CFrame.new(at + Vector3.new(0, 1, 0)), DARK, Enum.Material.Sandstone),
 			Kit.part(folder, "PillarShaft", Vector3.new(4, 14, 4), CFrame.new(at + Vector3.new(0, 9, 0)), STONE, Enum.Material.Sandstone),
@@ -12197,7 +12417,7 @@ return DummyService
             <Properties>
               <string name="Name">EndingService</string>
               <string name="Source"><![CDATA[--!strict
--- The Sunken Throne. Judges inventory, kills and quest flags, plays one of three endings, and turns the
+-- The Sunken Throne. Judges inventory, kills and quest flags, plays one of four endings, and turns the
 -- world over into New Game+.
 --
 -- The whole rollover is committed to the profile the moment an ending is chosen, so leaving during the
@@ -12234,6 +12454,38 @@ local pending: { [Player]: string } = {} -- ending awaiting "Continue"
 
 local EndingService = {}
 
+-- A shared server opening a border doesn't count as a personal victory.
+local roads = {
+	{ "Threshold", "CourtGate", "Pilgrim" },
+	{ "Aethelgard" }, { "Forges" }, { "Orrery" }, { "Necropolis" },
+}
+
+local function flames(data: Types.ProfileData): number
+	local count = 0
+	for _, shrines in roads do
+		for _, id in shrines do
+			if data.DiscoveredLocations["Monolith:" .. id] then
+				count += 1
+				break
+			end
+		end
+	end
+	return count
+end
+
+-- Storage is reversible. Depositing a memory must not invalidate a throne choice.
+local function hasMemory(data: Types.ProfileData, id: string): boolean
+	if ProfileSchema.countItem(data, id) > 0 then
+		return true
+	end
+	for _, slot in data.Storage do
+		if slot.itemId == id then
+			return true
+		end
+	end
+	return false
+end
+
 -- Can this ending be chosen, and if not, what is missing?
 function EndingService.evaluate(data: Types.ProfileData, id: string): (boolean, string?)
 	if not data.Quest.kills[StoryConfig.Colossus.id] then
@@ -12246,10 +12498,20 @@ function EndingService.evaluate(data: Types.ProfileData, id: string): (boolean, 
 			return true, nil
 		end
 		return false, "You do not know how a lamp ends (ask the astrologer, or the maiden)"
+	elseif id == "FiveDawns" then
+		local wins = data.Progression.bossesDefeated
+		if not wins.khem_ra or not wins.ankh_vor then
+			return false, if not wins.khem_ra then "Defeat Khem-Ra" else "Defeat Ankh-Vor"
+		end
+		local lit = flames(data)
+		if lit < #roads then
+			return false, `Kindle a monolith in each region ({lit}/5)`
+		end
+		return true, nil
 	elseif id == "NewSovereign" then
 		local held = 0
 		for _, remembrance in Lore.Remembrances do
-			if ProfileSchema.countItem(data, remembrance) > 0 then
+			if hasMemory(data, remembrance) then
 				held += 1
 			end
 		end
@@ -12275,7 +12537,9 @@ end
 local function statistics(data: Types.ProfileData): DialogueTypes.EndingStats
 	local remembrances = 0
 	for _, remembrance in Lore.Remembrances do
-		remembrances += ProfileSchema.countItem(data, remembrance)
+		if hasMemory(data, remembrance) then
+			remembrances += 1
+		end
 	end
 	local a = Formulas.attribute
 	return {
@@ -12412,7 +12676,7 @@ function EndingService.approach(player: Player)
 	table.insert(choices, { id = "leave", text = "Step back", locked = false })
 	QuestService.prompt(player, {
 		speaker = "The Sunken Throne", title = "where the noon is kept",
-		text = "The chair is still warm. Beneath it the Sun Core turns over, slowly, like a sleeper. It is waiting to be told what to do.",
+		text = "Beneath the warm stone, the Sun Core turns. Choosing an ending begins a new journey and resets bosses, shrines and Remembrances.",
 		voice = "VO_Throne", pitch = 0.5, focus = throne.Position, choices = choices,
 	}, function(choiceId)
 		if choiceId ~= "leave" then
@@ -17388,7 +17652,7 @@ return WorldObjectService
 	
 	Functions:
 	
-		ProfileService.GetProfileStore(profile_store_index, profile_template) --> [ProfileStore]
+		ProfileService.GetProfileStore(profile_store_index, profile_template) --&gt; [ProfileStore]
 			profile_store_index   [string] -- DataStore name
 			OR
 			profile_store_index   [table]: -- Allows the developer to define more GlobalDataStore variables
@@ -17399,7 +17663,7 @@ return WorldObjectService
 				}
 			profile_template      [table] -- Profiles will default to given table (hard-copy) when no data was saved previously
 
-		ProfileService.IsLive() --> [bool] -- (CAN YIELD!!!)
+		ProfileService.IsLive() --&gt; [bool] -- (CAN YIELD!!!)
 			-- Returns true if ProfileService is connected to live Roblox DataStores
 				
 	Members [ProfileStore]:
@@ -17408,14 +17672,14 @@ return WorldObjectService
 		
 	Methods [ProfileStore]:
 	
-		ProfileStore:LoadProfileAsync(profile_key, not_released_handler) --> [Profile] or nil -- not_released_handler(place_id, game_job_id)
+		ProfileStore:LoadProfileAsync(profile_key, not_released_handler) --&gt; [Profile] or nil -- not_released_handler(place_id, game_job_id)
 			profile_key            [string] -- DataStore key
 			not_released_handler   nil or []: -- Defaults to "ForceLoad"
 				[string] "ForceLoad" -- Force loads profile on first call
 				OR
 				[string] "Steal" -- Steals the profile ignoring it's session lock
 				OR
-				[function] (place_id, game_job_id) --> [string] "Repeat", "Cancel", "ForceLoad" or "Steal"
+				[function] (place_id, game_job_id) --&gt; [string] "Repeat", "Cancel", "ForceLoad" or "Steal"
 					place_id      [number] or nil
 					game_job_id   [string] or nil
 
@@ -17429,23 +17693,23 @@ return WorldObjectService
 						["Steal"] - The profile will usually be loaded immediately, ignoring an existing remote session lock and applying
 							a session lock for this session.
 
-		ProfileStore:GlobalUpdateProfileAsync(profile_key, update_handler) --> [GlobalUpdates] or nil
+		ProfileStore:GlobalUpdateProfileAsync(profile_key, update_handler) --&gt; [GlobalUpdates] or nil
 			-- Returns GlobalUpdates object if update was successful, otherwise returns nil
 			profile_key      [string] -- DataStore key
 			update_handler   [function] (global_updates [GlobalUpdates])
 			
-		ProfileStore:ViewProfileAsync(profile_key, version) --> [Profile] or nil
+		ProfileStore:ViewProfileAsync(profile_key, version) --&gt; [Profile] or nil
 			-- Reads profile without requesting a session lock; Data will not be saved and profile doesn't need to be released
 			profile_key   [string] -- DataStore key
 			version       nil or [string] -- DataStore key version
 
-		ProfileStore:ProfileVersionQuery(profile_key, sort_direction, min_date, max_date) --> [ProfileVersionQuery]
+		ProfileStore:ProfileVersionQuery(profile_key, sort_direction, min_date, max_date) --&gt; [ProfileVersionQuery]
 			profile_key      [string]
 			sort_direction   nil or [Enum.SortDirection]
 			min_date         nil or [DateTime]
 			max_date         nil or [DateTime]
 			
-		ProfileStore:WipeProfileAsync(profile_key) --> is_wipe_successful [bool]
+		ProfileStore:WipeProfileAsync(profile_key) --&gt; is_wipe_successful [bool]
 			-- Completely wipes out profile data from the DataStore / mock DataStore with no way to recover it.
 						
 		* Parameter description for "ProfileStore:GlobalUpdateProfileAsync()":
@@ -17456,7 +17720,7 @@ return WorldObjectService
 
 	Methods [ProfileVersionQuery]:
 
-		ProfileVersionQuery:NextAsync() --> [Profile] or nil -- (Yields)
+		ProfileVersionQuery:NextAsync() --&gt; [Profile] or nil -- (Yields)
 			-- Returned profile has the same rules as profile returned by :ViewProfileAsync()
 		
 	Members [Profile]:
@@ -17490,21 +17754,21 @@ return WorldObjectService
 	Methods [Profile]:
 	
 		-- SAFE METHODS - Will not error after profile expires:
-		Profile:IsActive() --> [bool] -- Returns true while the profile is active and can be written to
+		Profile:IsActive() --&gt; [bool] -- Returns true while the profile is active and can be written to
 			
-		Profile:GetMetaTag(tag_name) --> value [any]
+		Profile:GetMetaTag(tag_name) --&gt; value [any]
 			tag_name   [string]
 		
 		Profile:Reconcile() -- Fills in missing (nil) [string_key] = [value] pairs to the Profile.Data structure
 		
-		Profile:ListenToRelease(listener) --> [ScriptConnection] (place_id / nil, game_job_id / nil)
+		Profile:ListenToRelease(listener) --&gt; [ScriptConnection] (place_id / nil, game_job_id / nil)
 			-- WARNING: Profiles can be released externally if another session force-loads
 			--	this profile - use :ListenToRelease() to handle player leaving cleanup.
 			
 		Profile:Release() -- Call after the session has finished working with this profile
 			e.g., after the player leaves (Profile object will become expired) (Does not yield)
 
-		Profile:ListenToHopReady(listener) --> [ScriptConnection] () -- Passed listener will be executed after the releasing UpdateAsync call finishes;
+		Profile:ListenToHopReady(listener) --&gt; [ScriptConnection] () -- Passed listener will be executed after the releasing UpdateAsync call finishes;
 			--	Wrap universe teleport requests with this method AFTER releasing the profile to improve session lock sharing between universe places;
 			--  :ListenToHopReady() will usually call the listener in around a second, but may ocassionally take up to 7 seconds when a release happens
 			--	next to an auto-update in regular usage scenarios.
@@ -17515,7 +17779,7 @@ return WorldObjectService
 		Profile:RemoveUserId(user_id) -- Unassociates user_id with profile (safe function)
 			user_id   [number]
 
-		Profile:Identify() --> [string] -- Returns a string containing DataStore name, scope and key; Used for debug;
+		Profile:Identify() --&gt; [string] -- Returns a string containing DataStore name, scope and key; Used for debug;
 			-- Example return: "[Store:"GameData";Scope:"Live";Key:"Player_2312310"]"
 		
 		Profile:SetMetaTag(tag_name, value) -- Equivalent of Profile.MetaData.MetaTags[tag_name] = value
@@ -17533,13 +17797,13 @@ return WorldObjectService
 	Methods [GlobalUpdates]:
 	
 	-- ALWAYS PUBLIC:
-		GlobalUpdates:GetActiveUpdates() --> [table] {{update_id, update_data [table]}, ...}
-		GlobalUpdates:GetLockedUpdates() --> [table] {{update_id, update_data [table]}, ...}
+		GlobalUpdates:GetActiveUpdates() --&gt; [table] {{update_id, update_data [table]}, ...}
+		GlobalUpdates:GetLockedUpdates() --&gt; [table] {{update_id, update_data [table]}, ...}
 		
 	-- ONLY WHEN FROM "Profile.GlobalUpdates":
-		GlobalUpdates:ListenToNewActiveUpdate(listener) --> [ScriptConnection] (update_id, update_data)
+		GlobalUpdates:ListenToNewActiveUpdate(listener) --&gt; [ScriptConnection] (update_id, update_data)
 			update_data   [table]
-		GlobalUpdates:ListenToNewLockedUpdate(listener) --> [ScriptConnection] (update_id, update_data)
+		GlobalUpdates:ListenToNewLockedUpdate(listener) --&gt; [ScriptConnection] (update_id, update_data)
 			update_data   [table]
 		GlobalUpdates:LockActiveUpdate(update_id)  -- WARNING: will error after profile expires
 		GlobalUpdates:ClearLockedUpdate(update_id) -- WARNING: will error after profile expires
@@ -17652,7 +17916,7 @@ do
 	}
 	ScriptSignal.__index = ScriptSignal
 
-	function ScriptSignal:Connect(listener, disconnect_listener, disconnect_param) --> [ScriptConnection]
+	function ScriptSignal:Connect(listener, disconnect_listener, disconnect_param) --&gt; [ScriptConnection]
 
 		local script_connection = {
 			_listener = listener,
@@ -17672,7 +17936,7 @@ do
 
 	end
 
-	function ScriptSignal:GetListenerCount() --> [number]
+	function ScriptSignal:GetListenerCount() --&gt; [number]
 		return self._listener_count
 	end
 
@@ -17702,7 +17966,7 @@ do
 		end
 	end
 
-	function MadworkScriptSignal.NewScriptSignal() --> [ScriptSignal]
+	function MadworkScriptSignal.NewScriptSignal() --&gt; [ScriptSignal]
 		return {
 			_head = nil,
 			_listener_count = 0,
@@ -17899,7 +18163,7 @@ local function CustomWriteQueueMarkForCleanup(store, key)
 			if queue_data.CleanupJob == nil then
 
 				queue_data.CleanupJob = RunService.Heartbeat:Connect(function()
-					if os.clock() - queue_data.LastWrite > SETTINGS.RobloxWriteCooldown and #queue == 0 then
+					if os.clock() - queue_data.LastWrite &gt; SETTINGS.RobloxWriteCooldown and #queue == 0 then
 						queue_data.CleanupJob:Disconnect()
 						CustomWriteQueueCleanup(store, key)
 					end
@@ -17913,7 +18177,7 @@ local function CustomWriteQueueMarkForCleanup(store, key)
 	end
 end
 
-local function CustomWriteQueueAsync(callback, store, key) --> ... -- Passed return from callback
+local function CustomWriteQueueAsync(callback, store, key) --&gt; ... -- Passed return from callback
 
 	if CustomWriteQueue[store] == nil then
 		CustomWriteQueue[store] = {}
@@ -17934,13 +18198,13 @@ local function CustomWriteQueueAsync(callback, store, key) --> ... -- Passed ret
 
 	-- Queue logic:
 
-	if os.clock() - queue_data.LastWrite > SETTINGS.RobloxWriteCooldown and #queue == 0 then
+	if os.clock() - queue_data.LastWrite &gt; SETTINGS.RobloxWriteCooldown and #queue == 0 then
 		queue_data.LastWrite = os.clock()
 		return callback()
 	else
 		table.insert(queue, callback)
 		while true do
-			if os.clock() - queue_data.LastWrite > SETTINGS.RobloxWriteCooldown and queue[1] == callback then
+			if os.clock() - queue_data.LastWrite &gt; SETTINGS.RobloxWriteCooldown and queue[1] == callback then
 				table.remove(queue, 1)
 				queue_data.LastWrite = os.clock()
 				return callback()
@@ -17951,7 +18215,7 @@ local function CustomWriteQueueAsync(callback, store, key) --> ... -- Passed ret
 
 end
 
-local function IsCustomWriteQueueEmptyFor(store, key) --> is_empty [bool]
+local function IsCustomWriteQueueEmptyFor(store, key) --&gt; is_empty [bool]
 	local lookup = CustomWriteQueue[store]
 	if lookup ~= nil then
 		lookup = lookup[key]
@@ -18007,7 +18271,7 @@ local function NewMockDataStoreKeyInfo(params)
 
 end
 
-local function MockUpdateAsync(mock_data_store, profile_store_name, key, transform_function, is_get_call) --> loaded_data, key_info
+local function MockUpdateAsync(mock_data_store, profile_store_name, key, transform_function, is_get_call) --&gt; loaded_data, key_info
 
 	local profile_store = mock_data_store[profile_store_name]
 
@@ -18066,7 +18330,7 @@ update_settings = {
 	EditProfile = function(lastest_data),
 }
 --]]
-local function StandardProfileUpdateAsyncDataStore(profile_store, profile_key, update_settings, is_user_mock, is_get_call, version) --> loaded_data, key_info
+local function StandardProfileUpdateAsyncDataStore(profile_store, profile_key, update_settings, is_user_mock, is_get_call, version) --&gt; loaded_data, key_info
 	local loaded_data, key_info
 	local success, error_message = pcall(function()
 		local transform_function = function(latest_data)
@@ -18202,7 +18466,7 @@ end
 local function AddProfileToAutoSave(profile) -- Notice: Makes sure this profile isn't auto-saved too soon
 	-- Add at AutoSaveIndex and move AutoSaveIndex right:
 	table.insert(AutoSaveList, AutoSaveIndex, profile)
-	if #AutoSaveList > 1 then
+	if #AutoSaveList &gt; 1 then
 		AutoSaveIndex = AutoSaveIndex + 1
 	elseif #AutoSaveList == 1 then
 		-- First profile created - make sure it doesn't get immediately auto saved:
@@ -18251,7 +18515,7 @@ local function CheckForNewGlobalUpdates(profile, old_global_updates_data, new_gl
 		end
 		-- A global update is new when it didn't exist before or its version_id or update_locked state changed:
 		local is_new = false
-		if old_global_update == nil or new_global_update[2] > old_global_update[2] or new_global_update[3] ~= old_global_update[3] then
+		if old_global_update == nil or new_global_update[2] &gt; old_global_update[2] or new_global_update[3] ~= old_global_update[3] then
 			is_new = true
 		end
 		if is_new == true then
@@ -18479,7 +18743,7 @@ local GlobalUpdates = {
 GlobalUpdates.__index = GlobalUpdates
 
 -- ALWAYS PUBLIC:
-function GlobalUpdates:GetActiveUpdates() --> [table] {{update_id, update_data}, ...}
+function GlobalUpdates:GetActiveUpdates() --&gt; [table] {{update_id, update_data}, ...}
 	local query_list = {}
 	for _, global_update in ipairs(self._updates_latest[2]) do
 		if global_update[3] == false then
@@ -18500,7 +18764,7 @@ function GlobalUpdates:GetActiveUpdates() --> [table] {{update_id, update_data},
 	return query_list
 end
 
-function GlobalUpdates:GetLockedUpdates() --> [table] {{update_id, update_data}, ...}
+function GlobalUpdates:GetLockedUpdates() --&gt; [table] {{update_id, update_data}, ...}
 	local query_list = {}
 	for _, global_update in ipairs(self._updates_latest[2]) do
 		if global_update[3] == true then
@@ -18522,7 +18786,7 @@ function GlobalUpdates:GetLockedUpdates() --> [table] {{update_id, update_data},
 end
 
 -- ONLY WHEN FROM "Profile.GlobalUpdates":
-function GlobalUpdates:ListenToNewActiveUpdate(listener) --> [ScriptConnection] listener(update_id, update_data)
+function GlobalUpdates:ListenToNewActiveUpdate(listener) --&gt; [ScriptConnection] listener(update_id, update_data)
 	if type(listener) ~= "function" then
 		error("[ProfileService]: Only a function can be set as listener in GlobalUpdates:ListenToNewActiveUpdate()")
 	end
@@ -18540,7 +18804,7 @@ function GlobalUpdates:ListenToNewActiveUpdate(listener) --> [ScriptConnection] 
 	return self._new_active_update_listeners:Connect(listener)
 end
 
-function GlobalUpdates:ListenToNewLockedUpdate(listener) --> [ScriptConnection] listener(update_id, update_data)
+function GlobalUpdates:ListenToNewLockedUpdate(listener) --&gt; [ScriptConnection] listener(update_id, update_data)
 	if type(listener) ~= "function" then
 		error("[ProfileService]: Only a function can be set as listener in GlobalUpdates:ListenToNewLockedUpdate()")
 	end
@@ -18735,12 +18999,12 @@ local Profile = {
 }
 Profile.__index = Profile
 
-function Profile:IsActive() --> [bool]
+function Profile:IsActive() --&gt; [bool]
 	local loaded_profiles = self._is_user_mock == true and self._profile_store._mock_loaded_profiles or self._profile_store._loaded_profiles
 	return loaded_profiles[self._profile_key] == self
 end
 
-function Profile:GetMetaTag(tag_name) --> value
+function Profile:GetMetaTag(tag_name) --&gt; value
 	local meta_data = self.MetaData
 	if meta_data == nil then
 		return nil
@@ -18762,7 +19026,7 @@ function Profile:Reconcile()
 	ReconcileTable(self.Data, self._profile_store._profile_template)
 end
 
-function Profile:ListenToRelease(listener) --> [ScriptConnection] (place_id / nil, game_job_id / nil)
+function Profile:ListenToRelease(listener) --&gt; [ScriptConnection] (place_id / nil, game_job_id / nil)
 	if type(listener) ~= "function" then
 		error("[ProfileService]: Only a function can be set as listener in Profile:ListenToRelease()")
 	end
@@ -18814,7 +19078,7 @@ function Profile:Release()
 	end
 end
 
-function Profile:ListenToHopReady(listener) --> [ScriptConnection] ()
+function Profile:ListenToHopReady(listener) --&gt; [ScriptConnection] ()
 	if type(listener) ~= "function" then
 		error("[ProfileService]: Only a function can be set as listener in Profile:ListenToHopReady()")
 	end
@@ -18863,7 +19127,7 @@ function Profile:RemoveUserId(user_id) -- Unassociates user_id with profile (saf
 
 end
 
-function Profile:Identify() --> [string]
+function Profile:Identify() --&gt; [string]
 	return IdentifyProfile(
 		self._profile_store._profile_store_name,
 		self._profile_store._profile_store_scope,
@@ -18918,7 +19182,7 @@ local ProfileVersionQuery = {
 ProfileVersionQuery.__index = ProfileVersionQuery
 
 function ProfileVersionQuery:_MoveQueue()
-	while #self._query_queue > 0 do
+	while #self._query_queue &gt; 0 do
 		local queue_entry = table.remove(self._query_queue, 1)
 		task.spawn(queue_entry)
 		if self._is_query_yielded == true then
@@ -18927,7 +19191,7 @@ function ProfileVersionQuery:_MoveQueue()
 	end
 end
 
-function ProfileVersionQuery:NextAsync(_is_stacking) --> [Profile] or nil
+function ProfileVersionQuery:NextAsync(_is_stacking) --&gt; [Profile] or nil
 
 	if self._profile_store == nil then
 		return nil
@@ -19059,7 +19323,7 @@ local ProfileStore = {
 }
 ProfileStore.__index = ProfileStore
 
-function ProfileStore:LoadProfileAsync(profile_key, not_released_handler, _use_mock) --> [Profile / nil] not_released_handler(place_id, game_job_id)
+function ProfileStore:LoadProfileAsync(profile_key, not_released_handler, _use_mock) --&gt; [Profile / nil] not_released_handler(place_id, game_job_id)
 
 	not_released_handler = not_released_handler or "ForceLoad"
 
@@ -19141,7 +19405,7 @@ function ProfileStore:LoadProfileAsync(profile_key, not_released_handler, _use_m
 								if IsThisSession(active_session) == false then
 									local last_update = latest_data.MetaData.LastUpdate
 									if last_update ~= nil then
-										if os.time() - last_update > SETTINGS.AssumeDeadSessionLock then
+										if os.time() - last_update &gt; SETTINGS.AssumeDeadSessionLock then
 											latest_data.MetaData.ActiveSession = {PlaceId, JobId}
 											latest_data.MetaData.ForceLoadSession = nil
 											return
@@ -19318,7 +19582,7 @@ function ProfileStore:LoadProfileAsync(profile_key, not_released_handler, _use_m
 	return nil -- If loop breaks return nothing
 end
 
-function ProfileStore:GlobalUpdateProfileAsync(profile_key, update_handler, _use_mock) --> [GlobalUpdates / nil] (update_handler(GlobalUpdates))
+function ProfileStore:GlobalUpdateProfileAsync(profile_key, update_handler, _use_mock) --&gt; [GlobalUpdates / nil] (update_handler(GlobalUpdates))
 	if type(profile_key) ~= "string" or string.len(profile_key) == 0 then
 		error("[ProfileService]: Invalid profile_key")
 	end
@@ -19368,7 +19632,7 @@ function ProfileStore:GlobalUpdateProfileAsync(profile_key, update_handler, _use
 	return nil -- Return nothing (Update unsuccessful)
 end
 
-function ProfileStore:ViewProfileAsync(profile_key, version, _use_mock) --> [Profile / nil]
+function ProfileStore:ViewProfileAsync(profile_key, version, _use_mock) --&gt; [Profile / nil]
 	if type(profile_key) ~= "string" or string.len(profile_key) == 0 then
 		error("[ProfileService]: Invalid profile_key")
 	end
@@ -19448,7 +19712,7 @@ function ProfileStore:ViewProfileAsync(profile_key, version, _use_mock) --> [Pro
 	return nil -- If loop breaks return nothing
 end
 
-function ProfileStore:ProfileVersionQuery(profile_key, sort_direction, min_date, max_date, _use_mock) --> [ProfileVersionQuery]
+function ProfileStore:ProfileVersionQuery(profile_key, sort_direction, min_date, max_date, _use_mock) --&gt; [ProfileVersionQuery]
 	if type(profile_key) ~= "string" or string.len(profile_key) == 0 then
 		error("[ProfileService]: Invalid profile_key")
 	end
@@ -19500,7 +19764,7 @@ function ProfileStore:ProfileVersionQuery(profile_key, sort_direction, min_date,
 
 end
 
-function ProfileStore:WipeProfileAsync(profile_key, _use_mock) --> is_wipe_successful [bool]
+function ProfileStore:WipeProfileAsync(profile_key, _use_mock) --&gt; is_wipe_successful [bool]
 	if type(profile_key) ~= "string" or string.len(profile_key) == 0 then
 		error("[ProfileService]: Invalid profile_key")
 	end
@@ -19540,7 +19804,7 @@ end
 
 -- New ProfileStore:
 
-function ProfileService.GetProfileStore(profile_store_index, profile_template) --> [ProfileStore]
+function ProfileService.GetProfileStore(profile_store_index, profile_template) --&gt; [ProfileStore]
 
 	local profile_store_name
 	local profile_store_scope = nil
@@ -19624,7 +19888,7 @@ function ProfileService.GetProfileStore(profile_store_index, profile_template) -
 	return profile_store
 end
 
-function ProfileService.IsLive() --> [bool] -- (CAN YIELD!!!)
+function ProfileService.IsLive() --&gt; [bool] -- (CAN YIELD!!!)
 
 	WaitForLiveAccessCheck()
 
@@ -19666,10 +19930,10 @@ end
 RunService.Heartbeat:Connect(function()
 	-- 1) Auto saving: --
 	local auto_save_list_length = #AutoSaveList
-	if auto_save_list_length > 0 then
+	if auto_save_list_length &gt; 0 then
 		local auto_save_index_speed = SETTINGS.AutoSaveProfiles / auto_save_list_length
 		local os_clock = os.clock()
-		while os_clock - LastAutoSave > auto_save_index_speed do
+		while os_clock - LastAutoSave &gt; auto_save_index_speed do
 			LastAutoSave = LastAutoSave + auto_save_index_speed
 			local profile = AutoSaveList[AutoSaveIndex]
 			if os_clock - profile._load_timestamp &lt; SETTINGS.AutoSaveProfiles then
@@ -19678,11 +19942,11 @@ RunService.Heartbeat:Connect(function()
 				for _ = 1, auto_save_list_length - 1 do
 					-- Move auto save index to the right:
 					AutoSaveIndex = AutoSaveIndex + 1
-					if AutoSaveIndex > auto_save_list_length then
+					if AutoSaveIndex &gt; auto_save_list_length then
 						AutoSaveIndex = 1
 					end
 					profile = AutoSaveList[AutoSaveIndex]
-					if os_clock - profile._load_timestamp >= SETTINGS.AutoSaveProfiles then
+					if os_clock - profile._load_timestamp &gt;= SETTINGS.AutoSaveProfiles then
 						break
 					else
 						profile = nil
@@ -19691,7 +19955,7 @@ RunService.Heartbeat:Connect(function()
 			end
 			-- Move auto save index to the right:
 			AutoSaveIndex = AutoSaveIndex + 1
-			if AutoSaveIndex > auto_save_list_length then
+			if AutoSaveIndex &gt; auto_save_list_length then
 				AutoSaveIndex = 1
 			end
 			-- Perform save call:
@@ -19703,16 +19967,16 @@ RunService.Heartbeat:Connect(function()
 	-- 2) Issue queue: --
 	-- Critical state handling:
 	if ProfileService.CriticalState == false then
-		if #IssueQueue >= SETTINGS.IssueCountForCriticalState then
+		if #IssueQueue &gt;= SETTINGS.IssueCountForCriticalState then
 			ProfileService.CriticalState = true
 			ProfileService.CriticalStateSignal:Fire(true)
 			CriticalStateStart = os.clock()
 			warn("[ProfileService]: Entered critical state")
 		end
 	else
-		if #IssueQueue >= SETTINGS.IssueCountForCriticalState then
+		if #IssueQueue &gt;= SETTINGS.IssueCountForCriticalState then
 			CriticalStateStart = os.clock()
-		elseif os.clock() - CriticalStateStart > SETTINGS.CriticalStateLast then
+		elseif os.clock() - CriticalStateStart &gt; SETTINGS.CriticalStateLast then
 			ProfileService.CriticalState = false
 			ProfileService.CriticalStateSignal:Fire(false)
 			warn("[ProfileService]: Critical state ended")
@@ -19723,7 +19987,7 @@ RunService.Heartbeat:Connect(function()
 		local issue_time = IssueQueue[1]
 		if issue_time == nil then
 			break
-		elseif os.clock() - issue_time > SETTINGS.IssueLast then
+		elseif os.clock() - issue_time &gt; SETTINGS.IssueLast then
 			table.remove(IssueQueue, 1)
 		else
 			break
@@ -19755,7 +20019,7 @@ task.spawn(function()
 				end
 			end
 			-- 2) Yield until all active profile jobs are finished: --
-			while on_close_save_job_count > 0 or ActiveProfileLoadJobs > 0 or ActiveProfileSaveJobs > 0 do
+			while on_close_save_job_count &gt; 0 or ActiveProfileLoadJobs &gt; 0 or ActiveProfileSaveJobs &gt; 0 do
 				task.wait()
 			end
 			return -- We're done!
@@ -20464,10 +20728,13 @@ local function perform(intent: SM.Intent)
 	if IntegrityRules.rejectReason(l.machine, intent, os.clock()) then
 		return -- the server would throw it away
 	end
+	local result = SM.send(l.machine, intent, dir, os.clock(), airDash)
 	if airDash then
+		if result ~= "Executed" then
+			return
+		end
 		airDashed = true
 	end
-	SM.send(l.machine, intent, dir, os.clock())
 	sequence += 1
 	l.sentSeq = sequence
 	Bridge.sendAction(intent, dir, sequence)
@@ -20646,8 +20913,11 @@ local function preSimulation(dt: number)
 		r.CFrame = r.CFrame:Lerp(CFrame.lookAt(r.Position, r.Position + look), math.min(1, dt * 14))
 	end
 
-	-- No jumping near enemies (Space rolls there instead) or when overloaded.
-	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, m.tier ~= "Overloaded" and not LockState.inCombatZone(r.Position))
+	if h.FloorMaterial ~= Enum.Material.Air then
+		airDashed = false
+	end
+	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, m.tier ~= "Overloaded" and state == "Idle"
+		and not player:GetAttribute("OZ_Cinematic"))
 
 	local fov = 70
 	if state == "Dodging" and m.action ~= "Stumble" then
@@ -20692,6 +20962,7 @@ local function loadFromAttributes(): (Types.EquipLoadTier, number)
 end
 
 local function onCharacter(character: Model)
+	airDashed = false
 	characterJanitor:Cleanup()
 	local humanoid = character:WaitForChild("Humanoid", 15)
 	local root = character:WaitForChild("HumanoidRootPart", 15)
@@ -20884,7 +21155,7 @@ local function lock()
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.ContextActionPriority.High.Value + 20,
-		Enum.KeyCode.Space, Enum.KeyCode.E, Enum.KeyCode.Q, Enum.KeyCode.Tab, Enum.KeyCode.R, Enum.KeyCode.F,
+		Enum.KeyCode.Space, Enum.KeyCode.X, Enum.KeyCode.E, Enum.KeyCode.Q, Enum.KeyCode.Tab, Enum.KeyCode.R, Enum.KeyCode.F,
 		Enum.KeyCode.G, Enum.KeyCode.C, Enum.KeyCode.I, Enum.KeyCode.M, Enum.KeyCode.J, Enum.KeyCode.LeftShift,
 		Enum.KeyCode.ButtonB, Enum.KeyCode.ButtonX, Enum.KeyCode.ButtonY, Enum.KeyCode.ButtonR1,
 		Enum.KeyCode.ButtonR2, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR3)
@@ -22466,7 +22737,7 @@ function HudController.Init()
 
 	local hint = text(gui, UDim2.fromOffset(640, 20), UDim2.new(1, -650, 0, 12), 16)
 	hint.TextXAlignment = Enum.TextXAlignment.Right
-	hint.Text = "Q lock · E examine · J journal · LMB combo · R heavy · RMB block · Space jump/roll · Shift sprint · I gear"
+	hint.Text = "Q lock · E examine · J journal · LMB combo · R heavy · RMB block · Space jump · X roll · Shift sprint · I gear"
 	hint.Visible = not touch
 	task.delay(20, function()
 		TweenService:Create(hint, TweenInfo.new(2), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
@@ -22502,7 +22773,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Janitor = require(ReplicatedStorage.Ozymandian.Shared.Util.Janitor)
 local SM = require(ReplicatedStorage.Ozymandian.Shared.Combat.CharacterStateMachine)
 local CharacterController = require(script.Parent.CharacterController)
-local LockState = require(script.Parent.LockState)
 
 type Binding = { down: SM.Intent, up: SM.Intent? }
 
@@ -22516,7 +22786,7 @@ local art: Binding = { down = "Art" }
 local heal: Binding = { down = "Heal" }
 
 local KEYS: { [Enum.KeyCode]: Binding } = {
-	[Enum.KeyCode.R] = heavy, [Enum.KeyCode.Space] = dodge, [Enum.KeyCode.LeftShift] = sprint,
+	[Enum.KeyCode.R] = heavy, [Enum.KeyCode.X] = dodge, [Enum.KeyCode.LeftShift] = sprint,
 	[Enum.KeyCode.C] = slide, [Enum.KeyCode.F] = art, [Enum.KeyCode.G] = heal,
 	[Enum.KeyCode.ButtonL2] = art, [Enum.KeyCode.ButtonY] = heal,
 	[Enum.KeyCode.ButtonR1] = light, [Enum.KeyCode.ButtonL1] = block, [Enum.KeyCode.ButtonR2] = heavy,
@@ -22537,29 +22807,24 @@ end
 function InputController.Init() end
 
 function InputController.Start()
+	local held: { [Binding]: boolean } = {}
 	janitor:Add(UserInputService.InputBegan:Connect(function(input, processed)
-		-- Default bindings mark Space, Shift and gamepad buttons "processed", so only UI clicks are filtered.
-		if processed and input.UserInputType == Enum.UserInputType.MouseButton1 then
-			return
-		end
-		if UserInputService:GetFocusedTextBox() then
+		if processed or UserInputService:GetFocusedTextBox() then
 			return
 		end
 		local binding = lookup(input)
 		if not binding then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.Space then
-			local l = CharacterController.get()
-			if not l or not LockState.inCombatZone(l.root.Position) then
-				return -- the default controls jump
-			end
+		if binding.up then
+			held[binding] = true
 		end
 		CharacterController.send(binding.down)
 	end))
 	janitor:Add(UserInputService.InputEnded:Connect(function(input)
 		local binding = lookup(input)
-		if binding and binding.up then
+		if binding and binding.up and held[binding] then
+			held[binding] = nil
 			CharacterController.send(binding.up)
 		end
 	end))
@@ -22714,7 +22979,9 @@ local function step()
 	local verb, title = InteractionController.current()
 	prompt.Visible = verb ~= nil
 	if verb then
-		local key = if UserInputService.TouchEnabled then "" else "[E]  "
+		local key = if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then "[X]  "
+			elseif UserInputService.TouchEnabled and UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse then ""
+			else "[E]  "
 		prompt.Text = `{key}{verb}  ·  {title}`
 	end
 	fill.Size = UDim2.new(progress, 0, 0, 3)
@@ -24171,7 +24438,10 @@ local function update()
 			b.Visible = combat
 		end
 	end
-	buttons.Jump.Visible = not combat
+	buttons.Jump.Visible = true
+	buttons.Roll.Visible = true
+	buttons.Roll.Text = if l and l.humanoid.FloorMaterial == Enum.Material.Air
+		and player:GetAttribute("OZ_Unlock_airDash") then "DASH" else "ROLL"
 	local verb = InteractionController.current()
 	buttons.Examine.Visible = verb ~= nil
 	buttons.Examine.Text = if verb then string.upper(verb) else ""
@@ -25568,6 +25838,7 @@ local GOLD = Color3.fromRGB(214, 176, 104)
 local PARCHMENT = Color3.fromRGB(238, 224, 192)
 local INK = Color3.fromRGB(18, 14, 10)
 local CAMERA_SECONDS = 3.4
+local INTRO_CAMERA = "OzStoryBossCamera"
 local GHOST_RATE = 0.35 -- fraction of the bar per second
 
 local player = Players.LocalPlayer
@@ -25627,6 +25898,7 @@ end
 local function releaseCamera()
 	if cameraHeld then
 		cameraHeld = false
+		RunService:UnbindFromRenderStep(INTRO_CAMERA)
 		player:SetAttribute("OZ_Cinematic", nil)
 		local camera = workspace.CurrentCamera
 		if camera then
@@ -25650,15 +25922,20 @@ local function frameBoss(model: Model)
 		return
 	end
 	local direction = toBoss.Unit
-	local focus = theirs.Position + Vector3.new(0, 8, 0)
-	local start = CFrame.lookAt(from - direction * 10 + Vector3.new(6, 5, 0), focus)
-	local finish = CFrame.lookAt(theirs.Position - direction * 34 + Vector3.new(0, 7, 0), focus)
+	-- Look up from the sand. Show the sword in profile and leave room for the upper wings.
+	local bird = model:GetAttribute("OZ_StoryBoss") == "ankh_vor"
+	local side = direction:Cross(Vector3.yAxis)
+	local aspect = camera.ViewportSize.X / math.max(camera.ViewportSize.Y, 1)
+	local distance = math.clamp((if bird then 50 else 43) / aspect, 36, 53)
+	local focus = theirs.Position + Vector3.new(0, if bird then 4 else 9, 0)
+	local start = CFrame.lookAt(from - direction * 7 + side * 4 + Vector3.new(0, 1, 0), focus)
+	local finish = CFrame.lookAt(theirs.Position - direction * distance + side * (if bird then 10 else 13), focus)
 	cameraHeld = true
 	player:SetAttribute("OZ_Cinematic", true)
 	camera.CameraType = Enum.CameraType.Scriptable
 	camera.CFrame = start
 	local began = os.clock()
-	card:Add(RunService.Heartbeat:Connect(function()
+	RunService:BindToRenderStep(INTRO_CAMERA, Enum.RenderPriority.Camera.Value + 4, function()
 		if not cameraHeld then
 			return
 		end
@@ -25667,7 +25944,7 @@ local function frameBoss(model: Model)
 		if os.clock() - began >= CAMERA_SECONDS then
 			releaseCamera()
 		end
-	end), nil, "camera")
+	end)
 end
 
 local function fadeCard(visible: boolean)
@@ -25783,9 +26060,11 @@ function BossHUDController.Init()
 	panel = frame(gui, UDim2.new(), UDim2.new(), INK, 1)
 	scale = HUDLayout.apply(panel, "Boss", UserInputService.TouchEnabled)
 	panel.Visible = false
-	title = label(panel, UDim2.fromOffset(0, 6), UDim2.new(1, 0, 0, 22), 20, PARCHMENT)
+	title = label(panel, UDim2.fromOffset(0, 6), UDim2.new(0.65, 0, 0, 22), 20, PARCHMENT)
+	title.TextScaled = true
 	title.TextXAlignment = Enum.TextXAlignment.Left
-	status = label(panel, UDim2.fromOffset(0, 6), UDim2.new(1, 0, 0, 22), 15, GOLD)
+	status = label(panel, UDim2.new(0.67, 0, 0, 6), UDim2.new(0.33, 0, 0, 22), 15, GOLD)
+	status.TextScaled = true
 	status.TextXAlignment = Enum.TextXAlignment.Right
 	track = frame(panel, UDim2.fromOffset(0, 32), UDim2.new(1, 0, 0, 12), INK, 0.15)
 	local stroke = Instance.new("UIStroke")
@@ -25891,6 +26170,11 @@ local untracked: { [string]: boolean } = {}
 local beaconSerial = 0
 
 local CompassController = {}
+local guide: Vector3? = nil
+
+function CompassController.guideTo(point: Vector3?)
+	guide = point
+end
 
 function CompassController.discovered(regionId: string): boolean
 	local snapshot = ProfileController.get()
@@ -26001,7 +26285,11 @@ local function update(dt: number)
 
 	local smoothing = 1 - math.exp(-14 * dt)
 	local seen: { [string]: boolean } = {}
-	for _, poi in CompassController.points() do
+	local points = CompassController.points()
+	if guide then
+		table.insert(points, { key = "Guide", kind = "Beacon", title = "", x = guide.X, z = guide.Z, id = "Guide" })
+	end
+	for _, poi in points do
 		seen[poi.key] = true
 		local dx, dz = poi.x - root.Position.X, poi.z - root.Position.Z
 		local offset = SpatialMath.relative(SpatialMath.bearing(dx, dz), heading)
@@ -26017,14 +26305,18 @@ local function update(dt: number)
 			label.TextSize = 13
 			label.TextColor3 = ICON[poi.kind].color
 			label.TextStrokeTransparency = 0.4
-			label.ZIndex = 2
+			label.ZIndex = if poi.key == "Guide" then 3 else 2
+			if poi.key == "Guide" then
+				label.TextColor3 = Color3.fromRGB(255, 219, 115)
+			end
 			label.Parent = strip
 			marker = { label = label, x = target }
 			markers[poi.key] = marker
 		end
 		marker.x += (target - marker.x) * smoothing
 		marker.label.Position = UDim2.new(marker.x, 0, 0, 1)
-		marker.label.Text = `{ICON[poi.kind].glyph}\n{math.floor(math.sqrt(dx * dx + dz * dz))}`
+		local glyph = if poi.key == "Guide" then "★" else ICON[poi.kind].glyph
+		marker.label.Text = `{glyph}\n{math.floor(math.sqrt(dx * dx + dz * dz))}`
 		-- things behind you linger faintly at the edge
 		marker.label.TextTransparency = if math.abs(offset) > HALF_FIELD then 0.65 else 0
 	end
@@ -26509,6 +26801,185 @@ return DialogueUIController
               </Item>
               <Item class="ModuleScript" referent="164">
                 <Properties>
+                  <string name="Name">FirstSteps</string>
+                  <string name="Source"><![CDATA[--!strict
+-- Optional first journey. World milestones come from the normal profile, practice stays local.
+local Players = game:GetService("Players")
+local Input = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
+local Janitor = require(Shared.Util.Janitor)
+local Bridge = require(Shared.Network.NetworkBridge)
+local Types = require(Shared.Types.GameTypes)
+local World = require(Shared.Config.WorldConfig)
+local Objects = require(Shared.Config.WorldObjectConfig)
+local Progression = require(Shared.Config.ProgressionConfig)
+local Compass = require(script.Parent.CompassController)
+local Kit = require(script.Parent.StoryKit)
+local Profile = require(script.Parent.Parent.ProfileController)
+local Character = require(script.Parent.Parent.CharacterController)
+
+local FirstSteps = {}
+local player = Players.LocalPlayer
+local janitor = Janitor.new()
+local gui: ScreenGui
+local card: Frame
+local title: TextLabel
+local hint: TextLabel
+local hidden, struck, rolled, guarded = false, false, false, false
+local striderUntil = 0
+local threshold = Progression.monolith("Threshold")
+local function find(sites: { any }, id: string): Vector3
+	for _, site in sites do
+		if site.id == id then
+			return Vector3.new(site.x, 0, site.z)
+		end
+	end
+	error("Missing opening landmark " .. id)
+end
+
+local shrine = Vector3.new(threshold.x, 0, threshold.z)
+local dummy = Vector3.new(-9, 0, -20)
+local tablet = find(World.Sites, "Pedestal")
+local spear = find(Objects.Loot, "spear")
+local function entrance(id: string): Vector3
+	local arena = World.BossArenas[id]
+	local point = Vector3.new(arena.x, 0, arena.z)
+	return point - point.Unit * arena.radius
+end
+local gate = entrance("GatesOfDustArena")
+local dunes = entrance("BoneDunesArena")
+
+local function instruction(key: string, touch: string, pad: string): string
+	if Input.PreferredInput == Enum.PreferredInput.Gamepad then
+		return pad
+	elseif Input.PreferredInput == Enum.PreferredInput.Touch or (not Input.PreferredInput and Input.TouchEnabled) then
+		return touch
+	end
+	return key
+end
+
+local function nextStep(data: Types.ProfileData): (string, string, Vector3?)
+	if os.clock() < striderUntil then
+		if striderUntil - os.clock() > 10 or data.Progression.bossesDefeated.ankh_vor then
+			return "Sand-Strider", instruction("Jump with Space, then press X", "Tap JUMP, then DASH", "Jump with A, then press B"), nil
+		end
+		return "Beyond the Bone Dunes", "Ankh-Vor guards the canal", dunes
+	end
+	local seen = data.DiscoveredLocations
+	local marker = data.DeathMarker
+	if marker.Exists and marker.LostEssenceAmount > 0 and data.Quest.deaths == 1 then
+		return "Reclaim your essence", instruction("E", "Retrieve", "X") .. " before you die again",
+			Vector3.new(marker.Position[1], 0, marker.Position[3])
+	end
+	if not seen["Monolith:Threshold"] and not seen["Monolith:CourtGate"] and not seen["Monolith:Pilgrim"] then
+		return "Kindle the Threshold", "Follow ★ and hold " .. instruction("E", "REST", "X"), shrine
+	end
+	if not seen.Pedestal and not seen["Loot:spear"] and (player:GetAttribute("OzStanzas") or 0) == 0 then
+		if not struck then
+			return "Approach the Straw Sentinel", instruction("Q lock · Click to strike", "LOCK · ATTACK up close", "R3 lock · RB strike"), dummy
+		elseif not guarded then
+			return "Practice your guard", instruction("Hold right click", "Hold BLOCK", "Hold LB") .. " to guard", dummy
+		elseif not rolled then
+			return "Evade a blow", "Move and press " .. instruction("X", "ROLL", "B"), dummy
+		end
+		return "Read the Pedestal", "Hold " .. instruction("E", "EXAMINE", "X") .. " to collect a verse", tablet
+	end
+	if not seen["Loot:spear"] then
+		return "Find the Pilgrim's Spear", instruction("E to loot · I for gear", "TAKE, then open GEAR", "X to loot · D-pad right for gear"), spear
+	end
+	return "The Gates of Dust", "Defeat Khem-Ra to learn the air dash", gate
+end
+
+local function update()
+	local snapshot, l = Profile.get(), Character.get()
+	local camera = workspace.CurrentCamera
+	local data = snapshot and snapshot.data
+	if hidden or not camera or not l or not data or l.humanoid.Health <= 0 or data.Quest.cycle > 0
+		or ((data.Quest.bossesSlain > 0 or data.Progression.bossesDefeated.khem_ra) and os.clock() >= striderUntil)
+		or player:GetAttribute("OZ_Cinematic") or player:GetAttribute("OZ_Arena") or player:GetAttribute("OZ_PassedFog")
+		or player:GetAttribute("OZ_Resting") then
+		gui.Enabled = false
+		Compass.guideTo(nil)
+		return
+	end
+	for _, name in { "OzGear", "OzMenu", "PoemJournal", "OzWorldMap", "OzDialogue", "OzLore", "OzInspect" } do
+		local menu = player.PlayerGui:FindFirstChild(name)
+		if menu and menu:IsA("ScreenGui") and menu.Enabled then
+			gui.Enabled = false
+			Compass.guideTo(nil)
+			return
+		end
+	end
+	if (l.root.Position - dummy).Magnitude < 15 then
+		local state = l.machine.state
+		struck = struck or state == "LightAttacking" or state == "HeavyAttacking"
+		guarded = guarded or state == "Parrying" or state == "Blocking"
+		rolled = rolled or (state == "Dodging" and l.machine.action == "Roll")
+	end
+	local heading, detail, target = nextStep(data)
+	Compass.guideTo(target)
+	title.Text, hint.Text = heading, detail
+	local width = camera.ViewportSize.X
+	card.Size = UDim2.fromOffset(math.clamp(width * 0.34, 202, 320), 54)
+	card.Position = UDim2.new(0.5, 0, 0, if width < 1020 then 86 else 49)
+	gui.Enabled = true
+end
+
+function FirstSteps.Init()
+	gui = janitor:Add(Kit.screen("OzFirstSteps", 2))
+	gui.IgnoreGuiInset = false
+	card = Kit.frame(gui, UDim2.new(), UDim2.new(), Kit.PANEL, 0.22)
+	card.AnchorPoint = Vector2.new(0.5, 0)
+	Kit.stroke(card)
+	title = Kit.text(card, UDim2.new(1, -46, 0, 22), UDim2.fromOffset(7, 4), 18)
+	title.Name = "Objective"
+	title.TextColor3 = Kit.GOLD
+	hint = Kit.text(card, UDim2.new(1, -46, 0, 22), UDim2.fromOffset(7, 27), 15)
+	for _, label in { title, hint } do
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = label.TextSize
+		limit.Parent = label
+		label.TextScaled = true
+		label.TextXAlignment = Enum.TextXAlignment.Left
+	end
+	card.Name = "Guide"
+	local skip = Kit.button(card, "×", UDim2.fromOffset(32, 40), UDim2.new(1, -37, 0, 7), 22)
+	skip.Name = "Dismiss"
+	janitor:Add(skip.Activated:Connect(function()
+		hidden = true
+		update()
+	end))
+	gui.Parent = player:WaitForChild("PlayerGui")
+end
+
+function FirstSteps.Start()
+	janitor:Add(Bridge.onEncounter(function(event)
+		if event.kind == "Felled" and event.boss == "khem_ra" then
+			striderUntil = os.clock() + 20
+		end
+	end))
+	local elapsed = 0
+	janitor:Add(RunService.Heartbeat:Connect(function(dt)
+		elapsed += dt
+		if elapsed >= 0.08 and not hidden then
+			elapsed = 0
+			update()
+		end
+	end))
+end
+
+function FirstSteps.Destroy()
+	Compass.guideTo(nil)
+	janitor:Cleanup()
+end
+
+return FirstSteps
+]]></string>
+                </Properties>
+              </Item>
+              <Item class="ModuleScript" referent="165">
+                <Properties>
                   <string name="Name">HUDController</string>
                   <string name="Source"><![CDATA[--!strict
 -- The diegetic HUD: ghosting vitals, posture, essence, boss bar, equipment d-pad, status trackers,
@@ -26803,17 +27274,17 @@ local function panel(name: string, isTouch: boolean): Frame
 	return f
 end
 
-local function slot(parent: Instance, name: string, x: number, y: number, hint: string)
+local function slot(parent: Instance, name: string, x: number, y: number): TextLabel
 	local box = frame(parent, UDim2.fromOffset(68, 58), UDim2.fromOffset(x, y), PANEL)
 	box.BackgroundTransparency = 0.35
 	outline(box)
 	local key = text(box, UDim2.new(1, -4, 0, 14), UDim2.fromOffset(3, 1), 12)
-	key.Text = hint
 	key.TextTransparency = 0.4
 	local label = text(box, UDim2.new(1, -6, 1, -16), UDim2.fromOffset(3, 14), 13)
 	label.TextWrapped = true
 	label.TextXAlignment = Enum.TextXAlignment.Center
 	slots[name] = label
+	return key
 end
 
 function HudController.Init()
@@ -26837,10 +27308,20 @@ function HudController.Init()
 	essenceLabel.TextXAlignment = Enum.TextXAlignment.Right
 
 	local equipment = panel("Equipment", isTouch)
-	slot(equipment, "Art", 71, 0, "F  art")
-	slot(equipment, "Secondary", 0, 62, "RMB")
-	slot(equipment, "Primary", 142, 62, "LMB")
-	slot(equipment, "Consumable", 71, 124, "G  vial")
+	local art, guard = slot(equipment, "Art", 71, 0), slot(equipment, "Secondary", 0, 62)
+	local strike, heal = slot(equipment, "Primary", 142, 62), slot(equipment, "Consumable", 71, 124)
+	local function labels()
+		local preferred = UserInputService.PreferredInput
+		if preferred == Enum.PreferredInput.Gamepad then
+			art.Text, guard.Text, strike.Text, heal.Text = "LT", "LB", "RB", "Y"
+		elseif preferred == Enum.PreferredInput.Touch or (not preferred and isTouch) then
+			art.Text, guard.Text, strike.Text, heal.Text = "ART", "BLOCK", "ATTACK", "VIAL"
+		else
+			art.Text, guard.Text, strike.Text, heal.Text = "F  art", "RMB", "LMB", "G  vial"
+		end
+	end
+	labels()
+	janitor:Add(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(labels))
 
 	posture = frame(gui, UDim2.new(), UDim2.new(), PANEL)
 	table.insert(scales, HUDLayout.apply(posture, "Posture", isTouch))
@@ -26865,14 +27346,6 @@ function HudController.Init()
 	banner.TextXAlignment = Enum.TextXAlignment.Center
 	banner.TextTransparency = 1
 	banner.TextStrokeTransparency = 1
-
-	local hint = text(gui, UDim2.fromOffset(700, 20), UDim2.new(1, -710, 0, 12), 15)
-	hint.TextXAlignment = Enum.TextXAlignment.Right
-	hint.Text = "E use · Q lock · F art · G vial · R heavy · Space roll · Shift sprint · I gear · M worlds · J journal"
-	hint.Visible = not isTouch
-	janitor:Add(task.delay(20, function()
-		TweenService:Create(hint, TweenInfo.new(2), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
-	end))
 end
 
 function HudController.Start()
@@ -26910,7 +27383,7 @@ return HudController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="165">
+              <Item class="ModuleScript" referent="166">
                 <Properties>
                   <string name="Name">HUDLayout</string>
                   <string name="Source"><![CDATA[--!strict
@@ -26961,12 +27434,15 @@ return HUDLayout
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="166">
+              <Item class="ModuleScript" referent="167">
                 <Properties>
                   <string name="Name">ItemInspectUI</string>
                   <string name="Source"><![CDATA[--!strict
 -- Two-sided item card. The front shows numbers and affinities; "Switch View" turns it over to the history.
 local Players = game:GetService("Players")
+local GuiService = game:GetService("GuiService")
+local Input = game:GetService("UserInputService")
+local ContextActions = game:GetService("ContextActionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
@@ -27005,6 +27481,22 @@ local closeButton: TextButton
 local selected: string? = nil -- inventory uid
 local side = "Stats" -- Stats | Lore
 local busy = false
+local confirm: Frame
+local warning: TextLabel
+local keep: TextButton
+local sacrifice: TextButton
+local pending: { uid: string, option: string }? = nil
+
+local function cancel()
+	if pending and (GuiService.SelectedObject == keep or GuiService.SelectedObject == sacrifice) then
+		GuiService.SelectedObject = closeButton
+	end
+	pending = nil
+	confirm.Visible = false
+	footer.Visible = true
+	scroll.Visible = true
+	switchButton.Visible = true
+end
 
 local ItemInspectUI = {}
 
@@ -27070,6 +27562,7 @@ local function find(data: Types.ProfileData, uid: string): Types.ItemDefinition?
 end
 
 function ItemInspectUI.close()
+	cancel()
 	selected = nil
 	gui.Enabled = false
 	actions:Cleanup()
@@ -27109,28 +27602,49 @@ local function render()
 	body.Font = if side == "Lore" then Enum.Font.Fondamento else Enum.Font.Antique
 
 	actions:Cleanup()
-	local buttons: { { text: string, action: string, option: string? } } = {}
+	local buttons: { { text: string, action: string, option: string?, reward: string? } } = {}
 	if item.use then
 		table.insert(buttons, { text = "Use", action = "UseItem" })
 	end
 	if entry and entry.transpose and item.category == "Remembrance" then
 		for _, option in entry.transpose do
-			table.insert(buttons, { text = `Transpose: {option.label}`, action = "Transpose", option = option.id })
+			table.insert(buttons, { text = `Transpose: {option.label}`, action = "Transpose", option = option.id, reward = option.label })
 		end
 	end
 	for i, spec in buttons do
 		local button = actions:Add(StoryKit.button(footer, spec.text, UDim2.new(1 / #buttons, -6, 1, 0),
 			UDim2.fromScale((i - 1) / #buttons, 0), 15))
 		actions:Add(button.Activated:Connect(function()
+			if busy or pending then
+				return
+			end
+			if spec.action == "Transpose" and spec.option then
+				if not player:GetAttribute("OZ_Resting") then
+					status.Text = REASONS.NotResting
+					return
+				end
+				status.Text = ""
+				pending = { uid = uid, option = spec.option }
+				warning.Text = `Trade this memory for {spec.reward}?\n\nThis consumes it permanently. The New Sovereign ending requires all four Remembrances in this journey.`
+				scroll.Visible = false
+				footer.Visible = false
+				switchButton.Visible = false
+				confirm.Visible = true
+				if Input.PreferredInput == Enum.PreferredInput.Gamepad then
+					GuiService.SelectedObject = keep
+				end
+				return
+			end
 			request(spec.action, uid, spec.option)
 		end))
 	end
 end
 
 function ItemInspectUI.open(uid: string)
+	cancel()
 	selected, side = uid, "Stats"
 	status.Text = ""
-	card.Size = UDim2.new(0, WIDTH, 0.86, 0)
+	card.Size = UDim2.new(0.94, 0, 0.94, 0)
 	gui.Enabled = true
 	render()
 end
@@ -27141,12 +27655,12 @@ function ItemInspectUI.switchView()
 		return
 	end
 	local half = TweenInfo.new(0.16, Enum.EasingStyle.Sine)
-	local shrink = TweenService:Create(card, half, { Size = UDim2.new(0, 0, 0.86, 0) })
+	local shrink = TweenService:Create(card, half, { Size = UDim2.new(0, 0, 0.94, 0) })
 	shrink.Completed:Once(function()
 		side = if side == "Stats" then "Lore" else "Stats"
 		scroll.CanvasPosition = Vector2.new(0, 0)
 		render()
-		TweenService:Create(card, half, { Size = UDim2.new(0, WIDTH, 0.86, 0) }):Play()
+		TweenService:Create(card, half, { Size = UDim2.new(0.94, 0, 0.94, 0) }):Play()
 	end)
 	SoundController.play("Journal")
 	shrink:Play()
@@ -27180,11 +27694,47 @@ function ItemInspectUI.Init()
 	status = StoryKit.text(card, UDim2.new(1, -24, 0, 20), UDim2.new(0, 12, 1, -24), 14)
 	status.TextColor3 = StoryKit.WARNING
 	closeButton = StoryKit.button(card, "X", UDim2.fromOffset(34, 30), UDim2.new(1, -44, 0, 8), 16)
+	confirm = StoryKit.frame(card, UDim2.new(1, -24, 1, -106), UDim2.fromOffset(12, 78), StoryKit.PANEL)
+	confirm.Visible = false
+	warning = StoryKit.text(confirm, UDim2.new(1, -10, 1, -54), UDim2.fromOffset(5, 0), 18)
+	warning.TextScaled = true
+	warning.TextColor3 = StoryKit.GOLD
+	local cap = Instance.new("UITextSizeConstraint")
+	cap.MaxTextSize = 19
+	cap.Parent = warning
+	keep = StoryKit.button(confirm, "Keep", UDim2.new(0.48, 0, 0, 42), UDim2.new(0, 0, 1, -48))
+	sacrifice = StoryKit.button(confirm, "Sacrifice", UDim2.new(0.48, 0, 0, 42), UDim2.new(0.52, 0, 1, -48))
+	sacrifice.TextColor3 = StoryKit.WARNING
 	gui.Parent = player:WaitForChild("PlayerGui")
 	janitor:Add(actions)
 end
 
 function ItemInspectUI.Start()
+	janitor:Add(keep.Activated:Connect(cancel))
+	ContextActions:BindActionAtPriority("OzInspectBack", function(_, state)
+		if not selected then
+			return Enum.ContextActionResult.Pass
+		end
+		if state == Enum.UserInputState.Begin then
+			if pending then
+				cancel()
+			else
+				ItemInspectUI.close()
+			end
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.ButtonB)
+	janitor:Add(function()
+		ContextActions:UnbindAction("OzInspectBack")
+	end)
+	janitor:Add(sacrifice.Activated:Connect(function()
+		local trade = pending
+		cancel()
+		if trade and trade.uid == selected and player:GetAttribute("OZ_Resting") then
+			request("Transpose", trade.uid, trade.option)
+		end
+	end))
+	janitor:Add(player:GetAttributeChangedSignal("OZ_Resting"):Connect(cancel))
 	janitor:Add(switchButton.Activated:Connect(ItemInspectUI.switchView))
 	janitor:Add(closeButton.Activated:Connect(ItemInspectUI.close))
 	janitor:Add(ProfileController.onChanged(function()
@@ -27204,7 +27754,7 @@ return ItemInspectUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="167">
+              <Item class="ModuleScript" referent="168">
                 <Properties>
                   <string name="Name">MenuController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27530,7 +28080,7 @@ return MenuController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="168">
+              <Item class="ModuleScript" referent="169">
                 <Properties>
                   <string name="Name">StoryKit</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27676,7 +28226,7 @@ return StoryKit
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="169">
+              <Item class="ModuleScript" referent="170">
                 <Properties>
                   <string name="Name">WorldMapController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -28113,7 +28663,7 @@ return WorldMapController
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="170">
+            <Item class="ModuleScript" referent="171">
               <Properties>
                 <string name="Name">VFXSoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -28592,7 +29142,7 @@ return VFXSoundController
               </Properties>
             </Item>
           </Item>
-          <Item class="LocalScript" referent="171">
+          <Item class="LocalScript" referent="172">
             <Properties>
               <string name="Name">Main</string>
               <string name="Source"><![CDATA[--!strict
@@ -28631,12 +29181,13 @@ local BossHUDController = require(Controllers.UI.BossHUDController)
 local DesolationBossFX = require(Controllers.FX.DesolationBossFX)
 
 -- Init builds state and instances in dependency order; Start connects. Teardown runs in reverse.
+local FirstSteps = require(Controllers.UI.FirstSteps)
 local order = {
 	SoundController, CameraController, HudController, ProfileController, InventoryController, MenuController,
 	InteractionController, VFXSoundController, CharacterController, AnimationController, InputController,
 	WeatherClientController, BiomeClientController, LockOnController, DiscoveryController, MobileHUDController, CinematicController,
 	LoreController, DialogueUIController, ItemInspectUI, CreditsRollUI, EndingController, CompassController, WorldMapController, FieldBossController,
-	BossHUDController, DesolationBossFX,
+	BossHUDController, DesolationBossFX, FirstSteps,
 }
 
 for _, controller in order do
@@ -28664,7 +29215,7 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="172">
+  <Item class="Workspace" referent="173">
     <Properties>
       <string name="Name">Workspace</string>
       <BinaryString name="AttributesSerialize">AgAAABUAAABPWl9PcGVuVW5idWlsdFJlZ2lvbnMDARMAAABPWl9VbmxvY2tBbGxSZWdpb25zAwA=</BinaryString>
@@ -28673,7 +29224,7 @@ end)
       <int name="StreamingMinRadius">192</int>
       <int name="StreamingTargetRadius">640</int>
     </Properties>
-    <Item class="SpawnLocation" referent="173">
+    <Item class="SpawnLocation" referent="174">
       <Properties>
         <string name="Name">SpawnLocation</string>
         <bool name="Anchored">true</bool>

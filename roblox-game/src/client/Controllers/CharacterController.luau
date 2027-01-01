@@ -101,10 +101,13 @@ local function perform(intent: SM.Intent)
 	if IntegrityRules.rejectReason(l.machine, intent, os.clock()) then
 		return -- the server would throw it away
 	end
+	local result = SM.send(l.machine, intent, dir, os.clock(), airDash)
 	if airDash then
+		if result ~= "Executed" then
+			return
+		end
 		airDashed = true
 	end
-	SM.send(l.machine, intent, dir, os.clock())
 	sequence += 1
 	l.sentSeq = sequence
 	Bridge.sendAction(intent, dir, sequence)
@@ -283,8 +286,11 @@ local function preSimulation(dt: number)
 		r.CFrame = r.CFrame:Lerp(CFrame.lookAt(r.Position, r.Position + look), math.min(1, dt * 14))
 	end
 
-	-- No jumping near enemies (Space rolls there instead) or when overloaded.
-	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, m.tier ~= "Overloaded" and not LockState.inCombatZone(r.Position))
+	if h.FloorMaterial ~= Enum.Material.Air then
+		airDashed = false
+	end
+	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, m.tier ~= "Overloaded" and state == "Idle"
+		and not player:GetAttribute("OZ_Cinematic"))
 
 	local fov = 70
 	if state == "Dodging" and m.action ~= "Stumble" then
@@ -329,6 +335,7 @@ local function loadFromAttributes(): (Types.EquipLoadTier, number)
 end
 
 local function onCharacter(character: Model)
+	airDashed = false
 	characterJanitor:Cleanup()
 	local humanoid = character:WaitForChild("Humanoid", 15)
 	local root = character:WaitForChild("HumanoidRootPart", 15)

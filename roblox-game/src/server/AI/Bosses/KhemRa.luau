@@ -13,9 +13,9 @@ local STONE = Color3.fromRGB(176, 140, 96)
 local DARK = Color3.fromRGB(112, 88, 66)
 local LIGHT = Color3.fromRGB(208, 180, 134)
 local BRONZE = Color3.fromRGB(150, 104, 52)
-local LAPIS = Color3.fromRGB(52, 74, 116)
-local IRON = Color3.fromRGB(96, 98, 104)
-local GLOW = Color3.fromRGB(255, 176, 54)
+local CLOTH = Color3.fromRGB(62, 42, 34)
+local IRON = Color3.fromRGB(82, 66, 54)
+local GLOW = Color3.fromRGB(255, 186, 66)
 
 local SWEEP_REACH = 29
 local CLEAVE_REACH = 34
@@ -30,19 +30,88 @@ local v = Vector3.new
 local function build(home: CFrame, health: number): Rig.Rig
 	local box, ball, limb, detail = Rig.box, Rig.ball, Rig.limb, Rig.detail
 
+	local stone, bronze, cloth = Enum.Material.Sandstone, Enum.Material.Metal, Enum.Material.Fabric
 	local blade: { Rig.Detail } = {}
-	local hilt, tip = v(11, 8, -9), v(11, 3.5, -24)
-	local along = CFrame.lookAt(hilt, tip)
-	table.insert(blade, detail(v(1, 4, 15), along * CFrame.new(0, 0, -9), IRON, Enum.Material.CorrodedMetal))
-	table.insert(blade, detail(v(1.3, 0.6, 14), along * CFrame.new(0, 0, -9), GLOW)) -- fuller
-	table.insert(blade, detail(v(7, 1.2, 1.4), along * CFrame.new(0, 0, -1), BRONZE, Enum.Material.Metal))
-	table.insert(blade, detail(v(1.2, 1.2, 5), along * CFrame.new(0, 0, 1.6), DARK, Enum.Material.Fabric))
-	-- the break: two jagged teeth and shards still hanging in the air
-	table.insert(blade, detail(v(0.9, 1.4, 3.5), along * CFrame.new(0, 1.2, -18), IRON, Enum.Material.CorrodedMetal))
-	table.insert(blade, detail(v(0.9, 1, 2), along * CFrame.new(0, -1.3, -17.2), IRON, Enum.Material.CorrodedMetal))
-	table.insert(blade, detail(v(0.7, 1.6, 2.2), along * CFrame.new(0.2, 0.4, -21.5) * CFrame.Angles(0.5, 0, 0.6), IRON, Enum.Material.CorrodedMetal))
-	table.insert(blade, detail(v(0.6, 0.9, 1.4), along * CFrame.new(-0.3, -0.8, -23.5) * CFrame.Angles(-0.4, 0, 0.9), IRON, Enum.Material.CorrodedMetal))
+	local along = CFrame.lookAt(v(11, 8, -9), v(21, 3.25, -22.6))
+	local function slab(size: Vector3, x: number, y: number, z: number, color: Color3)
+		table.insert(blade, detail(size, along * CFrame.new(x, y, z), color, stone))
+	end
+	slab(v(1.6, 5.5, 17), 0, 0, -10, IRON)
+	slab(v(1.25, 0.58, 17.2), 0, -2.65, -10, DARK)
+	slab(v(1.45, 3.5, 2.4), 0, 0.88, -19.6, IRON)
+	slab(v(1.35, 1.9, 1.2), 0, -1.82, -19, IRON)
+	slab(v(2.4, 8.2, 1.3), 0, 0, -1.5, BRONZE)
+	slab(v(2.7, 3, 2), 0, 0, -1, DARK)
+	slab(v(1.35, 1.35, 6), 0, 0, 2, CLOTH)
+	-- Lightning seams on both broad faces of the broken slab.
+	for _, side in { -1, 1 } do
+		for i = 0, 3 do
+			local z = -4 - i * 4.15
+			local slope = if i % 2 == 0 then 1 else -1
+			local function point(y: number, offset: number): Vector3
+				return along:PointToWorldSpace(v(side * 0.81, y, z + offset * slope))
+			end
+			local joint = point(0.25, 0.6)
+			for _, pair in { {point(2.72, -1), joint}, {joint, point(-0.6, 0)},
+				{point(-0.6, 0), point(-2.7, 1.1)}, {joint, point(1, 1.65)} } do
+				table.insert(blade, Rig.strip(pair[1], pair[2], 0.105, 0.105, GLOW, Enum.Material.Neon))
+			end
+		end
+	end
 
+	local face: { Rig.Detail } = {}
+	local plates: { Rig.Detail } = {}
+	local function plate(list: { Rig.Detail }, size: Vector3, frame: CFrame, color: Color3, material: Enum.Material?)
+		table.insert(list, detail(size, frame, color, material or stone))
+	end
+	-- A broken ring of upright stone teeth with an inset solar seal.
+	for i = 0, 9 do
+		local yaw = (i + 0.5) * math.pi / 5
+		local band = CFrame.new(0, 23.25, -3.6) * CFrame.Angles(0, yaw, 0) * CFrame.new(0, 0, -3.55)
+		local height = 3 + ((i * 5) % 4) * 0.55
+		plate(face, v(2.42, 1.45, 0.84), band, BRONZE, bronze)
+		plate(face, v(0.94, height, 1.04), band * CFrame.Angles(-0.11, 0, 0) * CFrame.new(0, height/2 + 0.46, 0), DARK)
+		plate(face, v(1.05, 0.26, 1.15), band * CFrame.new(0, 1.45, -0.15), BRONZE, bronze)
+	end
+	local seal = CFrame.new(0, 23.35, -7.55) * CFrame.Angles(0, 0, math.pi/4)
+	plate(face, v(1.7, 1.7, 0.52), seal, IRON)
+	plate(face, v(1.18, 1.18, 0.55), seal * CFrame.new(0, 0, -0.15), BRONZE, bronze)
+	plate(face, v(0.78, 3.5, 0.7), CFrame.new(0, 20.8, -6.99), DARK)
+	plate(face, v(2.24, 1, 0.7), CFrame.new(0, 18.52, -6.85), DARK)
+	for _, sign in { -1, 1 } do
+		local eye = CFrame.new(sign * 1.52, 21.65, -7) * CFrame.Angles(0, 0, sign * 0.29)
+		plate(face, v(2.6, 1.3, 0.54), eye, CLOTH)
+		plate(face, v(1.73, 0.49, 0.3), eye * CFrame.new(0, 0, -0.31), GLOW, Enum.Material.Neon)
+		plate(face, v(1.55, 2.9, 0.9), CFrame.new(sign*2.06, 19.63, -6.8), DARK)
+		plate(face, v(0.13, 2.46, 0.25), CFrame.new(sign*1.17, 19.61, -7.18), GLOW, Enum.Material.Neon)
+		plate(face, v(0.91, 4.38, 3), CFrame.new(sign*3.04, 20.6, -4.95), BRONZE, bronze)
+		-- A cracked cuirass and layers of cloth hanging over the leading edge.
+		local breast = CFrame.new(sign*3.5, 12.6, -4.85) * CFrame.Angles(0, -sign*0.17, sign*0.16)
+		plate(plates, v(6.76, 5.1, 1.92), breast, STONE)
+		plate(plates, v(6.83, 0.37, 2), breast * CFrame.new(0, 2.18, 0), LIGHT)
+		for j = 0, 2 do
+			plate(plates, v(4.15 - j*0.55, 1.27, 1.8), CFrame.new(sign*(2.14-j*0.26), 9-j*1.42, -4.16+j*0.58)
+				* CFrame.Angles(0, 0, sign*0.19), if j == 1 then DARK else STONE)
+		end
+		plate(plates, v(2.75, 1.15, 8.2), CFrame.new(sign*8, 17.37, -0.32), CLOTH, cloth)
+		for j = 0, 4 do
+			local x = sign*(6.9+j*0.58)
+			local length = 7 + ((j*3 + sign) % 5) * 1.5
+			plate(plates, v(0.78, length, 0.55), CFrame.new(x, 17.65-length/2, -4.7+0.16*j)
+				* CFrame.Angles(-0.07, 0, sign*0.05), if j%2 == 1 then IRON else CLOTH, cloth)
+		end
+	end
+	local crack = { v(0,15,-6.4), v(0.32,13.4,-6.5), v(-0.18,12.5,-6.45), v(0.24,10,-6.2), v(0,9,-5.1), v(0.2,7,-4.6) }
+	for j = 2, #crack do
+		table.insert(plates, Rig.strip(crack[j-1], crack[j], 0.15, 0.15, GLOW, Enum.Material.Neon))
+	end
+	local fingers: { Rig.Detail } = {}
+	for j = 0, 3 do
+		local x = -14.58 + j*1.74
+		local reach = -14.3 - math.sin(j)*1.1
+		plate(fingers, v(1.51, 1.9, 4.4), CFrame.new(x, 2.72, reach+1.7) * CFrame.Angles(-0.24, 0, 0), STONE)
+		plate(fingers, v(1.46, 2.6, 1.8), CFrame.new(x, 1.21, reach-0.68), LIGHT)
+	end
 	local specs: { Rig.BoneSpec } = {
 		{
 			name = "Base", pivot = v(0, 1, 0), details = {},
@@ -60,51 +129,29 @@ local function build(home: CFrame, health: number): Rig.Rig
 				box(v(0, 7, 0), v(9, 5, 7), STONE),
 				ball(v(0, 12, 0), v(17, 11, 10), STONE),
 				box(v(0, 16, 0), v(13, 2, 8), BRONZE), -- broad collar
-				box(v(0, 16, -3.5), v(9, 2, 2), LAPIS),
+				box(v(0, 16, -3.5), v(9, 2, 2), DARK),
 				ball(v(-8.5, 14.5, 0), v(7, 6, 7), LIGHT),
 				ball(v(8.5, 14.5, 0), v(7, 6, 7), LIGHT),
 				box(v(0, 11, -4.5), v(5, 5, 1.5), BRONZE),
 				box(v(0, 10, 4.5), v(3, 10, 2), DARK),
 			},
-			details = {
-				detail(v(2.6, 2.6, 0.6), CFrame.new(0, 11, -5.4) * CFrame.Angles(0, 0, math.rad(45)), GLOW),
-				detail(v(0.35, 5, 0.35), CFrame.new(-3.6, 8.6, -4.1) * CFrame.Angles(0, 0, 0.6), GLOW),
-				detail(v(0.35, 4, 0.35), CFrame.new(3.8, 13, -5) * CFrame.Angles(0, 0, -0.9), GLOW),
-			},
+			details = plates,
 		},
 		{
-			name = "Head", pivot = v(0, 17, -1),
+			name = "Head", pivot = v(0, 17, -1), details = face,
 			solids = {
-				box(v(0, 18, -1), v(4, 2, 4), DARK),
-				box(v(0, 22, -1.5), v(7, 7, 6), LIGHT),
-				box(v(0, 25.5, -0.5), v(9, 3, 7), BRONZE), -- nemes
-				box(v(-4.8, 21.5, -0.5), v(2.6, 8, 4), BRONZE),
-				box(v(4.8, 21.5, -0.5), v(2.6, 8, 4), BRONZE),
-				box(v(-4.8, 23, -0.5), v(2.6, 1.2, 4), LAPIS),
-				box(v(4.8, 23, -0.5), v(2.6, 1.2, 4), LAPIS),
-				box(v(-4.8, 20, -0.5), v(2.6, 1.2, 4), LAPIS),
-				box(v(4.8, 20, -0.5), v(2.6, 1.2, 4), LAPIS),
-				box(v(0, 22, 2.5), v(7, 8, 2), LAPIS),
-				box(v(0, 23.8, -4.6), v(7, 1.2, 1), DARK), -- heavy brow
-				box(v(0, 17.5, -4), v(1.8, 3.5, 1.8), DARK), -- beard
-			},
-			details = {
-				detail(v(1.7, 0.7, 0.4), CFrame.new(-1.7, 22.4, -5.5), GLOW),
-				detail(v(1.7, 0.7, 0.4), CFrame.new(1.7, 22.4, -5.5), GLOW),
-				detail(v(0.8, 2.4, 0.8), CFrame.new(0, 27.6, -3.6) * CFrame.Angles(0.35, 0, 0), BRONZE, Enum.Material.Metal),
+				box(v(0, 18, -1.8), v(4, 4, 5), DARK),
+				box(v(0, 21, -3.6), v(6.2, 6.1, 5.9), IRON),
 			},
 		},
 		{
-			name = "ArmL", pivot = v(-9.5, 14, 0), details = {},
+			name = "ArmL", pivot = v(-9.5, 14, 0), details = fingers,
 			solids = {
 				limb(v(-10, 14, 0), v(-13.5, 8, -2), 2.4, 2, STONE),
 				ball(v(-13.5, 8, -2), v(4.5, 4.5, 4.5), DARK),
 				limb(v(-13.5, 8, -2), v(-12, 2.5, -9), 2.2, 2.8, STONE),
 				limb(v(-12.8, 5.5, -5), v(-12.4, 4, -7), 3, 3, BRONZE),
 				box(v(-12, 2, -11), v(6, 4, 5), LIGHT), -- the hand it drags itself with
-				box(v(-14, 1, -14), v(1.4, 2, 2.4), LIGHT),
-				box(v(-12, 1, -14.4), v(1.4, 2, 3), LIGHT),
-				box(v(-10, 1, -14), v(1.4, 2, 2.4), LIGHT),
 			},
 		},
 		{
@@ -118,6 +165,13 @@ local function build(home: CFrame, health: number): Rig.Rig
 			},
 		},
 	}
+	for _, arm in { specs[4], specs[5] } do
+		local sign = if arm.name == "ArmL" then -1 else 1
+		for j = 0, 2 do
+			local band = CFrame.new(sign*(10.7+j*1.3), 15.1-j*1.65, -0.73-j*0.51) * CFrame.Angles(0.25, 0, sign*0.65)
+			plate(arm.details, v(6.3-j*0.42, 1.9, 6.6-j*0.5), band, if j == 1 then DARK else STONE)
+		end
+	end
 	return Rig.build("KHEM-RA", home, 1.4, v(0, 4, -5), specs, health)
 end
 
@@ -149,14 +203,14 @@ local function pose(boss: Boss, now: number): { [string]: CFrame }
 	local breathe = math.sin(now * 1.3)
 	local poses: { [string]: CFrame } = {
 		Torso = CFrame.Angles(breathe * 0.02, 0, 0),
-		Head = CFrame.new(0, breathe * 0.15, 0),
+		Head = CFrame.new(0, breathe * 0.15, 0) * CFrame.Angles(-0.16, -0.06, 0.09),
 	}
 	if boss.state == "Dormant" then
 		poses.Head = CFrame.new(0, -1, -0.5) * CFrame.Angles(-0.45, 0, 0)
 		poses.Torso = CFrame.Angles(-0.08, 0, 0)
 	elseif boss.state == "Intro" then
 		local t = ease((now - boss.since - 0.8) / 2)
-		poses.Head = CFrame.Angles(-0.45 * (1 - t), 0, 0)
+		poses.Head = CFrame.Angles(-0.45 + 0.29 * t, -0.06 * t, 0.09 * t)
 		poses.ArmR = CFrame.Angles(1.2 * ease((now - boss.since - 2.2) / 0.6) * (1 - ease((now - boss.since - 3.6) / 0.6)), 0, 0)
 	elseif boss.state == "Transition" then
 		local roar = math.sin(math.clamp((now - boss.since) / 3, 0, 1) * math.pi)

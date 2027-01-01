@@ -136,7 +136,9 @@ local function step()
 	local verb, title = InteractionController.current()
 	prompt.Visible = verb ~= nil
 	if verb then
-		local key = if UserInputService.TouchEnabled then "" else "[E]  "
+		local key = if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then "[X]  "
+			elseif UserInputService.TouchEnabled and UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse then ""
+			else "[E]  "
 		prompt.Text = `{key}{verb}  ·  {title}`
 	end
 	fill.Size = UDim2.new(progress, 0, 0, 3)

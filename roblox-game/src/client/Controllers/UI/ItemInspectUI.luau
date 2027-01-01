@@ -1,6 +1,9 @@
 --!strict
 -- Two-sided item card. The front shows numbers and affinities; "Switch View" turns it over to the history.
 local Players = game:GetService("Players")
+local GuiService = game:GetService("GuiService")
+local Input = game:GetService("UserInputService")
+local ContextActions = game:GetService("ContextActionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
@@ -39,6 +42,22 @@ local closeButton: TextButton
 local selected: string? = nil -- inventory uid
 local side = "Stats" -- Stats | Lore
 local busy = false
+local confirm: Frame
+local warning: TextLabel
+local keep: TextButton
+local sacrifice: TextButton
+local pending: { uid: string, option: string }? = nil
+
+local function cancel()
+	if pending and (GuiService.SelectedObject == keep or GuiService.SelectedObject == sacrifice) then
+		GuiService.SelectedObject = closeButton
+	end
+	pending = nil
+	confirm.Visible = false
+	footer.Visible = true
+	scroll.Visible = true
+	switchButton.Visible = true
+end
 
 local ItemInspectUI = {}
 
@@ -104,6 +123,7 @@ local function find(data: Types.ProfileData, uid: string): Types.ItemDefinition?
 end
 
 function ItemInspectUI.close()
+	cancel()
 	selected = nil
 	gui.Enabled = false
 	actions:Cleanup()
@@ -143,28 +163,49 @@ local function render()
 	body.Font = if side == "Lore" then Enum.Font.Fondamento else Enum.Font.Antique
 
 	actions:Cleanup()
-	local buttons: { { text: string, action: string, option: string? } } = {}
+	local buttons: { { text: string, action: string, option: string?, reward: string? } } = {}
 	if item.use then
 		table.insert(buttons, { text = "Use", action = "UseItem" })
 	end
 	if entry and entry.transpose and item.category == "Remembrance" then
 		for _, option in entry.transpose do
-			table.insert(buttons, { text = `Transpose: {option.label}`, action = "Transpose", option = option.id })
+			table.insert(buttons, { text = `Transpose: {option.label}`, action = "Transpose", option = option.id, reward = option.label })
 		end
 	end
 	for i, spec in buttons do
 		local button = actions:Add(StoryKit.button(footer, spec.text, UDim2.new(1 / #buttons, -6, 1, 0),
 			UDim2.fromScale((i - 1) / #buttons, 0), 15))
 		actions:Add(button.Activated:Connect(function()
+			if busy or pending then
+				return
+			end
+			if spec.action == "Transpose" and spec.option then
+				if not player:GetAttribute("OZ_Resting") then
+					status.Text = REASONS.NotResting
+					return
+				end
+				status.Text = ""
+				pending = { uid = uid, option = spec.option }
+				warning.Text = `Trade this memory for {spec.reward}?\n\nThis consumes it permanently. The New Sovereign ending requires all four Remembrances in this journey.`
+				scroll.Visible = false
+				footer.Visible = false
+				switchButton.Visible = false
+				confirm.Visible = true
+				if Input.PreferredInput == Enum.PreferredInput.Gamepad then
+					GuiService.SelectedObject = keep
+				end
+				return
+			end
 			request(spec.action, uid, spec.option)
 		end))
 	end
 end
 
 function ItemInspectUI.open(uid: string)
+	cancel()
 	selected, side = uid, "Stats"
 	status.Text = ""
-	card.Size = UDim2.new(0, WIDTH, 0.86, 0)
+	card.Size = UDim2.new(0.94, 0, 0.94, 0)
 	gui.Enabled = true
 	render()
 end
@@ -175,12 +216,12 @@ function ItemInspectUI.switchView()
 		return
 	end
 	local half = TweenInfo.new(0.16, Enum.EasingStyle.Sine)
-	local shrink = TweenService:Create(card, half, { Size = UDim2.new(0, 0, 0.86, 0) })
+	local shrink = TweenService:Create(card, half, { Size = UDim2.new(0, 0, 0.94, 0) })
 	shrink.Completed:Once(function()
 		side = if side == "Stats" then "Lore" else "Stats"
 		scroll.CanvasPosition = Vector2.new(0, 0)
 		render()
-		TweenService:Create(card, half, { Size = UDim2.new(0, WIDTH, 0.86, 0) }):Play()
+		TweenService:Create(card, half, { Size = UDim2.new(0.94, 0, 0.94, 0) }):Play()
 	end)
 	SoundController.play("Journal")
 	shrink:Play()
@@ -214,11 +255,47 @@ function ItemInspectUI.Init()
 	status = StoryKit.text(card, UDim2.new(1, -24, 0, 20), UDim2.new(0, 12, 1, -24), 14)
 	status.TextColor3 = StoryKit.WARNING
 	closeButton = StoryKit.button(card, "X", UDim2.fromOffset(34, 30), UDim2.new(1, -44, 0, 8), 16)
+	confirm = StoryKit.frame(card, UDim2.new(1, -24, 1, -106), UDim2.fromOffset(12, 78), StoryKit.PANEL)
+	confirm.Visible = false
+	warning = StoryKit.text(confirm, UDim2.new(1, -10, 1, -54), UDim2.fromOffset(5, 0), 18)
+	warning.TextScaled = true
+	warning.TextColor3 = StoryKit.GOLD
+	local cap = Instance.new("UITextSizeConstraint")
+	cap.MaxTextSize = 19
+	cap.Parent = warning
+	keep = StoryKit.button(confirm, "Keep", UDim2.new(0.48, 0, 0, 42), UDim2.new(0, 0, 1, -48))
+	sacrifice = StoryKit.button(confirm, "Sacrifice", UDim2.new(0.48, 0, 0, 42), UDim2.new(0.52, 0, 1, -48))
+	sacrifice.TextColor3 = StoryKit.WARNING
 	gui.Parent = player:WaitForChild("PlayerGui")
 	janitor:Add(actions)
 end
 
 function ItemInspectUI.Start()
+	janitor:Add(keep.Activated:Connect(cancel))
+	ContextActions:BindActionAtPriority("OzInspectBack", function(_, state)
+		if not selected then
+			return Enum.ContextActionResult.Pass
+		end
+		if state == Enum.UserInputState.Begin then
+			if pending then
+				cancel()
+			else
+				ItemInspectUI.close()
+			end
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.ButtonB)
+	janitor:Add(function()
+		ContextActions:UnbindAction("OzInspectBack")
+	end)
+	janitor:Add(sacrifice.Activated:Connect(function()
+		local trade = pending
+		cancel()
+		if trade and trade.uid == selected and player:GetAttribute("OZ_Resting") then
+			request("Transpose", trade.uid, trade.option)
+		end
+	end))
+	janitor:Add(player:GetAttributeChangedSignal("OZ_Resting"):Connect(cancel))
 	janitor:Add(switchButton.Activated:Connect(ItemInspectUI.switchView))
 	janitor:Add(closeButton.Activated:Connect(ItemInspectUI.close))
 	janitor:Add(ProfileController.onChanged(function()

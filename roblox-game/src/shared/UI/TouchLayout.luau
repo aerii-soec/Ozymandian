@@ -17,7 +17,7 @@ local spots: { Spot } = {
 	spot("Attack", "ATTACK", -222, -50, 72, true),
 	spot("Block", "BLOCK", -214, -132, 64, true),
 	spot("Heavy", "HEAVY", -294, -94, 64, true),
-	spot("Roll", "ROLL", -126, -206, 64, true),
+	spot("Roll", "ROLL", -126, -206, 64, false),
 	spot("Slide", "SLIDE", -46, -218, 64, true),
 	spot("Art", "ART", -296, -176, 60, true),
 	spot("Vial", "VIAL", -208, -208, 60, true),

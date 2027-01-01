@@ -16,7 +16,7 @@ export type Solid = {
 }
 
 -- Exact parts for details thinner than a cube: eyes, runes, teeth, blade edges.
-export type Detail = { size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material }
+export type Detail = { size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material, shape: Enum.PartType? }
 
 export type BoneSpec = { name: string, pivot: Vector3, solids: { Solid }, details: { Detail } }
 
@@ -46,6 +46,21 @@ end
 
 function VoxelRig.detail(size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material?): Detail
 	return { size = size, cframe = cframe, color = color, material = material or Enum.Material.Neon }
+end
+
+-- A strip between two rig-space points. Width runs across the strip, depth along its normal.
+-- A wedge tapers toward the second point (local -Z).
+function VoxelRig.strip(a: Vector3, b: Vector3, width: number, depth: number, color: Color3,
+	material: Enum.Material, tapered: boolean?): Detail
+	local back = (a - b).Unit
+	local axis = if math.abs(back.Y) > 0.98 then Vector3.zAxis else Vector3.yAxis
+	local right = axis:Cross(back).Unit
+	local frame = CFrame.fromMatrix((a + b) / 2, right, back:Cross(right), back)
+	local piece = VoxelRig.detail(Vector3.new(width, depth, (b - a).Magnitude), frame, color, material)
+	if tapered then
+		piece.shape = Enum.PartType.Wedge
+	end
+	return piece
 end
 
 local function bounds(solid: Solid): (Vector3, Vector3)
@@ -193,6 +208,10 @@ function VoxelRig.build(name: string, home: CFrame, cube: number, rootOffset: Ve
 		for _, detail in spec.details do
 			local part = block(detail.size, detail.color, detail.material)
 			part.Name = "Detail"
+			part.CanQuery = false -- decorative trim cannot extend combat reach
+			if detail.shape then
+				part.Shape = detail.shape
+			end
 			attach(bone, part, CFrame.new(-spec.pivot) * detail.cframe, home, model)
 			table.insert(rig.cubes, part)
 		end

@@ -1,8 +1,8 @@
 --!strict
--- The three endings: narration, camera keyframes (offsets from the Sunken Throne), title cards, epilogues.
+-- The four endings: narration, camera keyframes (offsets from the Sunken Throne), title cards, epilogues.
 -- The throne faces +Z, toward the court.
 
-export type EndingId = "GoldenMirage" | "DustAndDespair" | "NewSovereign"
+export type EndingId = "GoldenMirage" | "DustAndDespair" | "NewSovereign" | "FiveDawns"
 
 -- A cubic Bezier camera move from p0 to p3; `look` slides from the first point to the second.
 export type Keyframe = {
@@ -122,8 +122,27 @@ local sovereign: Ending = {
 	},
 }
 
+local dawns: Ending = {
+	id = "FiveDawns", letter = "D", name = "Five Dawns",
+	choice = "Divide the sun among the five roads",
+	tint = { 255, 206, 150 }, clockTime = 6.4,
+	shots = {
+		shot(v(0, 4, 16), v(-6, 5, 13), v(-7, 6, 8), v(-4, 8, 6), v(0, 5, 0), v(0, 10, -3), 7, 49, "VO_EndD_1",
+			"You lay a hand on the sun. Under your palm, five small fires answer."),
+		shot(v(-4, 8, 6), v(0, 14, 9), v(8, 19, 6), v(10, 25, -8), v(0, 10, -3), v(0, 6, 4), 8, 58, "VO_EndD_2",
+			"The first light goes down the canal. A gardener wakes and sees the shadow of her own hand move.", "FIVE DAWNS"),
+		shot(v(10, 25, -8), v(8, 32, -22), v(0, 44, -36), v(0, 54, -54), v(0, 6, 4), v(0, 10, 124), 8, 68, "VO_EndD_3",
+			"By the time the last ember leaves the throne, the road home is bright enough to walk."),
+	},
+	epilogue = {
+		"From the Wastes to the Necropolis, each keeper received a flame.",
+		"At the end of the first day, five villages stayed up to watch the stars.",
+	},
+	codas = { { flag = "mika_truth", text = "Mika marked the date in the margin of her oldest chart." } },
+}
+
 local EndingCutscenes = {}
-EndingCutscenes.List = { mirage, dust, sovereign }
+EndingCutscenes.List = { mirage, dust, sovereign, dawns }
 EndingCutscenes.VoiceAssets = {} :: { [string]: string } -- voice key -> rbxassetid://
 
 function EndingCutscenes.get(id: string): Ending?
