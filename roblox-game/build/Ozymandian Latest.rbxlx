@@ -930,6 +930,589 @@ return Geometry
 ]]></string>
             </Properties>
           </Item>
+          <Item class="ModuleScript" referent="89">
+            <Properties>
+              <string name="Name">CombatCalculator</string>
+              <string name="Source"><![CDATA[--!strict
+-- Pure combat rules shared by client prediction and server authority: frame data, damage,
+-- poise, and the character state machine. No Instances, time is always passed in.
+-- Field and state names match CharacterStateMachine, so its helpers keep working on these machines.
+local Shared = script.Parent.Parent
+local Config = require(Shared.Config.CombatConfig)
+local EquipLoad = require(Shared.Config.EquipLoadConfig)
+local Types = require(Shared.Types.GameTypes)
+
+local Calc = {}
+
+---------------------------------------------------------------- frame data (60 FPS)
+
+Calc.FPS = 60
+Calc.BUFFER = 0.25 -- seconds before actionable in which an input is remembered
+Calc.MAX_REWIND = 0.2 -- latency allowance for backdating and rewind
+
+local function f(frames: number): number
+	return frames / Calc.FPS
+end
+Calc.f = f
+
+export type DodgeFrames = { iframes: number, recovery: number }
+local dodge: { [Types.EquipLoadTier]: DodgeFrames } = {
+	Light = { iframes = 14, recovery = 22 },
+	Medium = { iframes = 11, recovery = 26 },
+	Heavy = { iframes = 7, recovery = 34 },
+	Overloaded = { iframes = 0, recovery = 51 }, -- not in the spec: keeps the repo's no-i-frame stumble
+}
+Calc.Dodge = dodge
+Calc.Parry = { startup = 4, active = 8, recovery = 18 }
+Calc.RiposteWindow = 0.6
+Calc.StaggerDuration = 1.2
+Calc.GuardBrokenDuration = 1.2
+
+---------------------------------------------------------------- damage
+
+export type Grade = "S" | "A" | "B" | "C" | "D" | "E" | "-"
+export type Weapon = { base: number, strength: Grade, dexterity: Grade, resonance: Grade }
+
+Calc.DefaultWeapon = { base = Config.Weapon.base, strength = "C", dexterity = "C", resonance = "-" } :: Weapon
+
+-- coefficient: bonus (as a fraction of base) at the stat cap; power: how front-loaded the curve is.
+local grades: { [Grade]: { coefficient: number, power: number } } = {
+	S = { coefficient = 1.4, power = 2.4 },
+	A = { coefficient = 1.1, power = 2.2 },
+	B = { coefficient = 0.85, power = 2.0 },
+	C = { coefficient = 0.6, power = 1.8 },
+	D = { coefficient = 0.4, power = 1.6 },
+	E = { coefficient = 0.2, power = 1.4 },
+	["-"] = { coefficient = 0, power = 1 },
+}
+Calc.StatCap = 60
+Calc.CounterMultiplier = 1.25 -- struck during your own attack startup
+Calc.RiposteMultiplier = 1.5 -- riposte on a Staggered / GuardBroken target, on top of Rebuke's motion value
+
+-- Polynomial falloff: 1 - (1 - x)^p. Steep early, flat at the cap.
+function Calc.statBonus(points: number, grade: Grade): number
+	local g = grades[grade]
+	local x = math.clamp(points / Calc.StatCap, 0, 1)
+	return g.coefficient * (1 - (1 - x) ^ g.power)
+end
+
+function Calc.attackRating(weapon: Weapon, stats: Types.PlayerStats): number
+	local bonus = Calc.statBonus(stats.Strength, weapon.strength)
+		+ Calc.statBonus(stats.Dexterity, weapon.dexterity)
+		+ Calc.statBonus(stats.Resonance, weapon.resonance)
+	return weapon.base * (1 + bonus)
+end
+
+-- Mitigation raw^2 / (raw + defense): defense matters less against big hits, and never zeroes one.
+function Calc.damage(attackRating: number, motion: number, defense: number, counter: boolean, riposte: boolean): number
+	local raw = attackRating * motion
+	if counter then
+		raw *= Calc.CounterMultiplier
+	end
+	if riposte then
+		raw *= Calc.RiposteMultiplier
+	end
+	if raw <= 0 then
+		return 0
+	end
+	return math.max(1, math.floor(raw * raw / (raw + math.max(0, defense))))
+end
+
+---------------------------------------------------------------- poise
+
+function Calc.poiseDamage(base: number, counter: boolean): number
+	return base * (if counter then Calc.CounterMultiplier else 1)
+end
+
+-- Damage accumulates while hits keep landing inside the window. Returns (newPoise, broken).
+function Calc.applyPoise(poise: number, amount: number): (number, boolean)
+	local remaining = poise - amount
+	if remaining <= 0 then
+		return Config.Poise.max, true
+	end
+	return remaining, false
+end
+
+-- Posture only recovers once the regeneration window has passed with no hit.
+function Calc.regenPoise(poise: number, lastHit: number, now: number, dt: number): number
+	if now - lastHit < Config.Poise.resetTimeout then
+		return poise
+	end
+	return math.min(Config.Poise.max, poise + Config.Poise.max * 0.5 * dt)
+end
+
+---------------------------------------------------------------- state machine
+
+export type Intent =
+	"Light" | "HeavyStart" | "HeavyRelease" | "Dodge" | "Slide" | "BlockStart" | "BlockEnd"
+	| "SprintStart" | "SprintEnd"
+
+export type Machine = {
+	state: any, -- Types.CombatState
+	gait: Types.Gait,
+	tier: Types.EquipLoadTier,
+	maxStamina: number,
+	enteredAt: number,
+	duration: number,
+	action: string?,
+	startup: number,
+	motion: number,
+	charging: boolean,
+	dir: any,
+	seq: number,
+	swingId: number,
+	combo: number,
+	comboExpire: number,
+	rebukeUntil: number,
+	stamina: number,
+	poise: number,
+	lastSpend: number,
+	lastPoiseHit: number,
+	lastCombat: number,
+	sprintHeld: boolean,
+	blockHeld: boolean,
+	blockStart: number,
+	lastBlockEnd: number,
+	parryArmed: boolean,
+	buffer: any,
+	onChanged: ((any, any) -> ())?,
+}
+
+function Calc.newMachine(now: number, tier: Types.EquipLoadTier?, maxStamina: number?): Machine
+	local stamina = maxStamina or Config.Stamina.max
+	return {
+		state = "Idle", gait = "Still", tier = tier or "Medium", maxStamina = stamina,
+		enteredAt = now, duration = 0, action = nil, startup = 0, motion = 1, charging = false, dir = nil,
+		seq = 0, swingId = 0, combo = 0, comboExpire = 0, rebukeUntil = 0,
+		stamina = stamina, poise = Config.Poise.max, lastSpend = -100, lastPoiseHit = -100, lastCombat = -100,
+		sprintHeld = false, blockHeld = false, blockStart = -100, lastBlockEnd = -100, parryArmed = false,
+		buffer = nil, onChanged = nil,
+	}
+end
+
+function Calc.enter(m: Machine, state: string, now: number, duration: number?, action: string?, charging: boolean?)
+	local previous = m.state
+	m.state = state
+	m.enteredAt = now
+	m.duration = duration or 0
+	m.action = action
+	m.charging = charging == true
+	m.seq += 1
+	if m.onChanged then
+		m.onChanged(m, previous)
+	end
+end
+
+function Calc.isAttacking(m: Machine): boolean
+	local s = m.state
+	return (s == "LightAttacking" or s == "HeavyAttacking" or s == "Riposting") and not m.charging
+end
+
+-- True while in the window [startup - slack, startup + active + slack] of the current swing.
+function Calc.inActiveWindow(m: Machine, now: number, slack: number): boolean
+	if not Calc.isAttacking(m) or not m.action then
+		return false
+	end
+	local t = now - m.enteredAt - m.startup
+	return t >= -slack and t <= Config.Attacks[m.action].active + slack
+end
+
+local function chainAt(m: Machine): number
+	local attack = Config.Attacks[m.action :: string]
+	return m.startup + attack.active + attack.recovery * Config.Combo.cancelPoint
+end
+
+function Calc.canStart(m: Machine, intent: Intent, now: number, riposteOpen: boolean): boolean
+	local s = m.state
+	if s == "Dead" or s == "Staggered" or s == "GuardBroken" then
+		return false
+	end
+	if intent == "HeavyStart" and (riposteOpen or now <= m.rebukeUntil)
+		and (s == "Idle" or s == "Blocking") then
+		return true
+	end
+	if s == "Idle" then
+		if intent == "Slide" then
+			return EquipLoad.Tiers[m.tier].canSlide and m.sprintHeld and m.gait == "Sprint"
+		end
+		return true
+	end
+	if s == "Blocking" then
+		return intent == "Dodge" and m.action ~= "Stun"
+	end
+	if s == "Dodging" then
+		return m.action == "Slide" and intent == "Light" and now - m.enteredAt > 0.3
+	end
+	if Calc.isAttacking(m) and m.action then
+		local elapsed = now - m.enteredAt
+		if intent == "Dodge" and elapsed <= Config.EarlyDodgeCancel then
+			return true
+		end
+		return elapsed >= chainAt(m) and (intent == "Light" or intent == "Dodge")
+	end
+	return false -- a whiffed parry is fully committed
+end
+
+-- Seconds until `intent` could start; math.huge when unknowable (charging, dead).
+function Calc.timeUntilActionable(m: Machine, intent: Intent, now: number): number
+	if m.state == "Dead" or m.charging then
+		return math.huge
+	end
+	local ready = m.duration
+	if Calc.isAttacking(m) and (intent == "Light" or intent == "Dodge") then
+		ready = chainAt(m)
+	end
+	return math.max(0, m.enteredAt + ready - now)
+end
+
+local function spend(m: Machine, amount: number, now: number)
+	m.stamina = math.max(0, m.stamina - amount)
+	m.lastSpend = now
+end
+
+local function swing(m: Machine, state: string, name: string, startup: number, motion: number, now: number)
+	m.startup = startup
+	m.motion = motion
+	m.swingId += 1
+	Calc.enter(m, state, now, Config.total(Config.Attacks[name], startup), name)
+end
+
+local function releaseHeavy(m: Machine, now: number)
+	if not (m.state == "HeavyAttacking" and m.charging) then
+		return
+	end
+	local held = now - m.enteredAt
+	local base = Config.Attacks.Heavy
+	local startup = math.max(Config.Heavy.minRelease, base.startup - held)
+	local charge = math.clamp((held - base.startup) / (Config.Heavy.maxCharge - base.startup), 0, 1)
+	swing(m, "HeavyAttacking", "Heavy", startup, base.motion + Config.Heavy.bonusMotion * charge, now)
+end
+
+local function execute(m: Machine, intent: Intent, dir: any, now: number, riposteOpen: boolean)
+	if intent == "Light" then
+		local chaining = m.state == "LightAttacking" or now <= m.comboExpire
+		m.combo = if chaining then m.combo % Config.Combo.length + 1 else 1
+		local name = "Light" .. m.combo
+		local attack = Config.Attacks[name]
+		spend(m, attack.stamina, now)
+		swing(m, "LightAttacking", name, attack.startup, attack.motion, now)
+	elseif intent == "HeavyStart" then
+		m.combo = 0
+		if riposteOpen or now <= m.rebukeUntil then
+			m.rebukeUntil = 0
+			local attack = Config.Attacks.Rebuke
+			spend(m, attack.stamina, now)
+			swing(m, "Riposting", "Rebuke", attack.startup, attack.motion, now)
+		else
+			spend(m, Config.Attacks.Heavy.stamina, now)
+			m.startup = Config.Attacks.Heavy.startup
+			Calc.enter(m, "HeavyAttacking", now, Config.Heavy.maxCharge, "Heavy", true)
+		end
+	elseif intent == "Dodge" then
+		m.combo = 0
+		local frames = Calc.Dodge[m.tier]
+		spend(m, EquipLoad.Tiers[m.tier].dodgeCost, now)
+		m.dir = dir
+		local action = if frames.iframes == 0 then "Stumble" elseif dir == nil then "Backstep" else "Roll"
+		Calc.enter(m, "Dodging", now, f(frames.iframes + frames.recovery), action)
+	elseif intent == "Slide" then
+		spend(m, Config.Stamina.slide, now)
+		m.dir = dir
+		Calc.enter(m, "Dodging", now, Config.Slide.duration, "Slide")
+	elseif intent == "BlockStart" then
+		m.blockStart = now
+		m.parryArmed = true
+		local p = Calc.Parry
+		Calc.enter(m, "Parrying", now, f(p.startup + p.active + p.recovery), "Parry")
+	end
+end
+
+-- Applies an intent now. "Rejected" means illegal or no stamina; buffering belongs to the caller.
+function Calc.send(m: Machine, intent: Intent, dir: any, now: number, riposteOpen: boolean): "Executed" | "Rejected"
+	if m.state == "Dead" then
+		return "Rejected"
+	end
+	if intent == "SprintStart" or intent == "SprintEnd" then
+		m.sprintHeld = intent == "SprintStart"
+		return "Executed"
+	elseif intent == "HeavyRelease" then
+		releaseHeavy(m, now)
+		return "Executed"
+	elseif intent == "BlockEnd" then
+		m.blockHeld = false
+		if m.state == "Blocking" and m.action ~= "Stun" then
+			m.lastBlockEnd = now
+			Calc.enter(m, "Idle", now)
+		end
+		return "Executed"
+	end
+	if intent == "BlockStart" then
+		m.blockHeld = true
+	end
+	if not Calc.canStart(m, intent, now, riposteOpen) then
+		return "Rejected"
+	end
+	if intent ~= "BlockStart" and m.stamina <= 0 then
+		return "Rejected"
+	end
+	execute(m, intent, dir, now, riposteOpen)
+	return "Executed"
+end
+
+function Calc.stagger(m: Machine, now: number, duration: number, state: string?)
+	if m.state ~= "Dead" then
+		m.combo = 0
+		m.buffer = nil
+		Calc.enter(m, state or "Staggered", now, duration)
+	end
+end
+
+function Calc.step(m: Machine, now: number, dt: number, moving: boolean)
+	local s = m.state
+	if s == "Dead" then
+		return
+	end
+	local elapsed = now - m.enteredAt
+	if m.charging then
+		if elapsed >= Config.Heavy.maxCharge then
+			releaseHeavy(m, now)
+		end
+	elseif s == "Parrying" then
+		if m.blockHeld and elapsed >= f(Calc.Parry.startup + Calc.Parry.active) then
+			Calc.enter(m, "Blocking", now)
+		elseif elapsed >= m.duration then
+			m.lastBlockEnd = now
+			Calc.enter(m, "Idle", now)
+		end
+	elseif s == "Blocking" then
+		if m.action == "Stun" and elapsed >= m.duration then
+			Calc.enter(m, if m.blockHeld then "Blocking" else "Idle", now)
+		end
+	elseif s == "Idle" then
+		if m.blockHeld then
+			Calc.enter(m, "Blocking", now) -- held through recovery: block, but no free parry
+		end
+	elseif elapsed >= m.duration then
+		if s == "LightAttacking" then
+			m.comboExpire = now + Config.Combo.resetAfter
+		end
+		Calc.enter(m, "Idle", now)
+	end
+
+	if dt <= 0 then
+		return -- transition-only step: leave gait and resources alone
+	end
+	local profile = EquipLoad.Tiers[m.tier]
+	local state = m.state
+	m.gait = if moving then "Walk" else "Still"
+	if state == "Idle" and moving and m.sprintHeld and profile.canSprint and m.stamina > 0 then
+		m.gait = "Sprint"
+		spend(m, Config.Stamina.sprint * dt, now)
+	elseif (state == "Idle" or state == "Blocking") and now - m.lastSpend >= Config.Stamina.delay then
+		local rate = if state == "Blocking" then Config.Stamina.blockRegen else Config.Stamina.regen
+		m.stamina = math.min(m.maxStamina, m.stamina + rate * profile.staminaRegen * dt)
+	end
+	m.poise = Calc.regenPoise(m.poise, m.lastPoiseHit, now, dt)
+end
+
+return Calc
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="90">
+            <Properties>
+              <string name="Name">HitboxEngine</string>
+              <string name="Source"><![CDATA[--!strict
+-- Weapon hit detection from D_Start, D_Mid and D_Tip attachments.
+-- Each frame: a spherecast along every point's path, a ray along the blade, and an overlap at
+-- the point (casts ignore parts they start inside). One report per target per swing.
+local CollectionService = game:GetService("CollectionService")
+
+local RADIUS = 0.35
+local POINT_NAMES = { "D_Start", "D_Mid", "D_Tip" }
+
+export type Hit = { model: Model, part: BasePart, position: Vector3, origin: Vector3 }
+
+export type Engine = {
+	character: Model,
+	weapon: Instance,
+	points: { Attachment },
+	last: { Vector3 },
+	struck: { [Model]: boolean },
+	active: boolean,
+}
+
+local HitboxEngine = {}
+
+function HitboxEngine.faction(model: Model): string
+	return (model:GetAttribute("OZ_Faction") :: string?) or "Enemy"
+end
+
+function HitboxEngine.isValidTarget(attacker: Model, target: Model): boolean
+	if target == attacker or not target:IsDescendantOf(workspace) then
+		return false
+	end
+	local humanoid = target:FindFirstChildOfClass("Humanoid")
+	return humanoid ~= nil and humanoid.Health > 0
+		and HitboxEngine.faction(attacker) ~= HitboxEngine.faction(target)
+end
+
+-- Uses authored D_ attachments; otherwise creates them along the "Blade" part of WeaponBuilder.
+function HitboxEngine.points(weapon: Instance): { Attachment }
+	local list: { Attachment } = {}
+	local blade = weapon:FindFirstChild("Blade")
+	for index, name in POINT_NAMES do
+		local found = weapon:FindFirstChild(name, true)
+		if not found and blade and blade:IsA("BasePart") then
+			local half = blade.Size.Y / 2
+			local attachment = Instance.new("Attachment")
+			attachment.Name = name
+			-- WeaponBuilder's wedge tip extends 0.55 studs past the blade part.
+			attachment.Position = Vector3.new(0, ({ -half, 0.25, half + 0.55 })[index], 0)
+			attachment.Parent = blade
+			found = attachment
+		end
+		if found and found:IsA("Attachment") then
+			table.insert(list, found)
+		end
+	end
+	return list
+end
+
+function HitboxEngine.new(character: Model): Engine?
+	local weapon = character:FindFirstChild("OzWeapon")
+	if not weapon then
+		return nil
+	end
+	local points = HitboxEngine.points(weapon)
+	if #points == 0 then
+		return nil
+	end
+	return { character = character, weapon = weapon, points = points, last = {}, struck = {}, active = false }
+end
+
+function HitboxEngine.start(engine: Engine)
+	table.clear(engine.struck)
+	table.clear(engine.last)
+	engine.active = true
+	for i, point in engine.points do
+		engine.last[i] = point.WorldPosition
+	end
+end
+
+function HitboxEngine.stop(engine: Engine)
+	engine.active = false
+end
+
+local function targetsFor(engine: Engine): { Instance }
+	local list: { Instance } = {}
+	local seen: { [Instance]: boolean } = {}
+	-- The Colossus is tagged OZ_Boss only (BossAnimator poses it), so both tags are targets.
+	for _, tag in { "OZ_Combatant", "OZ_Boss" } do
+		for _, instance in CollectionService:GetTagged(tag) do
+			if not seen[instance] and instance:IsA("Model") and not engine.struck[instance]
+				and HitboxEngine.isValidTarget(engine.character, instance) then
+				seen[instance] = true
+				table.insert(list, instance)
+			end
+		end
+	end
+	return list
+end
+
+local function ownerOf(part: Instance, targets: { Instance }): Model?
+	for _, target in targets do
+		if part:IsDescendantOf(target) then
+			return target :: Model
+		end
+	end
+	return nil
+end
+
+function HitboxEngine.step(engine: Engine, onHit: (Hit) -> ())
+	if not engine.active then
+		return
+	end
+	local targets = targetsFor(engine)
+
+	local function report(part: BasePart, position: Vector3, origin: Vector3)
+		local model = ownerOf(part, targets)
+		if model and not engine.struck[model] then
+			engine.struck[model] = true
+			onHit({ model = model, part = part, position = position, origin = origin })
+		end
+	end
+
+	-- A cast returns only the first part, so repeat without each struck model to catch cleaves.
+	local function cast(from: Vector3, to: Vector3, radius: number)
+		local delta = to - from
+		if delta.Magnitude < 0.01 then
+			return
+		end
+		local remaining = table.clone(targets)
+		for _ = 1, #targets do
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Include
+			params.FilterDescendantsInstances = remaining
+			local result = if radius > 0
+				then workspace:Spherecast(from, radius, delta, params)
+				else workspace:Raycast(from, delta, params)
+			if not result then
+				return
+			end
+			local model = ownerOf(result.Instance, remaining)
+			if not model then
+				return
+			end
+			report(result.Instance, result.Position, from)
+			table.remove(remaining, table.find(remaining, model) :: number)
+		end
+	end
+
+	if #targets == 0 then
+		return
+	end
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Include
+	overlap.FilterDescendantsInstances = targets
+
+	local previous: Vector3? = nil
+	for i, point in engine.points do
+		local now = point.WorldPosition
+		local from = engine.last[i] or now
+		engine.last[i] = now
+		cast(from, now, RADIUS)
+		for _, part in workspace:GetPartBoundsInRadius(now, RADIUS, overlap) do
+			report(part, now, from)
+		end
+		if previous then
+			cast(previous, now, 0)
+		end
+		previous = now
+	end
+end
+
+function HitboxEngine.isFacing(root: BasePart, point: Vector3, arc: number): boolean
+	local to = (point - root.Position) * Vector3.new(1, 0, 1)
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if to.Magnitude < 0.01 or look.Magnitude < 0.01 then
+		return true
+	end
+	return look.Unit:Dot(to.Unit) >= math.cos(math.rad(arc / 2))
+end
+
+function HitboxEngine.hasLineOfSight(from: Vector3, to: Vector3, ignore: { Instance }): boolean
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	return workspace:Raycast(from, to - from, params) == nil
+end
+
+return HitboxEngine
+]]></string>
+            </Properties>
+          </Item>
           <Item class="ModuleScript" referent="11">
             <Properties>
               <string name="Name">HitboxService</string>
@@ -1828,6 +2411,7 @@ export type HitPayload = {
 	target: Model?,
 	amount: number?,
 	heavy: boolean?,
+	knockback: Vector3?,
 }
 
 export type StatePayload = {
@@ -1876,18 +2460,20 @@ export type IntentName =
 	"Light" | "HeavyStart" | "HeavyRelease" | "Dodge" | "Slide" | "BlockStart" | "BlockEnd"
 	| "SprintStart" | "SprintEnd"
 
-export type ActionPayload = { intent: IntentName, dir: Vector3? }
+export type ActionPayload = { intent: IntentName, dir: Vector3?, at: number?, swing: number? }
+export type HitClaim = { swing: number, at: number, target: Model, origin: Vector3, position: Vector3 }
 
 type Connection = RBXScriptConnection
 
 local FOLDER = "Remotes"
-local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice" }
+local EVENTS = { "CombatAction", "CombatHit", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice" }
 local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem" }
 
 local KICK_AFTER = 150 -- violations inside one 10 s window
 
 local RULES: { [string]: RateLimiter.Rule } = {
 	CombatAction = { rate = 20, burst = 30 },
+	CombatHit = { rate = 30, burst = 40 },
 	CombatRelease = { rate = 25, burst = 40 }, -- separate, so a flood of presses cannot leave a key "held"
 	GetProfile = { rate = 1, burst = 5 },
 	EquipItem = { rate = 3, burst = 6 },
@@ -1899,7 +2485,21 @@ local RELEASES: { [string]: boolean } = { HeavyRelease = true, BlockEnd = true, 
 local INTENTS = { "Light", "HeavyStart", "HeavyRelease", "Dodge", "Slide", "BlockStart", "BlockEnd", "SprintStart", "SprintEnd" }
 
 local SCHEMAS: { [string]: Guard.Check } = {
-	CombatAction = Guard.shape({ intent = Guard.literal(INTENTS), dir = Guard.optional(Guard.vector3(1.05)) }),
+	CombatAction = Guard.shape({
+		intent = Guard.literal(INTENTS),
+		dir = Guard.optional(Guard.vector3(1.05)),
+		at = Guard.optional(Guard.number(0, 1e12)),
+		swing = Guard.optional(Guard.integer(1, 2 ^ 31)),
+	}),
+	CombatHit = Guard.shape({
+		swing = Guard.integer(1, 2 ^ 31),
+		at = Guard.number(0, 1e12),
+		target = function(value: unknown): boolean
+			return typeof(value) == "Instance" and (value :: Instance):IsA("Model")
+		end,
+		origin = Guard.vector3(1e6),
+		position = Guard.vector3(1e6),
+	}),
 	GetProfile = Guard.shape({}),
 	EquipItem = Guard.shape({ uid = Guard.string(24) }),
 	UnequipItem = Guard.shape({ slot = Guard.literal({ "MainHand", "OffHand", "Armor", "Talisman" }) }),
@@ -2013,8 +2613,25 @@ end
 
 ---------------------------------------------------------------- client -> server
 
-function NetworkBridge.sendAction(intent: IntentName, dir: Vector3?, seq: number)
-	event("CombatAction"):FireServer(packet("CombatAction", { intent = intent, dir = dir }, seq))
+function NetworkBridge.sendAction(intent: IntentName, dir: Vector3?, seq: number, at: number?, swing: number?)
+	event("CombatAction"):FireServer(packet("CombatAction", { intent = intent, dir = dir, at = at, swing = swing }, seq))
+end
+
+function NetworkBridge.sendHit(claim: HitClaim)
+	event("CombatHit"):FireServer(packet("CombatHit", claim))
+end
+
+function NetworkBridge.onHitClaim(handler: (Player, HitClaim) -> ()): Connection
+	return event("CombatHit").OnServerEvent:Connect(function(player: Player, ...: unknown)
+		if select("#", ...) ~= 1 then
+			punish(player, os.clock())
+			return
+		end
+		local accepted = admit("CombatHit", player, (...))
+		if accepted then
+			handler(player, accepted.payload)
+		end
+	end)
 end
 
 function NetworkBridge.onAction(handler: (Player, ActionPayload, number) -> ()): Connection
@@ -2330,6 +2947,7 @@ export type CombatState =
 	| "Parrying"
 	| "Blocking"
 	| "Staggered"
+	| "GuardBroken"
 	| "Riposting"
 	| "Dead"
 
@@ -4402,30 +5020,6 @@ end
 
 ---------------------------------------------------------------- intents
 
-local function onAction(player: Player, payload: Bridge.ActionPayload, seq: number)
-	local c = CombatService.combatantOf(player)
-	if not c or c.humanoid.Health <= 0 then
-		return
-	end
-	local m, record = c.machine, c.record
-	if not m or not record then
-		return
-	end
-	local intent: SM.Intent = payload.intent
-	local direction = Validation.direction(payload.dir)
-	c.ack = math.max(c.ack, seq)
-
-	-- A roll or slide needs something to push off from.
-	if (intent == "Dodge" or intent == "Slide") and not Validation.groundBelow(c.model, c.humanoid, c.root) then
-		c.rejected, c.dirty = true, true
-		return
-	end
-	local now = os.clock()
-	if SM.send(m, intent, direction, now) ~= "Executed" then
-		c.dirty = true -- tell the client what we actually are
-	end
-end
-
 local function changeEquipment(player: Player, change: (Types.ProfileData) -> (boolean, string?)): Types.RequestResult
 	local c = CombatService.combatantOf(player)
 	if not c or not c.machine or c.humanoid.Health <= 0 then
@@ -4536,7 +5130,6 @@ end
 function CharacterService.Start()
 	janitor:Add(DataService.onLoaded(setup))
 	janitor:Add(DataService.onReleasing(teardown))
-	janitor:Add(Bridge.onAction(onAction))
 	janitor:Add(RunService.Heartbeat:Connect(step))
 	janitor:Add(Players.PlayerRemoving:Connect(teardown))
 	CombatService.onDefeated(reward)
@@ -4623,36 +5216,55 @@ return CollisionService
             <Properties>
               <string name="Name">CombatService</string>
               <string name="Source"><![CDATA[--!strict
--- Server authority: state machines, hit registration, damage, posture and replication.
+-- Server authority: state machines, stamina, lag-compensated hit validation, damage, poise,
+-- knockback and replication. Keeps the public API that Boss, Dummy and Character services use.
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Config = require(Shared.Config.CombatConfig)
-local SM = require(Shared.Combat.CharacterStateMachine)
-local Hitbox = require(Shared.Combat.HitboxService)
+local Calc = require(Shared.Combat.CombatCalculator)
+local Hitbox = require(Shared.Combat.HitboxEngine)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local Types = require(Shared.Types.GameTypes)
 local Validation = require(script.Parent.ValidationService)
+local DataService = require(script.Parent.DataService)
+
+local HISTORY_SECONDS = 0.6
+local INTERPOLATION = 0.1 -- how far behind a client sees other characters
+local DEFENDER_DELAY = 0.15 -- max wait for a player's dodge / parry to arrive
+local QUEUE_TOLERANCE = 0.1 -- absorbs jitter between consecutive inputs
+
+export type HitInfo = { damage: number, poise: number, guard: number, unblockable: boolean, unparryable: boolean }
+
+type Sample = { t: number, position: Vector3, look: Vector3 }
+type Interval = { from: number, to: number }
+type Swing = { index: number, action: string, startedAt: number, startup: number, motion: number, hits: { [Model]: boolean } }
 
 export type Combatant = {
 	model: Model,
 	humanoid: Humanoid,
 	root: BasePart,
 	player: Player?,
-	machine: SM.Machine?,
+	machine: Calc.Machine?,
 	-- Non state-machine targets (the boss) resolve incoming hits themselves.
-	receive: ((attacker: Combatant, hit: SM.HitInfo, heavy: boolean, position: Vector3) -> ())?,
+	receive: ((attacker: Combatant, hit: HitInfo, heavy: boolean, position: Vector3) -> ())?,
 	onParried: ((defender: Combatant) -> ())?,
 	record: Validation.Record?,
 	reach: number,
 	damageMultiplier: number,
-	contributors: { [Player]: boolean }, -- everyone who damaged this enemy
-	hits: { [Model]: boolean }, -- whitelist: one registration per target per swing
+	contributors: { [Player]: boolean },
+	history: { Sample },
+	iframes: { Interval },
+	parries: { Interval },
+	swings: { [number]: Swing }, -- keyed by the client's swing index
+	pendingSwing: number,
 	swingId: number,
-	sweptTo: number,
+	queued: { intent: Calc.Intent, dir: Vector3?, swing: number?, expires: number }?,
+	lastAt: number,
 	ack: number,
 	dirty: boolean,
 	rejected: boolean,
@@ -4667,14 +5279,60 @@ local defeatedListeners: { (Combatant, number) -> () } = {}
 
 local CombatService = {}
 
-local function emit(kind: string, position: Vector3, attacker: Model?, target: Model?, amount: number?, heavy: boolean?)
-	Bridge.replicateHit({ kind = kind, position = position, attacker = attacker, target = target, amount = amount, heavy = heavy })
+local function emit(kind: string, position: Vector3, attacker: Model?, target: Model?, amount: number?, heavy: boolean?, knockback: Vector3?)
+	Bridge.replicateHit({ kind = kind, position = position, attacker = attacker, target = target, amount = amount, heavy = heavy, knockback = knockback })
 end
 CombatService.emit = emit
 
-local function publish(c: Combatant, m: SM.Machine, previous: SM.State)
+---------------------------------------------------------------- history
+
+local function record(c: Combatant, now: number)
+	table.insert(c.history, { t = now, position = c.root.Position, look = c.root.CFrame.LookVector })
+	while c.history[1] and now - c.history[1].t > HISTORY_SECONDS do
+		table.remove(c.history, 1)
+	end
+	for _, list in { c.iframes, c.parries } do
+		while list[1] and now - list[1].to > 1 do
+			table.remove(list, 1)
+		end
+	end
+end
+
+local function sample(c: Combatant, t: number): (Vector3, Vector3)
+	local history = c.history
+	for i = #history, 1, -1 do
+		local a = history[i]
+		if a.t <= t then
+			local b = history[i + 1]
+			if not b then
+				return a.position, a.look
+			end
+			return a.position:Lerp(b.position, (t - a.t) / math.max(1e-4, b.t - a.t)), a.look
+		end
+	end
+	local oldest = history[1]
+	if oldest then
+		return oldest.position, oldest.look
+	end
+	return c.root.Position, c.root.CFrame.LookVector
+end
+
+local function covers(list: { Interval }, t: number): boolean
+	for _, interval in list do
+		if t >= interval.from and t < interval.to then
+			return true
+		end
+	end
+	return false
+end
+
+---------------------------------------------------------------- registry
+
+local function publish(c: Combatant, m: Calc.Machine, previous: string)
 	local model = c.model
-	model:SetAttribute("OZ_State", m.state)
+	local state: string = m.state
+	-- AnimationController has no GuardBroken pose, so that state animates as a stagger.
+	model:SetAttribute("OZ_State", if state == "GuardBroken" then "Staggered" else state)
 	model:SetAttribute("OZ_Action", m.action)
 	model:SetAttribute("OZ_Startup", m.startup)
 	model:SetAttribute("OZ_Charging", m.charging)
@@ -4684,11 +5342,22 @@ local function publish(c: Combatant, m: SM.Machine, previous: SM.State)
 	model:SetAttribute("OZ_Seq", m.seq) -- set last: clients react to this
 	c.dirty = true
 
-	if m.state == "Dodging" and previous ~= m.state then
-		if c.record then
-			c.record.burstUntil = os.clock() + 1.2
+	if Calc.isAttacking(m) and m.swingId ~= c.swingId and m.action then
+		c.swingId = m.swingId
+		local index = if c.player then c.pendingSwing else m.swingId
+		c.swings[index] = { index = index, action = m.action, startedAt = m.enteredAt, startup = m.startup, motion = m.motion, hits = {} }
+		c.swings[index - 4] = nil
+		-- The owner already plays its own swing.
+		Bridge.replicateHit({ kind = "Swing", position = c.root.Position, attacker = model, heavy = Config.Attacks[m.action].heavy }, c.player)
+	elseif state == "Dodging" and previous ~= state then
+		local frames = Calc.Dodge[m.tier]
+		if m.action ~= "Slide" and frames.iframes > 0 then
+			table.insert(c.iframes, { from = m.enteredAt, to = m.enteredAt + Calc.f(frames.iframes) })
 		end
-		emit("Roll", c.root.Position, model, nil, nil, false)
+		emit("Roll", c.root.Position, model)
+	elseif state == "Parrying" then
+		local from = m.enteredAt + Calc.f(Calc.Parry.startup)
+		table.insert(c.parries, { from = from, to = from + Calc.f(Calc.Parry.active) })
 	end
 end
 
@@ -4701,16 +5370,18 @@ function CombatService.register(model: Model, player: Player?): Combatant?
 	local c: Combatant = {
 		model = model, humanoid = humanoid, root = root, player = player, machine = nil,
 		receive = nil, onParried = nil, record = nil,
-		reach = Config.Weapon.fallbackReach, damageMultiplier = 1, contributors = {}, hits = {}, swingId = 0, sweptTo = 0,
-		ack = 0, dirty = true, rejected = false, lastSync = 0, snapshot = "",
+		reach = Config.Weapon.fallbackReach, damageMultiplier = 1, contributors = {},
+		history = {}, iframes = {}, parries = {}, swings = {}, pendingSwing = 0, swingId = 0, queued = nil,
+		lastAt = 0, ack = 0, dirty = true, rejected = false, lastSync = 0, snapshot = "",
 	}
 	combatants[model] = c
+	model:SetAttribute("OZ_Faction", if player then "Player" else "Enemy")
 	CollectionService:AddTag(model, "OZ_Combatant")
 	return c
 end
 
 function CombatService.giveMachine(c: Combatant, tier: Types.EquipLoadTier?, maxStamina: number?)
-	local machine = SM.new(os.clock(), tier, maxStamina)
+	local machine = Calc.newMachine(os.clock(), tier, maxStamina)
 	machine.onChanged = function(m, previous)
 		publish(c, m, previous)
 	end
@@ -4721,6 +5392,7 @@ end
 function CombatService.unregister(model: Model)
 	local c = combatants[model]
 	combatants[model] = nil
+	CollectionService:RemoveTag(model, "OZ_Combatant")
 	if c and c.player and byPlayer[c.player] == c then
 		byPlayer[c.player] = nil
 	end
@@ -4738,7 +5410,6 @@ function CombatService.onDefeated(listener: (Combatant, number) -> ())
 	table.insert(defeatedListeners, listener)
 end
 
--- Called once by whoever owns an enemy's death.
 function CombatService.defeated(enemy: Combatant, reward: number)
 	for _, listener in defeatedListeners do
 		task.spawn(listener, enemy, reward)
@@ -4763,15 +5434,127 @@ function CombatService.allModels(): { Instance }
 	return list
 end
 
--- The one place damage and posture are applied.
-function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: SM.HitInfo, heavy: boolean, position: Vector3?)
+function CombatService.sync(c: Combatant)
+	local player, m = c.player, c.machine
+	if not player or not m then
+		return
+	end
+	local now = os.clock()
+	local payload = {
+		state = m.state, action = m.action, duration = math.max(0, m.enteredAt + m.duration - now),
+		stamina = math.floor(m.stamina), maxStamina = m.maxStamina, poise = math.floor(m.poise),
+		health = c.humanoid.Health, maxHealth = c.humanoid.MaxHealth, ack = c.ack,
+		riposte = math.max(0, m.rebukeUntil - now), rejected = c.rejected,
+	}
+	local key = `{payload.state}|{payload.action}|{payload.stamina}|{payload.poise}|{payload.health}|{payload.ack}|{payload.rejected}`
+	if key ~= c.snapshot or c.dirty then
+		c.snapshot = key
+		Bridge.syncState(player, payload)
+	end
+	c.dirty, c.rejected, c.lastSync = false, false, now
+end
+
+---------------------------------------------------------------- damage
+
+local function knockback(attacker: Combatant, victim: Combatant, heavy: boolean): Vector3?
+	local flat = (victim.root.Position - attacker.root.Position) * Vector3.new(1, 0, 1)
+	if flat.Magnitude < 0.01 or victim.root.Anchored then
+		return nil
+	end
+	local velocity = flat.Unit * (if heavy then 32 else 16)
+	if victim.player then
+		if victim.record then
+			victim.record.burstUntil = os.clock() + 1
+		end
+		return velocity -- the owning client applies it; the server cannot push a client-owned body
+	end
+	victim.root:ApplyImpulse(velocity * victim.root.AssemblyMass)
+	return velocity
+end
+
+local function resolve(attacker: Combatant, victim: Combatant, hit: HitInfo, heavy: boolean, position: Vector3, t: number, riposte: boolean)
+	local m = victim.machine
+	if not m or victim.humanoid.Health <= 0 or m.state == "Dead" then
+		return
+	end
+	local now = os.clock()
+	m.lastCombat = now
+	victim.dirty = true
+
+	if covers(victim.iframes, t) then
+		emit("Evade", position, attacker.model, victim.model)
+		return
+	end
+	local facing = Hitbox.isFacing(victim.root, attacker.root.Position, Config.Block.arc)
+	if facing and not hit.unparryable and covers(victim.parries, t) then
+		emit("Parry", position, attacker.model, victim.model)
+		Calc.enter(m, "Idle", now)
+		m.rebukeUntil = now + Calc.RiposteWindow
+		if attacker.onParried then
+			attacker.onParried(victim)
+		elseif attacker.machine then
+			Calc.stagger(attacker.machine, now, Calc.GuardBrokenDuration, "GuardBroken")
+		end
+		return
+	end
+
+	local counter = Calc.isAttacking(m) and now - m.enteredAt < m.startup
+	local defense = (victim.model:GetAttribute("OZ_Defense") :: number?) or 0
+	local damage = Calc.damage(hit.damage, 1, defense, counter, riposte)
+
+	if facing and not hit.unblockable and m.state == "Blocking" then
+		local shield = victim.model:FindFirstChild("OzShield") ~= nil
+		local cost = hit.guard * (if shield then 1 else Config.Block.weaponCostMult)
+		local reduction = if shield then Config.Block.shieldReduction else Config.Block.weaponReduction
+		local through = math.floor(damage * (1 - reduction))
+		victim.humanoid:TakeDamage(through)
+		m.lastSpend = now
+		if m.stamina < cost then
+			m.stamina = 0
+			Calc.stagger(m, now, Calc.GuardBrokenDuration, "GuardBroken")
+			emit("GuardBreak", position, attacker.model, victim.model, through)
+		else
+			m.stamina -= cost
+			m.rebukeUntil = now + Calc.RiposteWindow
+			Calc.enter(m, "Blocking", now, Config.Block.stun, "Stun")
+			emit("Block", position, attacker.model, victim.model, through)
+		end
+		return
+	end
+
+	victim.humanoid:TakeDamage(damage)
+	emit("Hit", position, attacker.model, victim.model, damage, heavy, knockback(attacker, victim, heavy))
+	if victim.humanoid.Health <= 0 then
+		return
+	end
+	if riposte then
+		-- A riposte consumes the opening and restores the victim's footing.
+		m.poise = Config.Poise.max
+		if m.state == "Staggered" or m.state == "GuardBroken" then
+			Calc.enter(m, "Idle", now)
+		end
+		return
+	end
+	if m.state == "Staggered" or m.state == "GuardBroken" then
+		return -- already open: no stun-lock
+	end
+	local poise, broken = Calc.applyPoise(m.poise, Calc.poiseDamage(hit.poise, counter))
+	m.poise, m.lastPoiseHit = poise, now
+	if broken then
+		Calc.stagger(m, now, Calc.StaggerDuration)
+		emit("Stagger", position + Vector3.new(0, 1.5, 0), attacker.model, victim.model)
+	end
+end
+
+-- The one entry point for damage. `at` is the moment of contact on the server clock.
+function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: HitInfo, heavy: boolean, position: Vector3?, at: number?, riposte: boolean?)
 	if victim.humanoid.Health <= 0 then
 		return
 	end
 	local where = position or (victim.root.Position + Vector3.new(0, 1, 0))
-	local now = os.clock()
+	local t = at or os.clock()
 	if attacker.machine then
-		attacker.machine.lastCombat = now
+		attacker.machine.lastCombat = os.clock()
 	end
 	if attacker.player and not victim.player then
 		victim.contributors[attacker.player] = true
@@ -4780,152 +5563,205 @@ function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: S
 		victim.receive(attacker, hit, heavy, where)
 		return
 	end
-	local m = victim.machine
-	if not m then
-		return
-	end
-
 	local player = victim.player
-	local ping = if player then player:GetNetworkPing() else 0
-	local facing = Hitbox.isFacing(victim.root, attacker.root.Position, Config.Block.arc)
-	local shield = victim.model:FindFirstChild("OzShield") ~= nil
-	local outcome, damage = SM.resolveHit(m, hit, now, facing, ping, shield)
-
-	if damage > 0 then
-		victim.humanoid:TakeDamage(damage)
-	end
-	victim.dirty = true
-
-	if outcome == "Evaded" then
-		emit("Evade", where, attacker.model, victim.model)
-	elseif outcome == "Parried" then
-		emit("Parry", where, attacker.model, victim.model)
-		local callback = attacker.onParried
-		if callback then
-			callback(victim)
-		elseif attacker.machine then
-			SM.stagger(attacker.machine, now, Config.Parry.attackerStagger)
-		end
-	elseif outcome == "Blocked" then
-		emit("Block", where, attacker.model, victim.model, damage)
-	elseif outcome == "GuardBroken" then
-		emit("GuardBreak", where, attacker.model, victim.model, damage)
-	elseif outcome == "Hit" or outcome == "Staggered" then
-		emit("Hit", where, attacker.model, victim.model, damage, heavy)
-		if outcome == "Staggered" then
-			emit("Stagger", where + Vector3.new(0, 1.5, 0), attacker.model, victim.model)
-		end
+	local delay = if player and not at then math.min(player:GetNetworkPing(), DEFENDER_DELAY) else 0
+	if delay > 0.02 then
+		task.delay(delay, function()
+			if combatants[attacker.model] == attacker and combatants[victim.model] == victim then
+				resolve(attacker, victim, hit, heavy, where, t, riposte == true)
+			end
+		end)
+	else
+		resolve(attacker, victim, hit, heavy, where, t, riposte == true)
 	end
 end
 
-local function resolveSwing(c: Combatant, m: SM.Machine, now: number, dt: number)
-	if m.swingId ~= c.swingId then
-		c.swingId = m.swingId
-		c.sweptTo = 0
-		table.clear(c.hits)
-		local heavy = m.action ~= nil and Config.Attacks[m.action].heavy
-		Bridge.replicateHit({ kind = "Swing", position = c.root.Position, attacker = c.model, heavy = heavy }, c.player)
-	end
-	local alpha = SM.activeAlpha(m, now, dt)
-	local action = m.action
-	if not alpha or not action or c.sweptTo >= 1 then
-		return
-	end
-	local attack = Config.Attacks[action]
+---------------------------------------------------------------- intake
 
-	local targets: { Model } = {}
-	for model, other in combatants do
-		if other ~= c and not other.player and not c.hits[model] and other.humanoid.Health > 0 then
-			table.insert(targets, model)
+local function riposteOpen(c: Combatant): boolean
+	for _, other in combatants do
+		local m = other.machine
+		if m and other ~= c and Hitbox.isValidTarget(c.model, other.model)
+			and (m.state == "Staggered" or m.state == "GuardBroken")
+			and (other.root.Position - c.root.Position).Magnitude <= c.reach + 1.5
+			and Hitbox.isFacing(c.root, other.root.Position, 100) then
+			return true
 		end
 	end
-	local found = Hitbox.sweep(c.root, attack, c.reach, c.sweptTo, alpha, targets)
-	c.sweptTo = alpha
+	return false
+end
 
+-- Converts a client GetServerTimeNow() stamp to the server's os.clock(), limited by the
+-- player's real latency so a stamp cannot be used to reach further back than justified.
+local function localTime(player: Player, stamp: number?): number
+	local now = os.clock()
+	if not stamp then
+		return now
+	end
+	local allowance = math.min(Calc.MAX_REWIND, player:GetNetworkPing() * 2 + 0.05)
+	return now - math.clamp(workspace:GetServerTimeNow() - stamp, 0, allowance)
+end
+
+local function attempt(c: Combatant, m: Calc.Machine, intent: Calc.Intent, dir: Vector3?, swing: number?, t: number): boolean
+	if intent == "Dodge" or intent == "Slide" then
+		if not Validation.groundBelow(c.model, c.humanoid, c.root) then
+			return false
+		end
+	end
+	local previous = c.pendingSwing
+	if swing and (intent == "Light" or intent == "HeavyStart") then
+		c.pendingSwing = swing -- set first: publish() reads it during send
+	end
+	local executed = Calc.send(m, intent, dir, t, intent == "HeavyStart" and riposteOpen(c)) == "Executed"
+	if not executed then
+		c.pendingSwing = previous
+		if intent == "BlockStart" then
+			m.blockHeld = false -- otherwise recovery would end in a block with no parry
+		end
+	end
+	return executed
+end
+
+local function onAction(player: Player, payload: Bridge.ActionPayload, seq: number)
+	local c = byPlayer[player]
+	local m = c and c.machine
+	if not c or not m or c.humanoid.Health <= 0 then
+		return
+	end
+	c.ack = seq
+	c.dirty = true
+	local t = math.max(c.lastAt, localTime(player, payload.at))
+	c.lastAt = t
+	local intent = payload.intent :: Calc.Intent
+	local dir = Validation.direction(payload.dir)
+	if intent == "BlockEnd" and c.queued and c.queued.intent == "BlockStart" then
+		c.queued = nil
+	end
+	Calc.step(m, t, 0, false) -- apply transitions that were due at `t`
+	if attempt(c, m, intent, dir, payload.swing, t) then
+		c.queued = nil
+	elseif intent == "HeavyRelease" or intent == "BlockEnd" then
+		return
+	elseif Calc.timeUntilActionable(m, intent, t) <= QUEUE_TOLERANCE then
+		c.queued = { intent = intent, dir = dir, swing = payload.swing, expires = os.clock() + QUEUE_TOLERANCE + 0.05 }
+	else
+		c.rejected = true
+	end
+end
+
+-- A client says its blade touched something. Every part of that claim is checked.
+local function onHitClaim(player: Player, claim: Bridge.HitClaim)
+	local c = byPlayer[player]
+	local m = c and c.machine
+	local target = combatants[claim.target]
+	if not c or not m or not target or c.humanoid.Health <= 0 or target.humanoid.Health <= 0 then
+		return
+	end
+	local state: string = m.state
+	if state == "Staggered" or state == "GuardBroken" or state == "Dodging" then
+		return -- the swing was interrupted
+	end
+	local swing = c.swings[claim.swing]
+	if not swing or swing.hits[target.model] or not Hitbox.isValidTarget(c.model, target.model) then
+		return
+	end
+	local attack = Config.Attacks[swing.action]
+	local now = os.clock()
+	local t = now - math.clamp(workspace:GetServerTimeNow() - claim.at, 0, Calc.MAX_REWIND)
+	local elapsed = t - swing.startedAt
+	local slack = Calc.f(4) + Config.Hitstop -- the client's swing pauses on contact
+	if elapsed < swing.startup - slack or elapsed > swing.startup + attack.active + slack then
+		return
+	end
+
+	local reach = c.reach + attack.reachBonus
+	local attackerAt, look = sample(c, t)
+	local victimAt = sample(target, math.max(now - Calc.MAX_REWIND, t - INTERPOLATION))
+	local radius = target.model:GetExtentsSize().Magnitude / 2
+	local toContact = (claim.position - attackerAt) * Vector3.new(1, 0, 1)
+	if (claim.origin - attackerAt).Magnitude > reach + 2
+		or (claim.position - claim.origin).Magnitude > reach + 2
+		or (claim.position - attackerAt).Magnitude > reach + 3
+		or (claim.position - victimAt).Magnitude > radius + 2.5 then
+		return
+	end
+	-- Contacts well behind the attacker are impossible with these arcs.
+	if toContact.Magnitude > 2 and toContact.Unit:Dot(look) < -0.4 then
+		return
+	end
 	local ignore = CombatService.allModels()
-	for model, part in found do
-		local other = combatants[model]
-		if not other then
-			continue
-		end
-		-- Distance sanity: the touched part must be plausibly within weapon range.
-		local gap = (part.Position - c.root.Position).Magnitude - part.Size.Magnitude / 2
-		if gap > c.reach + attack.reachBonus + 2 then
-			continue
-		end
-		if not Hitbox.hasLineOfSight(c.root.Position, part.Position, ignore) then
-			continue
-		end
-		c.hits[model] = true
-		local contact = part.Position:Lerp(c.root.Position, math.min(0.5, 1.5 / math.max(1, (part.Position - c.root.Position).Magnitude)))
-		CombatService.dealDamage(c, other, {
-			damage = math.floor(Config.damage(m.motion) * c.damageMultiplier), poise = attack.poise, guard = attack.guard,
-			unblockable = false, unparryable = false,
-		}, attack.heavy, contact)
-		if not SM.isAttacking(m) then
-			break -- interrupted by a parry
-		end
-	end
-end
-
-local function sync(c: Combatant, m: SM.Machine, now: number)
-	local player = c.player
-	if not player then
+	if not Hitbox.hasLineOfSight(attackerAt, claim.position, ignore) then
 		return
 	end
-	local health = math.ceil(c.humanoid.Health)
-	local snapshot = `{math.floor(m.stamina)}:{math.floor(m.poise)}:{health}:{m.maxStamina}`
-	if not c.dirty and (snapshot == c.snapshot or now - c.lastSync < 0.1) then
-		return
+	swing.hits[target.model] = true
+
+	local base: number
+	local data = DataService.peek(player)
+	if data then
+		base = Calc.attackRating(Calc.DefaultWeapon, data.Stats)
+	else
+		base = Config.Weapon.base * c.damageMultiplier
 	end
-	Bridge.syncState(player, {
-		state = m.state, action = m.action, duration = m.duration, stamina = m.stamina, maxStamina = m.maxStamina, poise = m.poise,
-		health = c.humanoid.Health, maxHealth = c.humanoid.MaxHealth, ack = c.ack,
-		riposte = math.max(0, m.rebukeUntil - now), rejected = c.rejected,
-	})
-	c.dirty, c.rejected, c.lastSync, c.snapshot = false, false, now, snapshot
+	local victimMachine = target.machine
+	local riposte = swing.action == "Rebuke" and victimMachine ~= nil
+		and (victimMachine.state == "Staggered" or victimMachine.state == "GuardBroken")
+	CombatService.dealDamage(c, target, {
+		damage = base * swing.motion, poise = attack.poise, guard = attack.guard,
+		unblockable = false, unparryable = false,
+	}, attack.heavy, claim.position, t, riposte)
 end
 
-local function step(dt: number)
+---------------------------------------------------------------- loop
+
+local function heartbeat(dt: number)
 	local now = os.clock()
 	for model, c in combatants do
 		if not model:IsDescendantOf(workspace) then
-			combatants[model] = nil
+			combatants[model] = nil -- destroyed without unregistering
 			continue
 		end
+		record(c, now)
 		local m = c.machine
 		if not m then
 			continue
 		end
-		local velocity = c.root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
-		if SM.step(m, now, dt, velocity.Magnitude > 2) then
-			c.rejected = true
-			c.dirty = true
-		end
-		if c.player then
-			resolveSwing(c, m, now, dt)
-			if c.record and c.humanoid.Health > 0 then
-				Validation.movement(c.record, model, c.humanoid, c.root, m.tier, now)
+		local velocity = c.root.AssemblyLinearVelocity
+		Calc.step(m, now, dt, Vector3.new(velocity.X, 0, velocity.Z).Magnitude > 1)
+
+		local queued = c.queued
+		if queued then
+			if now > queued.expires then
+				c.queued, c.rejected, c.dirty = nil, true, true
+			elseif attempt(c, m, queued.intent, queued.dir, queued.swing, now) then
+				c.queued = nil
 			end
 		end
-		sync(c, m, now)
+
+		local player = c.player
+		if player and c.record and c.humanoid.Health > 0 then
+			if m.state == "Dodging" then
+				c.record.burstUntil = now + 1.2
+			end
+			Validation.movement(c.record, model, c.humanoid, c.root, m.tier, now)
+		end
+		if player and (c.dirty or now - c.lastSync >= 0.1) then
+			CombatService.sync(c)
+		end
 	end
 end
 
--- Remotes are created here; player lifecycle and intent intake live in CharacterService.
 function CombatService.Init()
 	Bridge.Init()
 end
 
 function CombatService.Start()
-	janitor:Add(RunService.Heartbeat:Connect(step))
-end
-
-function CombatService.sync(c: Combatant)
-	local m = c.machine
-	if m then
-		sync(c, m, os.clock())
-	end
+	janitor:Add(Bridge.onAction(onAction))
+	janitor:Add(Bridge.onHitClaim(onHitClaim))
+	janitor:Add(Players.PlayerRemoving:Connect(function(player)
+		Bridge.forget(player)
+		byPlayer[player] = nil
+	end))
+	janitor:Add(RunService.Heartbeat:Connect(heartbeat))
 end
 
 function CombatService.Destroy()
@@ -5277,7 +6113,7 @@ local function spawnDummy(name: string, position: Vector3, color: Color3, aggres
 			for _, other in CombatService.alivePlayers() do
 				if (other.root.Position - c.root.Position).Magnitude <= 8 and Hitbox.isFacing(c.root, other.root.Position, 110) then
 					CombatService.dealDamage(c, other, { damage = 14, poise = 34, guard = 20, unblockable = false, unparryable = false }, false)
-					if (m.state :: string) == "Staggered" then
+					if m.seq ~= seq then
 						break -- parried
 					end
 				end
@@ -8392,7 +9228,7 @@ local AnimationController = {}
 
 local VIEW_STATE: { [string]: string } = {
 	LightAttacking = "Attack", HeavyAttacking = "Attack", Riposting = "Attack",
-	Parrying = "Block", Blocking = "Block", Staggered = "Stagger",
+	Parrying = "Block", Blocking = "Block", Staggered = "Stagger", GuardBroken = "Stagger",
 }
 
 -- The procedural pose names for states that depend on the action as well.
@@ -8919,22 +9755,23 @@ return CameraController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="74">
+            <Item class="ModuleScript" referent="91">
               <Properties>
-                <string name="Name">CharacterController</string>
+                <string name="Name">CombatController</string>
                 <string name="Source"><![CDATA[--!strict
--- Locomotion (walk, sprint, directional dodge) weighted by equip load, plus local combat prediction.
--- The client predicts with the shared state machine; only intent is sent, and the server decides.
+-- Client combat: input buffer, prediction, dodge movement, weapon trail, local hit detection.
+-- Same public surface as CharacterController (get, send, onAttack, onHitStop), which it replaces.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Config = require(Shared.Config.CombatConfig)
-local SM = require(Shared.Combat.CharacterStateMachine)
-local Hitbox = require(Shared.Combat.HitboxService)
-local Bridge = require(Shared.Network.NetworkBridge)
 local EquipLoad = require(Shared.Config.EquipLoadConfig)
+local Calc = require(Shared.Combat.CombatCalculator)
+local Hitbox = require(Shared.Combat.HitboxEngine)
+local Bridge = require(Shared.Network.NetworkBridge)
 local Locomotion = require(Shared.Movement.Locomotion)
 local Types = require(Shared.Types.GameTypes)
 local Janitor = require(Shared.Util.Janitor)
@@ -8952,37 +9789,51 @@ export type Local = {
 	character: Model,
 	humanoid: Humanoid,
 	root: BasePart,
-	machine: SM.Machine,
+	machine: Calc.Machine,
 	dash: LinearVelocity,
-	trace: Hitbox.Trace?,
-	sentSeq: number,
+	engine: Hitbox.Engine?,
 	seenSwing: number,
 	seenSeq: number,
 	serverState: string,
 	serverAction: string?,
 	frozenUntil: number,
-	heading: Vector3, -- flat unit direction of the current dodge or slide
+	heading: Vector3,
 	dodgeDirection: Types.DodgeDirection,
 }
 
 local current: Local? = nil
-local sequence = 0
+local sequence = 0 -- input acknowledgement
+local sentSeq = 0
+local swingIndex = 0 -- sent with attacks; hit claims refer back to it
+local buffered: { intent: Calc.Intent, released: boolean, expires: number }? = nil
 local attackListener: ((action: string?, duration: number) -> ())? = nil
 local pauseListener: ((duration: number) -> ())? = nil
 
-local CharacterController = {}
+local CombatController = {}
 
-function CharacterController.get(): Local?
+function CombatController.get(): Local?
 	return current
 end
 
--- AnimationController registers here so this module does not depend on it.
-function CharacterController.onAttack(listener: (action: string?, duration: number) -> ())
+function CombatController.onAttack(listener: (action: string?, duration: number) -> ())
 	attackListener = listener
 end
 
-function CharacterController.onHitStop(listener: (duration: number) -> ())
+function CombatController.onHitStop(listener: (duration: number) -> ())
 	pauseListener = listener
+end
+
+-- Local, cosmetic i-frame read. The server keeps its own intervals.
+function CombatController.isInvulnerable(): boolean
+	local l = current
+	if not l then
+		return false
+	end
+	local m = l.machine
+	if m.state ~= "Dodging" or m.action == "Slide" then
+		return false
+	end
+	return os.clock() - m.enteredAt < Calc.f(Calc.Dodge[m.tier].iframes)
 end
 
 local function moveDirection(l: Local): Vector3
@@ -8990,25 +9841,85 @@ local function moveDirection(l: Local): Vector3
 	return Vector3.new(d.X, 0, d.Z)
 end
 
-function CharacterController.send(intent: SM.Intent)
+local function riposteOpen(l: Local): boolean
+	for _, model in CollectionService:GetTagged("OZ_Combatant") do
+		if model:IsA("Model") and model:GetAttribute("OZ_State") == "Staggered"
+			and Hitbox.isValidTarget(l.character, model) then
+			local root = model:FindFirstChild("HumanoidRootPart")
+			if root and root:IsA("BasePart") and (root.Position - l.root.Position).Magnitude <= Config.Weapon.fallbackReach + 1.5
+				and Hitbox.isFacing(l.root, root.Position, 100) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Predict one intent and tell the server. Returns false if it cannot run right now.
+local function perform(l: Local, intent: Calc.Intent): boolean
+	local move = moveDirection(l)
+	local dir: Vector3? = if move.Magnitude > 0.1 then move.Unit else nil
+	if intent == "Dodge" or intent == "Slide" then
+		if l.humanoid.FloorMaterial == Enum.Material.Air or (intent == "Slide" and move.Magnitude < 0.5) then
+			return false
+		end
+	end
+	local open = intent == "HeavyStart" and riposteOpen(l)
+	if Calc.send(l.machine, intent, dir, os.clock(), open) ~= "Executed" then
+		if intent == "BlockStart" then
+			l.machine.blockHeld = false -- the server has not been told
+		end
+		return false
+	end
+	local index: number? = nil
+	if intent == "Light" or intent == "HeavyStart" then
+		swingIndex += 1
+		index = swingIndex
+	end
+	sequence += 1
+	sentSeq = sequence
+	Bridge.sendAction(intent, dir, sequence, workspace:GetServerTimeNow(), index)
+	return true
+end
+
+function CombatController.send(intent: Calc.Intent)
 	local l = current
 	if not l or l.humanoid.Health <= 0 then
 		return
 	end
-	local move = moveDirection(l)
-	-- nil means "no input": a dodge becomes a backstep
-	local dir: Vector3? = if move.Magnitude > 0.1 then move.Unit else nil
-	local airborne = l.humanoid.FloorMaterial == Enum.Material.Air
-	if (intent == "Dodge" or intent == "Slide") and airborne then
+	if intent == "HeavyRelease" and buffered and buffered.intent == "HeavyStart" then
+		buffered.released = true -- tapped before the buffered heavy began
 		return
 	end
-	if intent == "Slide" and move.Magnitude < 0.5 then
+	if intent == "BlockEnd" and buffered and buffered.intent == "BlockStart" then
+		buffered = nil
+	end
+	if perform(l, intent) then
+		if intent ~= "BlockEnd" and intent ~= "SprintStart" and intent ~= "SprintEnd" then
+			buffered = nil
+		end
 		return
 	end
-	SM.send(l.machine, intent, dir, os.clock())
-	sequence += 1
-	l.sentSeq = sequence
-	Bridge.sendAction(intent, dir, sequence)
+	local now = os.clock()
+	local wait = Calc.timeUntilActionable(l.machine, intent, now)
+	if intent ~= "HeavyRelease" and intent ~= "BlockEnd" and wait <= Calc.BUFFER then
+		buffered = { intent = intent, released = false, expires = now + wait + 0.1 } -- newest wins
+	end
+end
+
+local function flushBuffer(l: Local, now: number)
+	local b = buffered
+	if not b then
+		return
+	end
+	if now > b.expires then
+		buffered = nil
+	elseif perform(l, b.intent) then
+		buffered = nil
+		if b.released then
+			perform(l, "HeavyRelease")
+		end
+	end
 end
 
 local function hitStop(l: Local, duration: number)
@@ -9024,6 +9935,44 @@ local function hitStop(l: Local, duration: number)
 	end
 end
 
+local function setTrail(l: Local, enabled: boolean)
+	local weapon = l.character:FindFirstChild("OzWeapon")
+	local trail = weapon and weapon:FindFirstChild("SwingTrail", true)
+	if trail and trail:IsA("Trail") then
+		trail.Enabled = enabled
+	end
+end
+
+local function updateHitbox(l: Local)
+	local m = l.machine
+	local now = os.clock()
+	setTrail(l, Calc.inActiveWindow(m, now, 0.06))
+	local engine = l.engine
+	if not engine or not engine.weapon:IsDescendantOf(l.character) then
+		engine = Hitbox.new(l.character) -- the server welds the weapon shortly after spawn
+		l.engine = engine
+	end
+	if not engine then
+		return
+	end
+	if not Calc.inActiveWindow(m, now, 0) then
+		Hitbox.stop(engine)
+		return
+	end
+	if not engine.active then
+		Hitbox.start(engine)
+		return
+	end
+	Hitbox.step(engine, function(hit)
+		Bridge.sendHit({
+			swing = swingIndex, at = workspace:GetServerTimeNow(),
+			target = hit.model, origin = hit.origin, position = hit.position,
+		})
+		VFX.predictHit(hit.model, hit.position)
+		hitStop(l, Config.Hitstop)
+	end)
+end
+
 local function onState(p: Bridge.StatePayload)
 	local l = current
 	if not l then
@@ -9035,35 +9984,46 @@ local function onState(p: Bridge.StatePayload)
 	l.serverState = p.state
 	l.serverAction = p.action
 	if p.maxStamina ~= m.maxStamina then
-		SM.setLoad(m, m.tier, p.maxStamina)
+		m.maxStamina = p.maxStamina
 	end
 
 	-- Server authority wins for interruptions.
-	if p.state == "Dead" then
+	local state: string = p.state
+	if state == "Dead" then
 		if m.state ~= "Dead" then
-			SM.kill(m, now)
+			Calc.enter(m, "Dead", now)
 		end
-	elseif p.state == "Staggered" then
-		if entered and m.state ~= "Staggered" then
-			SM.stagger(m, now, p.duration)
+	elseif state == "Staggered" or state == "GuardBroken" then
+		if entered and m.state ~= state then
+			buffered = nil
+			Calc.stagger(m, now, p.duration, state)
 		end
-	elseif p.state == "Blocking" and p.action == "Stun" then
+	elseif state == "Blocking" and p.action == "Stun" then
 		if entered and m.action ~= "Stun" then
-			SM.enter(m, "Blocking", now, p.duration, "Stun")
+			Calc.enter(m, "Blocking", now, p.duration, "Stun")
 		end
-	elseif p.rejected and p.ack >= l.sentSeq and m.state ~= "Idle" and m.state ~= "Blocking" and m.state ~= "Staggered" then
-		m.buffer = nil
-		SM.enter(m, "Idle", now)
+	elseif p.rejected and p.ack >= sentSeq and m.state ~= "Idle" and m.state ~= "Blocking" then
+		buffered = nil
+		Calc.enter(m, "Idle", now)
 	end
 
 	if p.riposte > 0 then
 		m.rebukeUntil = math.max(m.rebukeUntil, now + p.riposte)
+		if m.state == "Parrying" then
+			Calc.enter(m, "Idle", now) -- a successful parry cancels its own recovery
+		end
 	end
-	-- Only accept stamina once the server has seen our latest input, otherwise the bar jitters.
-	if p.ack >= l.sentSeq then
+	if p.ack >= sentSeq then
 		m.stamina = p.stamina
 	end
 	m.poise = p.poise
+end
+
+local function onHit(p: Bridge.HitPayload)
+	local l = current
+	if l and p.target == l.character and p.knockback then
+		l.root:ApplyImpulse(p.knockback * l.root.AssemblyMass)
+	end
 end
 
 local function preSimulation(dt: number)
@@ -9074,20 +10034,18 @@ local function preSimulation(dt: number)
 	local m, h, r = l.machine, l.humanoid, l.root
 	local now = os.clock()
 	if h.Health <= 0 and m.state ~= "Dead" then
-		SM.kill(m, now)
+		buffered = nil
+		Calc.enter(m, "Dead", now)
 	end
 	local move = moveDirection(l)
-	SM.step(m, now, dt, move.Magnitude > 0.1)
+	Calc.step(m, now, dt, move.Magnitude > 0.1)
+	flushBuffer(l, now)
 
-	-- One-shot feedback on transitions.
 	if m.swingId ~= l.seenSwing then
 		l.seenSwing = m.swingId
 		local attack = m.action and Config.Attacks[m.action]
 		if attack then
 			SoundController.play(if attack.heavy then "HeavySwing" else "Swing", r.Position)
-			if l.trace then
-				Hitbox.resetTrace(l.trace)
-			end
 			if attackListener then
 				attackListener(m.action, m.duration)
 			end
@@ -9095,7 +10053,8 @@ local function preSimulation(dt: number)
 	end
 	if m.seq ~= l.seenSeq then
 		l.seenSeq = m.seq
-		if m.state == "Dodging" then
+		local state: string = m.state
+		if state == "Dodging" then
 			local look = r.CFrame.LookVector * Vector3.new(1, 0, 1)
 			look = if look.Magnitude > 0.05 then look.Unit else Vector3.new(0, 0, -1)
 			local dir: Vector3? = m.dir
@@ -9104,18 +10063,19 @@ local function preSimulation(dt: number)
 			SoundController.play("Dodge", r.Position)
 			VFX.dashWind(r, l.heading)
 		end
-		if m.state == "Dodging" or m.state == "Staggered" or m.state == "Dead" then
+		if state == "Dodging" or state == "Staggered" or state == "GuardBroken" or state == "Dead" then
 			if attackListener then
 				attackListener(nil, 0)
 			end
 		end
-		if m.state == "Dead" then
+		if state == "Dead" then
 			HudController.banner("YOU DIED", Color3.fromRGB(170, 40, 30), 3.5)
 		end
 	end
+	l.character:SetAttribute("OZ_LocalIFrames", CombatController.isInvulnerable())
 
-	local profile = SM.profile(m)
-	local state = m.state
+	local profile = EquipLoad.Tiers[m.tier]
+	local state: string = m.state
 	local speed = 0
 	if state == "Dodging" then
 		local t = now - m.enteredAt
@@ -9135,20 +10095,16 @@ local function preSimulation(dt: number)
 		h.WalkSpeed = math.min(tuning.charge, profile.walk)
 	elseif state == "Parrying" or state == "Blocking" then
 		h.WalkSpeed = math.min(tuning.block, profile.walk)
-	elseif state == "Staggered" or state == "Dead" then
+	elseif state == "Staggered" or state == "GuardBroken" or state == "Dead" then
 		h.WalkSpeed = tuning.stagger
-	elseif m.gait == "Sprint" then
-		h.WalkSpeed = profile.sprint
 	else
-		h.WalkSpeed = profile.walk
+		h.WalkSpeed = if m.gait == "Sprint" then profile.sprint else profile.walk
 	end
 
-	-- Face the camera while fighting so that strafing and hit volumes line up with aim.
-	local fighting = SM.isAttacking(m) or m.charging or state == "Parrying" or state == "Blocking"
-	-- Locked on: face the target so that A/D circle it. Sprinting and dodging keep their own heading.
+	local fighting = Calc.isAttacking(m) or m.charging or state == "Parrying" or state == "Blocking"
 	local target = LockState.target
 	local sprinting = state == "Idle" and m.gait == "Sprint"
-	local free = state ~= "Dodging" and state ~= "Staggered" and state ~= "Dead" and not sprinting
+	local free = state ~= "Dodging" and state ~= "Staggered" and state ~= "GuardBroken" and state ~= "Dead" and not sprinting
 	h.AutoRotate = state == "Idle" and (target == nil or sprinting)
 	local camera = workspace.CurrentCamera
 	local look: Vector3? = nil
@@ -9160,8 +10116,6 @@ local function preSimulation(dt: number)
 	if look and look.Magnitude > 0.05 then
 		r.CFrame = r.CFrame:Lerp(CFrame.lookAt(r.Position, r.Position + look), math.min(1, dt * 14))
 	end
-
-	-- No jumping near enemies (Space rolls there instead) or when overloaded.
 	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, m.tier ~= "Overloaded" and not LockState.inCombatZone(r.Position))
 
 	local fov = 70
@@ -9172,52 +10126,26 @@ local function preSimulation(dt: number)
 	elseif m.charging then
 		fov = 63
 	end
-	CameraController.setFov(fov)
+	CameraController.setFov(fov) -- CameraController owns FieldOfView
 	HudController.vitals(h.Health, h.MaxHealth, m.stamina, m.poise, m.maxStamina)
 end
 
--- Blade tracing runs after physics so attachments reflect this frame's pose.
-local function postSimulation()
-	local l = current
-	if not l or not l.trace then
-		return
-	end
-	if not SM.activeAlpha(l.machine, os.clock()) then
-		table.clear(l.trace.last)
-		return
-	end
-	Hitbox.stepTrace(l.trace, function(model, position)
-		if Players:GetPlayerFromCharacter(model) then
-			return
-		end
-		VFX.predictHit(model, position)
-		hitStop(l, Config.Hitstop)
-	end)
-end
-
-local function loadFromAttributes(): (Types.EquipLoadTier, number)
-	local tier = player:GetAttribute("OZ_Tier")
-	local maxStamina = player:GetAttribute("OZ_MaxStamina")
-	local known: any = "Medium"
-	if type(tier) == "string" and (EquipLoad.Tiers :: any)[tier] then
-		known = tier
-	end
-	return known, if type(maxStamina) == "number" then maxStamina else Config.Stamina.max
-end
-
-local function onCharacter(character: Model)
+local function bind(character: Model)
 	characterJanitor:Cleanup()
-	local humanoid = character:WaitForChild("Humanoid", 15)
-	local root = character:WaitForChild("HumanoidRootPart", 15)
+	current, buffered = nil, nil
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if player.Character ~= character or not humanoid or not humanoid:IsA("Humanoid") or not root or not root:IsA("BasePart") then
 		return
 	end
+
 	humanoid.UseJumpPower = true
 	humanoid.JumpPower = Config.Move.jumpPower
 
-	local attachment = characterJanitor:Add(Instance.new("Attachment"))
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "OzDashAttachment"
 	attachment.Parent = root
-	local dash = characterJanitor:Add(Instance.new("LinearVelocity"))
+	local dash = Instance.new("LinearVelocity")
 	dash.Attachment0 = attachment
 	dash.RelativeTo = Enum.ActuatorRelativeTo.World
 	dash.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
@@ -9226,54 +10154,68 @@ local function onCharacter(character: Model)
 	dash.MaxForce = 100000
 	dash.Enabled = false
 	dash.Parent = root
+	characterJanitor:Add(attachment)
+	characterJanitor:Add(dash)
 
-	local tier: any, maxStamina = loadFromAttributes()
-	local l: Local = {
-		character = character, humanoid = humanoid, root = root, machine = SM.new(os.clock(), tier, maxStamina), dash = dash,
-		trace = nil, sentSeq = sequence, seenSwing = 0, seenSeq = 0, serverState = "Idle", serverAction = nil,
-		frozenUntil = 0, heading = Vector3.new(0, 0, 1), dodgeDirection = "Back",
+	local tier = (player:GetAttribute("OZ_Tier") :: any) or "Medium"
+	local maxStamina = (player:GetAttribute("OZ_MaxStamina") :: number?) or Config.Stamina.max
+	current = {
+		character = character, humanoid = humanoid, root = root,
+		machine = Calc.newMachine(os.clock(), tier, maxStamina), dash = dash, engine = nil,
+		seenSwing = 0, seenSeq = 0, serverState = "Idle", serverAction = nil, frozenUntil = 0,
+		heading = Vector3.new(0, 0, -1), dodgeDirection = "Forward",
 	}
-	current = l
-	local function reload()
-		local newTier: any, newMax = loadFromAttributes()
-		SM.setLoad(l.machine, newTier, newMax)
-	end
-	characterJanitor:Add(player:GetAttributeChangedSignal("OZ_Tier"):Connect(reload))
-	characterJanitor:Add(player:GetAttributeChangedSignal("OZ_MaxStamina"):Connect(reload))
-	characterJanitor:Add(function()
-		if current == l then
-			current = nil
-		end
-	end)
-
-	local weapon = character:WaitForChild("OzWeapon", 10)
-	if weapon and current == l then
-		weapon:WaitForChild("Blade", 5)
-		l.trace = Hitbox.newTrace(character)
-	end
 end
 
-function CharacterController.Init() end
+function CombatController.Init()
+	local function reload()
+		local l = current
+		if l then
+			l.machine.tier = (player:GetAttribute("OZ_Tier") :: any) or l.machine.tier
+			l.machine.maxStamina = (player:GetAttribute("OZ_MaxStamina") :: number?) or l.machine.maxStamina
+			l.machine.stamina = math.min(l.machine.stamina, l.machine.maxStamina)
+		end
+	end
+	janitor:Add(player:GetAttributeChangedSignal("OZ_Tier"):Connect(reload))
+	janitor:Add(player:GetAttributeChangedSignal("OZ_MaxStamina"):Connect(reload))
+end
 
-function CharacterController.Start()
-	janitor:Add(Bridge.onState(onState))
-	janitor:Add(RunService.PreSimulation:Connect(preSimulation))
-	janitor:Add(RunService.PostSimulation:Connect(postSimulation))
-	janitor:Add(player.CharacterAdded:Connect(onCharacter))
+function CombatController.Start()
 	janitor:Add(player.CharacterRemoving:Connect(function()
 		characterJanitor:Cleanup()
+		current, buffered = nil, nil
 	end))
-	janitor:Add(characterJanitor)
+	janitor:Add(Bridge.onState(onState))
+	janitor:Add(Bridge.onHit(onHit))
+	janitor:Add(RunService.PreSimulation:Connect(preSimulation))
+	janitor:Add(RunService.PostSimulation:Connect(function()
+		local l = current
+		if l then
+			updateHitbox(l)
+		end
+	end))
+	janitor:Add(player.CharacterAdded:Connect(bind))
 	if player.Character then
-		janitor:Add(task.spawn(onCharacter, player.Character))
+		task.spawn(bind, player.Character)
 	end
 end
 
-function CharacterController.Destroy()
+function CombatController.Destroy()
+	characterJanitor:Cleanup()
 	janitor:Cleanup()
+	current = nil
 end
 
-return CharacterController
+return CombatController
+]]></string>
+              </Properties>
+            </Item>
+            <Item class="ModuleScript" referent="74">
+              <Properties>
+                <string name="Name">CharacterController</string>
+                <string name="Source"><![CDATA[--!strict
+-- Replaced by CombatController; other controllers still require this name.
+return require(script.Parent.CombatController)
 ]]></string>
               </Properties>
             </Item>
