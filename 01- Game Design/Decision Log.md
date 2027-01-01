@@ -15,6 +15,16 @@
 | R1-C08 | STR, VIG, DEX, CRT (chance/damage), END, INT (magic/mana), retain existing other stats including Resonance | legacy AGI/CRT/INT proposal |
 | R1-C09 | New-game opening cinematic after class/character creation | new onboarding |
 
+## Confirmed — equipment, avatar and mobile supplement
+| ID | Decision |
+|---|---|
+| R1-C10 | Every functional weapon, Body outfit and both Accessories render visibly; compatible shield in Weapon loadout renders; Talisman never renders on character. |
+| R1-C11 | Avatar equipment is premium-only cosmetic appearance; no combat effects or skills. Product/pricing not yet decided. |
+| R1-C12 | Each weapon has exactly four unlockable active skills: three distinct family moves and one signature exclusive to that weapon. |
+| R1-C13 | Mobile usability is a release requirement; adapt 4-skill control scheme, safe layouts and all menus and verify real devices. |
+| R1-C14 | Codex must read and apply existing repository Roblox skills per phase. Use grouped equipment/premium/mob reference sheets, not separate image for every design. |
+See [equipment catalog](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Equipment%20Catalog%20and%20Weapon%20Skills.md), [premium visuals](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Premium%20Avatars%20and%20Visual%20Equipment.md), [mobile UX](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Mobile%20and%20Cross%20Platform%20UX.md). New item names/stat effects, exact unlock ranks, account-wide cosmetic ownership, payment mechanisms and phone layouts remain proposals until playtest/approval.
+
 The current game uses Essence and Monoliths, not the older Renown/Shade Obelisk vocabulary. Exact numbers, gear names not yet approved, 18–24 weapon target and proposed implementation architecture require testing; see linked specification. Legacy IDs and design history are preserved below.
 
 ## Confirmed

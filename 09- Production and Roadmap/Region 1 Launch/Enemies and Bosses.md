@@ -26,6 +26,9 @@ Exactly 20 normal hostile types and two story bosses; these are distinct behavio
 |20|Monument Breaker / monument_breaker|Heavy Bruiser & Siege Construct|Fallen Court|slow turn, massive slams and ankle-clearing stomp; punish recovery|
 Count by family: 3+3+3+3+3+2+1+2 = 20. Elite variants do not increase count and do not become additional bosses; training targets excluded.
 
+## Modeling references (all 20 mobs)
+Use [Mobs A (01–10)](Visual%20References/Mobs%20A.jpg) and [Mobs B (11–20)](Visual%20References/Mobs%20B.jpg) alongside this table. See [Visual Reference Index](Visual%20Reference%20Index.md) for sheet mapping and modeling handoff. Read repo skills roblox-npc-ai, roblox-characters-animation, roblox-world-building, roblox-performance, roblox-audio, roblox-testing before implementation. Reference art is not a rig/asset ID; build distinct mobile-readable silhouettes and complete animation sets. Model in groups but ensure each stable ID matches its own appearance and strategy; use the textual roster if a caption differs.
+
 ## Shared design
 Use EnemyBase, CombatService, SpatialGridService; preserve existing APIs/tests while introducing typed EnemyDefinition and BehaviorStrategy interfaces and authored EncounterDatabase. Common pipeline: dormant/ambient/active -> perception/threat -> navigation/reservation -> tell/commit/active/recovery -> stagger/kneel/return/death. Server-owned final hit outcome. Attack records include shape, damage, poise, guard cost, windup, active window, recovery, cooldown, movement and audio/visual cue. Hit each target at most once per strike, configurable per explicit combo strike; validate obstruction, reach, target scope, line-of-sight and alive state. Respect parry, dodge iframes, guard, Fracture/posture and hyper-armor windows.
 - Pack: shared reservations and limited attack tokens per target/encounter (start 2 for solo), distinct ring/flank slots, release on death/interruption, de-overlap.
