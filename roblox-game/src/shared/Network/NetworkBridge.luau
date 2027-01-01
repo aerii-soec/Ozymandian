@@ -17,6 +17,9 @@ local RateLimiter = require(script.Parent.RateLimiter)
 export type HitPayload = {
 	kind: string, -- Hit | Block | Parry | GuardBreak | Stagger | Evade | Swing | Roll | Telegraph
 	position: Vector3,
+	action: string?, -- action at the time of the effect
+	direction: Vector3?, -- roll burst can arrive before the replicated attributes
+	airDash: boolean?,
 	attacker: Model?,
 	target: Model?,
 	amount: number?,

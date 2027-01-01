@@ -24,6 +24,17 @@ progression, the bloodstain death loop, summons and invasions, all server-author
 | Sprint / slide | Shift / C | SPRINT / SLIDE | L3 / D-pad down |
 | Gear, worlds, journal | I, M, J | GEAR, WORLDS, JOURNAL | D-pad right, left, up |
 
+## Phase 13 | Combat animation, impact and sound
+
+- Tap attack up to three times to chain opposite cuts into an overhead finisher. Blades, daggers, spears and greatswords have different poses, follow-through, trail length and swing sounds. The procedural layer runs over the existing R6 and R15 animations.
+- Hold heavy to raise the weapon. The tip flashes and chimes at 0.55 seconds when extra charge damage starts building. Release to strike or keep holding until automatic release at 1.2 seconds. A heavy after a successful parry triggers Rebuke during its existing 0.35-second window.
+- A gold cross marks a parry, steel sparks mark a block and orange sparks mark a broken guard. Rolls and slides kick up dust. A Sand-Strider air dash leaves wind streaks.
+- Blade traces refine the contact point. Confirmed hits drive recoil, brief pose holds, camera kicks and material sounds. The combat clock, damage windows and stamina rules continue through the pose hold.
+- Khem-Ra has stone and steel warnings. Ankh-Vor has wingbeats, a dive warning, a volley and a screech. Effects combine existing Roblox sound IDs and clips bundled with the engine. No new uploads are required.
+- Tune weapon motion, trails, hit pauses and camera strength in `Shared/Config/CombatPresentation`. Sound layers live in `Shared/Config/AssetIds`. The client creates the `OzEffects` sound group at 0.85 volume in `SoundController`.
+
+The Wastes layout and the Colossus court stay in place for this build. The planned Phase 14 world pass should address the court and the Colossus requirement for all four endings together.
+
 ## Phase 12.5
 
 - Space jumps and X dodges on either side of a combat boundary. Gamepad A/B and touch JUMP/ROLL remain independent. Move while dodging for a roll, or stand still to backstep. Overload and committed actions still restrict jumping.

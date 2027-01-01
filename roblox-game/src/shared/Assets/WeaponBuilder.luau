@@ -147,10 +147,22 @@ function Builder.buildDummy(name: string, cframe: CFrame, color: Color3): Model
 	model.Name = name
 	local root = part({ Name = "HumanoidRootPart", Size = Vector3.new(2, 2, 1), Transparency = 1, Anchored = true, CFrame = cframe })
 	root.Parent = model
+	-- A single cosmetic pivot above the post lets the torso, head and eyes
+	-- follow a telegraph or recoil together. Server volumes stay at rest.
+	local torso: BasePart? = nil
 	local function limb(limbName: string, size: Vector3, offset: Vector3, c: Color3, shape: Enum.PartType?)
 		local p = part({ Name = limbName, Size = size, CFrame = cframe * CFrame.new(offset), Color = c,
 			Material = Enum.Material.Sandstone, CanQuery = true, Shape = shape or Enum.PartType.Block })
-		weld(root, p)
+		if limbName == "Torso" then
+			torso = p
+			local hinge = Instance.new("Motor6D")
+			hinge.Name = "OzRecoil"
+			hinge.Part0, hinge.Part1 = root, p
+			hinge.C0, hinge.C1 = CFrame.new(0, -1, 0), CFrame.new(0, -1, 0)
+			hinge.Parent = root
+		else
+			weld(if limbName == "Post" then root else (torso or root), p)
+		end
 		p.Parent = model
 	end
 	limb("Torso", Vector3.new(2, 2.2, 1.1), Vector3.new(0, 0, 0), color)

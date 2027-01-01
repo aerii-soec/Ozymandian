@@ -37,7 +37,9 @@ export type Local = {
 	seenSeq: number,
 	serverState: string,
 	serverAction: string?,
-	frozenUntil: number,
+	soundedSwing: number,
+	airDash: boolean,
+	chargeCue: boolean,
 	heading: Vector3, -- flat unit direction of the current dodge or slide
 	dodgeDirection: Types.DodgeDirection,
 }
@@ -45,7 +47,6 @@ export type Local = {
 local current: Local? = nil
 local sequence = 0
 local attackListener: ((action: string?, duration: number) -> ())? = nil
-local pauseListener: ((duration: number) -> ())? = nil
 
 local SAND_STRIDER = 1.35 -- dodge distance once the Boundless Sentry has fallen
 local airDashed = false
@@ -61,10 +62,6 @@ end
 -- AnimationController registers here so this module does not depend on it.
 function CharacterController.onAttack(listener: (action: string?, duration: number) -> ())
 	attackListener = listener
-end
-
-function CharacterController.onHitStop(listener: (duration: number) -> ())
-	pauseListener = listener
 end
 
 local function moveDirection(l: Local): Vector3
@@ -127,19 +124,6 @@ function CharacterController.send(intent: SM.Intent)
 	end)
 end
 
-local function hitStop(l: Local, duration: number)
-	local now = os.clock()
-	if now < l.frozenUntil then
-		return
-	end
-	l.frozenUntil = now + duration
-	l.machine.enteredAt += duration
-	CameraController.punch(-3)
-	if pauseListener then
-		pauseListener(duration)
-	end
-end
-
 local function onState(p: Bridge.StatePayload)
 	local l = current
 	if not l then
@@ -200,14 +184,29 @@ local function preSimulation(dt: number)
 		l.seenSwing = m.swingId
 		local attack = m.action and Config.Attacks[m.action]
 		if attack then
-			SoundController.play(if attack.heavy then "HeavySwing" else "Swing", r.Position)
-			if l.trace then
-				Hitbox.resetTrace(l.trace)
+			-- Equipping a different class replaces the entire weapon. Rebind at
+			-- the next cut, after the new attachments have replicated.
+			local trace = l.trace
+			if not trace or not trace.points[1] or not trace.points[1]:IsDescendantOf(l.character) then
+				l.trace = Hitbox.newTrace(l.character)
+			else
+				Hitbox.resetTrace(trace)
 			end
 			if attackListener then
 				attackListener(m.action, m.duration)
 			end
 		end
+	end
+	if not m.charging then
+		l.chargeCue = false
+	elseif not l.chargeCue and now - m.enteredAt >= Config.Attacks.Heavy.startup then
+		l.chargeCue = true
+		SoundController.play("ChargeReady", r.Position)
+		VFX.charge(l.character)
+	end
+	if m.swingId ~= l.soundedSwing and SM.isAttacking(m) and now - m.enteredAt >= m.startup - 0.045 then
+		l.soundedSwing = m.swingId
+		SoundController.swing(l.character, r.Position, m.action, m.action ~= nil and Config.Attacks[m.action].heavy)
 	end
 	if m.seq ~= l.seenSeq then
 		l.seenSeq = m.seq
@@ -217,14 +216,12 @@ local function preSimulation(dt: number)
 			local dir: Vector3? = m.dir
 			l.heading = dir or -look
 			l.dodgeDirection = Locomotion.direction(look.X, look.Z, l.heading.X, l.heading.Z)
-			SoundController.play("Dodge", r.Position)
-			VFX.dashWind(r, l.heading)
-			VFX.dustKick(r, l.heading)
+			l.airDash = h.FloorMaterial == Enum.Material.Air and m.action ~= "Slide"
+			VFX.dodge(r, l.heading, l.airDash, m.action)
 		end
-		if m.state == "Dodging" or m.state == "Staggered" or m.state == "Dead" then
-			if attackListener then
-				attackListener(nil, 0)
-			end
+		-- A rejected or interrupted cut must not keep playing over a new guard or dodge.
+		if not SM.isAttacking(m) and attackListener then
+			attackListener(nil, 0)
 		end
 		if m.state == "Dead" then
 			HudController.banner("YOU DIED", Color3.fromRGB(170, 40, 30), 3.5)
@@ -319,8 +316,7 @@ local function postSimulation()
 		if Players:GetPlayerFromCharacter(model) then
 			return
 		end
-		VFX.predictHit(model, position)
-		hitStop(l, Config.Hitstop)
+		VFX.traceContact(model, position)
 	end)
 end
 
@@ -361,7 +357,7 @@ local function onCharacter(character: Model)
 	local l: Local = {
 		character = character, humanoid = humanoid, root = root, machine = SM.new(os.clock(), tier, maxStamina), dash = dash,
 		trace = nil, sentSeq = sequence, seenSwing = 0, seenSeq = 0, serverState = "Idle", serverAction = nil,
-		frozenUntil = 0, heading = Vector3.new(0, 0, 1), dodgeDirection = "Back",
+		soundedSwing = 0, airDash = false, chargeCue = false, heading = Vector3.new(0, 0, 1), dodgeDirection = "Back",
 	}
 	current = l
 	local function reload()
@@ -385,11 +381,6 @@ local function onCharacter(character: Model)
 		end
 	end)
 
-	local weapon = character:WaitForChild("OzWeapon", 10)
-	if weapon and current == l then
-		weapon:WaitForChild("Blade", 5)
-		l.trace = Hitbox.newTrace(character)
-	end
 end
 
 function CharacterController.Init() end

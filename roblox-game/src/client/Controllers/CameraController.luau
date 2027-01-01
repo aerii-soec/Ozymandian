@@ -38,6 +38,25 @@ function CameraController.punch(degrees: number)
 	Spring.impulse(punch, degrees * 16)
 end
 
+-- A cleave can hit several victims on one frame. Apply only the extra weight
+-- of a stronger contact in that interval, keeping lock-on readable.
+local impactAt, impactWeight = -1, 0
+function CameraController.impact(source: Vector3, strength: number, degrees: number)
+	local camera = workspace.CurrentCamera
+	if not camera or strength <= 0 then return end
+	local now = os.clock()
+	if now - impactAt >= 0.075 then impactAt, impactWeight = now, 0 end
+	if strength <= impactWeight then return end
+	local extra = strength - impactWeight
+	impactWeight = strength
+	local toSource = camera.CFrame:PointToObjectSpace(source)
+	local side = math.clamp(toSource.X / math.max(4, math.abs(toSource.Z)*0.32), -1, 1)
+	Spring.impulse(pitch, extra * (if degrees > 0 then -0.92 else 0.76))
+	Spring.impulse(yaw, -side * extra * 0.78)
+	Spring.impulse(roll, -side * extra * 0.96)
+	CameraController.punch(degrees * extra / strength)
+end
+
 function CameraController.setFov(fov: number)
 	goalFov = fov
 end

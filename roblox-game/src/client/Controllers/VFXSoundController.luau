@@ -11,6 +11,8 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Assets = require(Shared.Config.AssetIds)
+local Config = require(Shared.Config.CombatConfig)
+local Presentation = require(Shared.Config.CombatPresentation)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local SoundController = require(script.Parent.SoundController)
@@ -26,7 +28,9 @@ local STEEL = Color3.fromRGB(190, 200, 220)
 local janitor = Janitor.new()
 local telegraphs: Folder
 local tint: ColorCorrectionEffect
-local predicted: { [Model]: number } = {}
+type Contact = { at: number, position: Vector3 }
+local contacts: { [Model]: Contact } = setmetatable({}, { __mode = "k" }) :: any
+local impactTimes: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
 local waves: { { origin: Vector3, radius: number, limit: number, speed: number, parts: { BasePart } } } = {}
 
 local VFXSoundController = {}
@@ -101,12 +105,19 @@ function VFXSoundController.dashWind(root: BasePart, direction: Vector3)
 	end
 end
 
--- Predicted contact feedback; the confirmed "Hit" from the server then skips duplicate sparks.
-function VFXSoundController.predictHit(target: Model, position: Vector3)
-	predicted[target] = os.clock()
-	VFXSoundController.sparks(position, PALE, 14)
-	SoundController.play("Impact", position)
-	CameraController.shake(0.25)
+-- Trace points refine the position of a confirmed hit. They never predict its outcome.
+function VFXSoundController.traceContact(target: Model, position: Vector3)
+	contacts[target] = { at = os.clock(), position = position }
+end
+
+function VFXSoundController.charge(character: Model)
+	local weapon = character:FindFirstChild("OzWeapon")
+	local blade = weapon and weapon:FindFirstChild("Blade")
+	local tip = blade and blade:FindFirstChild("TrailTip")
+	if tip and tip:IsA("Attachment") then
+		VFXSoundController.sparks(tip.WorldPosition, GOLD, 8)
+		burst(tip.WorldPosition, PALE, 1.7)
+	end
 end
 
 local BLOOD = Color3.fromRGB(128, 12, 10)
@@ -138,32 +149,85 @@ function VFXSoundController.dustKick(root: BasePart, direction: Vector3)
 	VFXSoundController.splatter(feet, -direction + Vector3.new(0, 0.35, 0), Color3.fromRGB(206, 174, 122), 16)
 end
 
--- Weapon trails are only live during the active frames.
-function VFXSoundController.trail(weapon: Instance?, live: boolean)
-	local blade = weapon and weapon:FindFirstChild("Blade")
-	local trail = blade and blade:FindFirstChild("SwingTrail")
-	if trail and trail:IsA("Trail") then
-		trail.Enabled = live
+function VFXSoundController.dodge(root: BasePart, heading: Vector3, airDash: boolean, action: string?)
+	local dir = if heading.Magnitude > 0.05 then heading.Unit else -root.CFrame.LookVector
+	if airDash then
+		SoundController.play("AirDash", root.Position)
+		VFXSoundController.dashWind(root, dir)
+	else
+		local cue = if action == "Backstep" then "Backstep" elseif action == "Slide" then "Slide" else "Dodge"
+		SoundController.play(cue, root.Position)
+		VFXSoundController.dustKick(root, dir)
 	end
 end
 
--- Colossus strikes, greatswords and heavies land as blunt trauma; everything else cuts.
-local function impact(attacker: Model?, target: Model?, position: Vector3, heavy: boolean, loud: boolean)
-	local class = attacker and attacker:GetAttribute("OZ_WeaponClass")
-	local blunt = class == "Great" or (attacker ~= nil and CollectionService:HasTag(attacker, "OZ_Boss"))
-	if loud then
-		SoundController.play(if blunt then "Blunt" else "Flesh", position)
+local GALE = Color3.fromRGB(95, 233, 220)
+local EMBER = Color3.fromRGB(255, 115, 39)
+local RUSSET = Color3.fromRGB(148, 64, 36)
+local STRAW = Color3.fromRGB(216, 162, 83)
+
+-- Only rebuild a trail's color sequence on the leading edge of a cut.
+function VFXSoundController.trail(weapon: Instance?, class: string?, action: string?, live: boolean)
+	local blade = weapon and weapon:FindFirstChild("Blade")
+	local trail = blade and blade:FindFirstChild("SwingTrail")
+	if not trail or not trail:IsA("Trail") or trail.Enabled == live then return end
+	if live then
+		local attack = action and Config.Attacks[action]
+		local heavy = attack ~= nil and attack.heavy
+		local color = if action == "ArtGale" then GALE elseif action == "Rebuke" then GOLD
+			elseif heavy then EMBER elseif action == "Light3" then AMBER elseif class == "Dagger" then STEEL else PALE
+		trail.Color = ColorSequence.new(color, Color3.new(1, 1, 1))
+		trail.Lifetime = Presentation.style(class).trail + (if heavy then 0.045 else 0)
 	end
-	if heavy or blunt then
-		SoundController.play("HeavyImpact", position)
+	trail.Enabled = live
+end
+
+-- Two short, tapered lines at the point of contact. Face them towards the camera
+-- so that a perfect parry is visible even when viewed along the swing.
+local function glint(position: Vector3, color: Color3, extent: number)
+	local camera = workspace.CurrentCamera
+	if not camera then return end
+	local cf = CFrame.new(position) * camera.CFrame.Rotation
+	for i = 1, 2 do
+		local axis = if i == 1 then 0.55 else -1.02
+		local streak = part(Vector3.new(0.6, 0.19, 0.11), cf * CFrame.Angles(0, 0, axis), color, 0.06)
+		streak.Parent = workspace
+		TweenService:Create(streak, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {
+			Size = Vector3.new(if i == 1 then extent else extent * 0.57, 0.025, 0.025), Transparency = 1,
+		}):Play()
+		Debris:AddItem(streak, 0.2)
 	end
-	if not target then
-		return
+end
+
+local function impact(attacker: Model?, target: Model?, position: Vector3, heavy: boolean, action: string?)
+	local boss = target and target:GetAttribute("OZ_StoryBoss")
+	local feather = boss == "ankh_vor"
+	local stone = boss == "khem_ra" or (target ~= nil and CollectionService:HasTag(target, "OZ_Boss"))
+	local wood = target ~= nil and (target.Name == "Straw Sentinel" or target.Name == "Ashen Duelist")
+	local blunt = attacker ~= nil and (attacker:GetAttribute("OZ_WeaponClass") == "Great"
+		or CollectionService:HasTag(attacker, "OZ_Boss"))
+	local emphatic = heavy or action == "Light3" or action == "Rebuke"
+	local cue = if feather then "FeatherHit" elseif stone then "StoneHit" elseif wood then "WoodHit"
+		elseif blunt then "Blunt" else "Flesh"
+	local tintColor = if feather then RUSSET elseif stone then STONE elseif wood then STRAW else BLOOD
+	local edge = if action == "ArtGale" then GALE elseif action == "Rebuke" then GOLD
+		elseif stone then AMBER elseif wood then STRAW else PALE
+
+	-- One impact mix per attacker per sweep, even when every target gets its own hit particles.
+	local now = os.clock()
+	if not attacker or now - (impactTimes[attacker] or -1) >= 0.065 then
+		if attacker then impactTimes[attacker] = now end
+		SoundController.play(cue, position, if heavy then 0.82 else 1)
+		if emphatic then SoundController.play("BodyThud", position, if heavy then 0.95 else 1.2) end
 	end
-	local root = attacker and attacker:FindFirstChild("HumanoidRootPart")
-	local away = if root and root:IsA("BasePart") then (position - root.Position) * Vector3.new(1, 0, 1) else Vector3.zero
-	local stone = CollectionService:HasTag(target, "OZ_Boss") or CollectionService:HasTag(target, "OZ_StoryBoss")
-	VFXSoundController.splatter(position, away, if stone then STONE else BLOOD, if heavy then 26 else 14)
+	VFXSoundController.sparks(position, edge, if emphatic then 20 elseif stone then 14 else 8)
+	if emphatic then glint(position, edge, if heavy then 6 else 4) end
+	if target then
+		local root = attacker and attacker:FindFirstChild("HumanoidRootPart")
+		local away = if root and root:IsA("BasePart") then (position - root.Position) * Vector3.new(1, 0, 1) else Vector3.zero
+		VFXSoundController.splatter(position, away, tintColor, if emphatic then 20 else 11)
+		VFXSoundController.flash(target, if emphatic then edge else Color3.fromRGB(255, 240, 220), if emphatic then 0.19 else 0.1)
+	end
 end
 
 -- Invaders shimmer: their outline slides between crimson and violet.
@@ -362,65 +426,61 @@ local function onHit(p: Bridge.HitPayload)
 	local byMe = character ~= nil and attacker == character
 	local kind = p.kind
 
+	local camera = workspace.CurrentCamera
+	if not toMe and not byMe and camera and (position - camera.CFrame.Position).Magnitude > 165 then return end
+
+	if byMe and target and kind ~= "Swing" then
+		local contact = contacts[target]
+		contacts[target] = nil
+		if kind == "Hit" and contact and os.clock() - contact.at < 0.15
+			and (contact.position - position).Magnitude < 4 then
+			position = contact.position
+		end
+	end
+	if byMe or toMe then
+		local _, strength, punch = Presentation.response(kind, p.heavy == true, p.action)
+		if strength > 0 then
+			local source = if toMe then attacker else target
+			local root = source and source:FindFirstChild("HumanoidRootPart")
+			local origin = if root and root:IsA("BasePart") then root.Position else position
+			local hurt = (toMe and kind == "Hit") or (byMe and kind == "Parry")
+			CameraController.impact(origin, if hurt then strength * 1.2 else strength, if hurt then math.abs(punch) else punch)
+		end
+	end
+
 	if kind == "Swing" then
-		SoundController.play(if p.heavy then "HeavySwing" else "Swing", position)
+		if not byMe then SoundController.swing(attacker, position, p.action, p.heavy == true) end
 	elseif kind == "Roll" then
-		if not byMe then
-			SoundController.play("Dodge", position)
-			local root = attacker and attacker:FindFirstChild("HumanoidRootPart")
-			if attacker and root and root:IsA("BasePart") then
-				local dir = attacker:GetAttribute("OZ_Dir")
-				local heading = if typeof(dir) == "Vector3" then dir else Vector3.zero
-				VFXSoundController.dashWind(root, heading)
-				VFXSoundController.dustKick(root, heading)
-			end
+		local root = attacker and attacker:FindFirstChild("HumanoidRootPart")
+		if not byMe and attacker and root and root:IsA("BasePart") then
+			VFXSoundController.dodge(root, p.direction or Vector3.zero, p.airDash == true, p.action)
 		end
 	elseif kind == "Hit" then
-		local wasPredicted = byMe and target ~= nil and os.clock() - (predicted[target] or -10) < 0.6
-		if not wasPredicted then
-			VFXSoundController.sparks(position, PALE, 14)
-		end
-		impact(attacker, target, position, p.heavy == true, not wasPredicted)
-		if target then
-			VFXSoundController.flash(target, if p.heavy then RED else Color3.fromRGB(255, 240, 220), if p.heavy then 0.3 else 0.14)
-		end
+		impact(attacker, target, position, p.heavy == true, p.action)
 		HudController.number(position, tostring(p.amount or 0), if toMe then RED else PALE, p.heavy)
-		if toMe then
-			CameraController.shake(if p.heavy then 0.8 else 0.5)
-		elseif byMe and p.heavy then
-			CameraController.shake(0.45)
-		end
 	elseif kind == "Block" then
-		VFXSoundController.sparks(position, STEEL, 24)
+		VFXSoundController.sparks(position, STEEL, 18)
 		SoundController.play("Block", position)
 		HudController.number(position, "BLOCK", STEEL)
-		if toMe then
-			CameraController.shake(0.35)
-		end
 	elseif kind == "Parry" then
-		burst(position, Color3.fromRGB(255, 240, 180), 7)
-		VFXSoundController.sparks(position, GOLD, 45)
+		glint(position, GOLD, 9)
+		burst(position, Color3.fromRGB(255, 240, 180), 5)
+		VFXSoundController.sparks(position, GOLD, 36)
 		SoundController.play("Parry", position)
 		HudController.number(position, "PARRY!", GOLD, true)
-		if target then
-			VFXSoundController.flash(target, GOLD, 0.45)
-		end
-		if toMe or byMe then
-			CameraController.shake(0.55)
-			CameraController.punch(-5)
-		end
+		if target then VFXSoundController.flash(target, GOLD, 0.29) end
 	elseif kind == "GuardBreak" then
 		burst(position, AMBER, 5)
+		VFXSoundController.sparks(position, EMBER, 24)
 		SoundController.play("GuardBreak", position)
 		HudController.number(position, "GUARD BREAK", AMBER, true)
-		if target then
-			VFXSoundController.flash(target, RED, 0.5)
-		end
+		if target then VFXSoundController.flash(target, RED, 0.36) end
 	elseif kind == "Stagger" then
 		HudController.number(position, "STAGGER", AMBER, true)
 		SoundController.play("HeavyImpact", position)
 	elseif kind == "Evade" then
 		HudController.number(position, "EVADE", STEEL)
+		if toMe then SoundController.play("Evade", position) end
 	elseif kind == "Telegraph" and target then
 		VFXSoundController.flash(target, RED, p.amount or 0.7)
 		HudController.number(position, "!", RED, true)
@@ -467,6 +527,12 @@ end
 
 function VFXSoundController.Destroy()
 	janitor:Cleanup()
+	table.clear(contacts)
+	table.clear(impactTimes)
+	for _, wave in waves do
+		for _, chunk in wave.parts do chunk:Destroy() end
+	end
+	table.clear(waves)
 end
 
 return VFXSoundController

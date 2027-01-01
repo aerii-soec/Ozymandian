@@ -13,6 +13,7 @@ local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local BossDatabase = require(Shared.Data.BossDatabase)
 local CameraController = require(script.Parent.Parent.CameraController)
+local SoundController = require(script.Parent.Parent.SoundController)
 
 local DANGER = Color3.fromRGB(255, 120, 40)
 local CRACK = Color3.fromRGB(255, 200, 90)
@@ -342,6 +343,7 @@ end
 
 local function onEncounter(p: Bridge.EncounterPayload)
 	local kind, position = p.kind, p.position
+	local winged = p.boss == "ankh_vor"
 	local radius, duration = p.radius or 6, p.duration or 1
 	if kind == "Clear" or kind == "Hide" then
 		-- the other arena's housekeeping must not wipe the fight you are in
@@ -359,30 +361,40 @@ local function onEncounter(p: Bridge.EncounterPayload)
 		clearStorm()
 		endScreech()
 	elseif kind == "Circle" and position then
+		SoundController.play(if winged then "Wingbeat" else "SandRumble", position)
 		circle(position, radius, duration)
 	elseif kind == "Arc" and p.cframe then
+		SoundController.play(if winged then "Wingbeat" else "StoneDraw", p.cframe.Position)
 		arc(p.cframe, radius, p.angle or 90, duration)
 	elseif kind == "Line" and p.points then
+		SoundController.play(if winged then "DiveWarning" else "StoneDraw", p.points[1], 0.86)
 		line(p.points[1], p.points[2], p.width or 6, duration)
 	elseif kind == "Geyser" and p.points then
+		if p.points[1] then SoundController.play("SandRumble", p.points[1], 1.15) end
 		for _, point in p.points do
 			geyser(point, radius, duration)
 		end
 	elseif kind == "Slam" and position then
+		SoundController.play(if winged then "DiveStrike" else "SentrySlam", position)
 		slamDust(position, radius)
 	elseif kind == "Shadow" and p.target then
+		SoundController.play("DiveWarning", p.target:GetPivot().Position + Vector3.new(0, 9, 0))
 		shadow(p.target, radius, duration)
 	elseif kind == "Feathers" and position and p.points then
+		SoundController.play("FeatherVolley", position)
 		feathers(position, p.points, p.speed or 55, duration)
 	elseif kind == "Screech" and position then
+		SoundController.play("Screech", position)
 		screech(position, radius, duration)
 	elseif kind == "Storm" and position then
 		sandstorm(position, radius, p.length or radius + 18)
 	elseif kind == "Phase" and position then
+		SoundController.play(if winged then "Screech" else "SandRumble", position, 0.82)
 		slamDust(position, 24)
 	elseif kind == "Death" and position then
 		clearStorm()
 		endScreech()
+		SoundController.play(if winged then "Wingbeat" else "Crumble", position, 0.7)
 		dissolve(position, duration)
 	end
 end

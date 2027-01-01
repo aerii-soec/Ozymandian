@@ -4,7 +4,13 @@
 -- Call :update() from RunService.PreSimulation, after the Animator has written its pose.
 local Config = require(script.Parent.Parent.Config.CombatConfig)
 
+local Presentation = require(script.Parent.Parent.Config.CombatPresentation)
+
 export type View = {
+	class: string?,
+	travel: number?,
+	reaction: Vector3?, -- pitch, yaw and roll from a confirmed contact
+	airDash: boolean?,
 	speed: number?, -- weapon animation speed
 	state: string,
 	action: string?,
@@ -14,7 +20,7 @@ export type View = {
 	strafe: boolean,      -- facing locked to the camera
 }
 
-type Joint = { inst: any, lastWritten: CFrame?, base: CFrame }
+type Joint = { inst: any, frame: CFrame, lastWritten: CFrame?, base: CFrame }
 -- A pose maps a logical joint to parent-space degrees (x = pitch, y = yaw, z = roll).
 type Pose = { [string]: Vector3 }
 
@@ -73,7 +79,8 @@ export type Rig = typeof(setmetatable({} :: {
 	character: Model, root: BasePart, humanoid: Humanoid,
 	joints: { [string]: Joint }, r6: boolean,
 	current: Pose, weights: { [string]: number }, drop: number,
-	lean: Vector3, lastYaw: number, sway: number, clock: number, feet: Vector3,
+	previousCut: string?, carry: Pose?,
+	lean: Vector3, lastYaw: number, sway: number, clock: number, feet: Vector3, params: RaycastParams,
 }, Animator))
 
 function Animator.new(character: Model): Rig?
@@ -82,18 +89,32 @@ function Animator.new(character: Model): Rig?
 	if not root or not humanoid then return nil end
 	local joints: { [string]: Joint } = {}
 	for _, d in character:GetDescendants() do
-		if d:IsA("Motor6D") or d:IsA("AnimationConstraint") then
-			local part1 = (d :: any).Part1
-			if part1 and part1.Parent == character then
-				local logical = (PART_TO_JOINT :: any)[part1.Name]
-				if logical then joints[logical] = { inst = d, lastWritten = nil, base = CFrame.identity } end
+		local child: Instance? = nil
+		local frame: CFrame? = nil
+		if d:IsA("Motor6D") then
+			child, frame = d.Part1, d.C0
+		elseif d:IsA("AnimationConstraint") then
+			local a0, a1 = d.Attachment0, d.Attachment1
+			if a0 and a1 then
+				child, frame = a1.Parent, a0.CFrame
+			end
+		end
+		if child and child.Parent == character and frame then
+			local logical = (PART_TO_JOINT :: any)[child.Name]
+			if logical then
+				joints[logical] = { inst = d, frame = frame.Rotation, lastWritten = nil, base = CFrame.identity }
 			end
 		end
 	end
 	if not joints.RShoulder then return nil end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.RespectCanCollide = true
 	return setmetatable({
-		character = character, root = root, humanoid = humanoid, joints = joints,
+		params = params, character = character, root = root, humanoid = humanoid, joints = joints,
 		r6 = humanoid.RigType == Enum.HumanoidRigType.R6,
+		previousCut = nil, carry = nil,
 		current = {}, weights = {}, drop = 0, lean = Vector3.zero, lastYaw = 0, sway = 0, clock = 0, feet = Vector3.zero,
 	}, Animator)
 end
@@ -105,16 +126,18 @@ local function nearly(a: CFrame, b: CFrame): boolean
 end
 
 -- Rotate/translate a joint in parent space, keeping (1 - override) of the base animation.
-local function write(joint: Joint, degrees: Vector3, offset: Vector3, override: number)
+local function write(joint: Joint, degrees: Vector3, offset: Vector3, override: number, tumble: Vector3?)
 	local inst = joint.inst
 	local current: CFrame = inst.Transform
 	-- If nobody rewrote Transform since our last frame, reuse the stored base (no accumulation).
 	if not (joint.lastWritten and nearly(current, joint.lastWritten)) then
 		joint.base = current
 	end
-	local c0: CFrame = inst.C0
-	local frame: CFrame = c0.Rotation
+	local frame = joint.frame
 	local spin = CFrame.fromEulerAnglesYXZ(math.rad(degrees.X), math.rad(degrees.Y), math.rad(degrees.Z))
+	if tumble and tumble.Magnitude > 0.01 then
+		spin = CFrame.fromAxisAngle(tumble.Unit, math.rad(tumble.Magnitude)) * spin
+	end
 	local shift: Vector3 = frame:VectorToObjectSpace(offset)
 	local result = CFrame.new(shift)
 		* (frame:Inverse() * spin * frame)
@@ -132,31 +155,98 @@ local function blendPose(a: Pose, b: Pose, alpha: number): Pose
 	return out
 end
 
-local function attackPose(view: View): (Pose, number)
+local function ease(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x*x*(3-2*x)
+end
+
+-- The first two attacks still traverse the server's opposing arcs. The third
+-- drops vertically. A thrust is reserved for Rebuke and Piercing Gale.
+local function attackPose(view: View): (Pose, number, number)
 	local name = view.action or "Light1"
 	local keys = SWINGS[name] or SWINGS.Light1
 	local a = Config.Attacks[name] or Config.Attacks.Light1
-	local t = view.t
+	local style = Presentation.style(view.class)
 	local speed = view.speed or 1
 	local active, recovery = a.active / speed, a.recovery / speed
-	if t < view.startup then
-		local x = math.clamp(t / view.startup, 0, 1)
-		return blendPose({}, keys[1], 1 - (1 - x) ^ 2), math.min(x * 2, 1)
-	elseif t < view.startup + active then
-		local x = (t - view.startup) / active
-		return blendPose(keys[1], keys[2], x * x * (3 - 2 * x)), 1
+	local t = view.t
+	local charging = view.state == "Charge"
+	local start = if charging then a.startup else view.startup
+	local ready = math.clamp(t / math.max(start, 0.001), 0, 1)
+	if name == "Heavy" and not charging then
+		-- A held attack releases from its raised pose instead of lifting twice.
+		local raised = if start * speed <= Config.Heavy.minRelease + 0.001 then 1
+			else math.clamp(1 - start * speed / a.startup, 0, 1)
+		ready = raised + (1 - raised) * ready
 	end
-	local x = math.clamp((t - view.startup - active) / recovery, 0, 1)
-	local back = math.max(0, (x - 0.35) / 0.65)
-	return blendPose(keys[2], {}, back), 1 - back
+	local wind = ease(ready)
+	local stroke = if charging then 0 else ease((t - start) / active)
+	local recoveryT = if charging then 0 else math.clamp((t - start - active) / recovery, 0, 1)
+	local settle = 1 - ease((recoveryT - 0.14*style.carry) / (1 - 0.14*style.carry))
+	local follow = math.sin(math.min(1, recoveryT * 2.65) * math.pi) * style.carry
+	local weight = wind * settle
+	local target = blendPose(keys[1], keys[2], stroke)
+	local sign = if name == "Light2" then -1 else 1
+	local thrust = name == "Rebuke" or name == "ArtGale"
+	local down = name == "Heavy" or name == "Light3"
+	local drive = if thrust then 1.35 elseif down then 1.1 else 0.76
+	local turn = (2*stroke-1)*sign
+	local load = 1 - stroke
+	local step = (0.36*load + stroke + 0.38*follow) * drive
+	target.Root = v(-3*step, if thrust then -6*load else 8*turn*style.wind, -3*turn)
+	target.RHip = v(-9*step, -6*turn, 3*step)
+	target.LHip = v(19*step, -5*turn, -3*step)
+	target.RKnee = v(-12*load, 0, 0)
+	target.LKnee = v(-24*step, 0, 0)
+	target.LAnkle = v(9*step, 0, 0)
+	target.Neck = (target.Neck or Vector3.zero) + v(4*step, -turn*12, 2*turn)
+	local waist = target.Waist
+	target.Waist = v(waist.X - 7*follow, waist.Y*style.wind + sign*7*follow, waist.Z - 5*turn)
+	if view.class == "Dagger" then
+		-- Lead with the elbow and snap the wrist from a low guard.
+		target.RElbow = (target.RElbow or Vector3.zero) + v(31*load, 0, 0)
+		target.RShoulder += v(-16*load, -4*turn, 16*sign*load)
+		target.LShoulder = v(24-42*stroke, 14, -38)
+		target.Waist += v(-11*stroke, 0, 7*sign)
+	elseif view.class == "Spear" then
+		-- Pull the shaft past the ribs, then extend beyond the lead knee.
+		target.RElbow = v((if thrust then 119 else 66)*load, 0, 0)
+		target.LShoulder = v(68-45*stroke, -38+30*stroke, -13)
+		target.LElbow = v(48*load, 0, 0)
+		target.Waist += v(-12*stroke, -8*sign*load, 0)
+		if not down then target.RWrist = v(-93 + 18*load, 0, 0) end
+	elseif view.class == "Great" then
+		-- The free arm braces the lift and opens as the blade carries through.
+		target.LShoulder = v((if down then 140 else 83)*load + 34*stroke, -51*load, -22*stroke)
+		target.LElbow = v(65*load, 0, 0)
+		target.RShoulder += v(-14*follow, 0, 13*load)
+		target.Waist += v(6*load-9*stroke, 0, -6*turn)
+	else
+		target.RWrist = (target.RWrist or Vector3.zero) + v(-11*follow, 0, 9*turn)
+	end
+	if charging and t > a.startup then
+		local tension = math.clamp((t - a.startup) / (Config.Heavy.maxCharge - a.startup), 0, 1)
+		target.RWrist = (target.RWrist or Vector3.zero) + v(math.sin(t * 42) * 4 * tension, 0, 0)
+	end
+	for joint, degrees in target do
+		target[joint] = degrees * weight
+	end
+	return target, math.min(1, ready * 2) * settle, -style.sink * step * weight
+end
+
+-- Reapply only the last rendered pose. The simulation, network clock and
+-- locomotion keep advancing and can immediately interrupt the hold.
+function Animator.hold(self: Rig)
+	for _, joint in self.joints do
+		if joint.lastWritten then
+			joint.inst.Transform = joint.lastWritten
+		end
+	end
 end
 
 -- Foot planting: returns (pelvis drop, right lift, left lift) in studs.
 local function footIK(self: Rig): (number, number, number)
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { self.character }
-	params.RespectCanCollide = true
+	local params = self.params
 	local soleY = self.root.Position.Y - self.root.Size.Y / 2 - self.humanoid.HipHeight
 	local function offset(side: number): number
 		local origin = self.root.CFrame * CFrame.new(side * 0.5, 0, 0)
@@ -176,19 +266,31 @@ function Animator.update(self: Rig, dt: number, view: View)
 	local speed = localVel.Magnitude
 	local forward, right = -localVel.Z, localVel.X
 
+	-- Carry the outgoing arm position into a buffered cut. A late press after
+	-- returning to idle gets the usual lift from rest.
+	local cut = if view.state == "Attack" then view.action else nil
+	if cut ~= self.previousCut then
+		local chained = (cut == "Light2" and self.previousCut == "Light1")
+			or (cut == "Light3" and self.previousCut == "Light2")
+		self.carry = if chained then table.clone(self.current) else nil
+		self.previousCut = cut
+	end
+	if view.t >= view.startup then self.carry = nil end
 	local target: Pose = {}
 	local weight = 0      -- how strongly arm animation is replaced
 	local dropTarget = 0
 	local spin = Vector3.zero
 
-	if view.state == "Attack" then
-		target, weight = attackPose(view)
-	elseif view.state == "Charge" then
-		local x = math.clamp(view.t / Config.Attacks.Heavy.startup, 0, 1)
-		target, weight = blendPose({}, SWINGS.Heavy[1], x), x
-		if view.t > Config.Attacks.Heavy.startup then
-			target.RWrist = v(math.sin(self.clock * 45) * 5, 0, 0) -- full-charge tremble
-		end
+	if view.state == "Attack" or view.state == "Charge" then
+		target, weight, dropTarget = attackPose(view)
+	elseif view.state == "Parry" then
+		local snap = math.sin(math.pi * math.clamp(view.t / Config.Parry.window, 0, 1))
+		target, weight = table.clone(GUARD), 1
+		target.Waist = v(-9*snap, 15-39*snap, 6*snap)
+		target.LShoulder = v(35+49*snap, -70+48*snap, -24*snap)
+		target.LElbow = v(65-41*snap, 0, 0)
+		target.RShoulder = v(25, 15-30*snap, 24*snap)
+		dropTarget = -0.14*snap
 	elseif view.state == "Block" or view.state == "BlockStun" then
 		target, weight = table.clone(GUARD), 1
 		if view.state == "BlockStun" then
@@ -203,18 +305,33 @@ function Animator.update(self: Rig, dt: number, view: View)
 		local lift = math.clamp(view.t / Config.Flask.healAt, 0, 1)
 		target = { LShoulder = v(95, -25, 0) * lift, LElbow = v(110, 0, 0) * lift, Neck = v(18, 0, 0) * lift }
 		weight = lift
-	elseif view.state == "Dodge" and view.t < Config.Dodge.travel then
-		local x = math.clamp(view.t / Config.Dodge.travel, 0, 1)
+	elseif view.state == "Dodge" and view.t < (view.travel or Config.Dodge.travel) then
+		local x = math.clamp(view.t / (view.travel or Config.Dodge.travel), 0, 1)
 		local curl = math.sin(x * math.pi)
-		-- Tumble toward the travel direction. Applied after smoothing so 360 degrees never unwinds.
-		local d = root.CFrame:VectorToObjectSpace(view.dodgeDir)
-		local turned = (x * x * (3 - 2 * x)) * 360
-		spin = v(d.Z * turned, 0, -d.X * turned)
-		target = { Waist = v(-35, 0, 0) * curl, Neck = v(-25, 0, 0) * curl,
-			RShoulder = v(70, 0, 0) * curl, LShoulder = v(70, 0, 0) * curl, RElbow = v(90, 0, 0) * curl, LElbow = v(90, 0, 0) * curl,
-			RHip = v(95, 0, 0) * curl, LHip = v(80, 0, 0) * curl, RKnee = v(-115, 0, 0) * curl, LKnee = v(-105, 0, 0) * curl }
-		weight = curl
-		dropTarget = -1.3 * curl
+		if view.airDash then
+			target = { Root = v(-26, 0, -8)*curl, Waist = v(-14, -13, 0)*curl, Neck = v(23, 0, 0)*curl,
+				RShoulder = v(-50, 15, 32)*curl, LShoulder = v(-35, -10, -24)*curl,
+				RHip = v(-24, 0, 0)*curl, LHip = v(62, 0, 0)*curl, LKnee = v(-91, 0, 0)*curl }
+			weight = curl
+		elseif view.action == "Backstep" or view.action == "Stumble" then
+			local stumble = view.action == "Stumble"
+			target = { Root = v(if stumble then -26 else 14, 0, 0)*curl, RHip = v(36,0,0)*curl,
+				LHip = v(-18,0,0)*curl, RKnee = v(-52,0,0)*curl, LKnee = v(-28,0,0)*curl,
+				RShoulder = v(15,0,38)*curl, LShoulder = v(25,0,-29)*curl }
+			weight = curl
+			dropTarget = (if stumble then -0.55 else 0.16)*curl
+		else
+			-- Tumble toward the travel direction. Applied after smoothing so 360 degrees never unwinds.
+			local d = root.CFrame:VectorToObjectSpace(view.dodgeDir)
+			local turned = (x * x * (3 - 2 * x)) * 360
+			-- One axis-angle rotation avoids a diagonal roll unwinding on two Euler axes.
+			spin = v(d.Z, 0, -d.X) * turned
+			target = { Waist = v(-35, 0, 0) * curl, Neck = v(-25, 0, 0) * curl,
+				RShoulder = v(70, 0, 0) * curl, LShoulder = v(70, 0, 0) * curl, RElbow = v(90, 0, 0) * curl, LElbow = v(90, 0, 0) * curl,
+				RHip = v(95, 0, 0) * curl, LHip = v(80, 0, 0) * curl, RKnee = v(-115, 0, 0) * curl, LKnee = v(-105, 0, 0) * curl }
+			weight = curl
+			dropTarget = -1.3 * curl
+		end
 	elseif view.state == "Slide" then
 		target = { Root = v(22,0,0), Waist = v(-8,0,0), Neck = v(-12,0,0), RHip = v(75,0,0), LHip = v(35,0,0),
 			RKnee = v(-8,0,0), LKnee = v(-85,0,0), LShoulder = v(-35,0,-30), RShoulder = v(-10,0,25) }
@@ -264,13 +381,30 @@ function Animator.update(self: Rig, dt: number, view: View)
 		end
 	end
 
+	if view.reaction then
+		add("Waist", view.reaction)
+		add("Neck", view.reaction * 0.52)
+		add("RShoulder", view.reaction * 0.4)
+		add("LShoulder", view.reaction * 0.4)
+	end
+
 	-- R6 has no elbows or wrists, so fold part of them into the shoulders.
 	if self.r6 then
+		add("Root", (target.Waist or Vector3.zero) * 0.78)
 		add("RShoulder", ((target.RElbow or Vector3.zero) + (target.RWrist or Vector3.zero)) * 0.25)
 		local elbow: Vector3 = target.LElbow or Vector3.zero
 		add("LShoulder", elbow * 0.5)
 	end
 
+	if self.carry then
+		local remaining = 1 - ease(view.t / math.max(0.001, view.startup))
+		for _, arm in ARMS do
+			add(arm, (self.carry[arm] or Vector3.zero) * remaining)
+		end
+		local pivot = if self.r6 then "Root" else "Waist"
+		add(pivot, (self.carry[pivot] or Vector3.zero) * (remaining * 0.85))
+		weight = math.max(weight, (self.weights.RShoulder or 0) * remaining)
+	end
 	self.drop += (dropTarget + self.feet.X - self.drop) * math.min(1, dt * 14)
 	local smooth = math.min(1, dt * (if view.state == "Attack" then 45 else 18))
 	for name, joint in self.joints do
@@ -283,8 +417,7 @@ function Animator.update(self: Rig, dt: number, view: View)
 			self.weights[name] = w
 			override = w * Config.ProceduralArmWeight
 		end
-		local posed = if name == "Root" then value + spin else value
-		write(joint, posed, if name == "Root" then v(0, self.drop, 0) else Vector3.zero, override)
+		write(joint, value, if name == "Root" then v(0, self.drop, 0) else Vector3.zero, override, if name == "Root" then spin else nil)
 	end
 end
 

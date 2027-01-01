@@ -55,7 +55,9 @@ local damagedListeners: { (Combatant, Combatant) -> () } = {}
 local CombatService = {}
 
 local function emit(kind: string, position: Vector3, attacker: Model?, target: Model?, amount: number?, heavy: boolean?)
-	Bridge.replicateHit({ kind = kind, position = position, attacker = attacker, target = target, amount = amount, heavy = heavy })
+	local action = attacker and attacker:GetAttribute("OZ_Action")
+	Bridge.replicateHit({ kind = kind, position = position, attacker = attacker, target = target, amount = amount,
+		heavy = heavy, action = if type(action) == "string" then action else nil })
 end
 CombatService.emit = emit
 
@@ -65,9 +67,11 @@ local function publish(c: Combatant, m: SM.Machine, previous: SM.State)
 	model:SetAttribute("OZ_Action", m.action)
 	model:SetAttribute("OZ_Startup", m.startup)
 	model:SetAttribute("OZ_Charging", m.charging)
-	if m.dir then
-		model:SetAttribute("OZ_Dir", m.dir)
-	end
+	local dodging = m.state == "Dodging"
+	local airDash = dodging and c.humanoid.FloorMaterial == Enum.Material.Air and m.action ~= "Slide"
+	model:SetAttribute("OZ_Dir", if dodging then m.dir else nil)
+	model:SetAttribute("OZ_AirDash", airDash)
+	if dodging then model:SetAttribute("OZ_Tier", m.tier) end
 	model:SetAttribute("OZ_Seq", m.seq) -- set last: clients react to this
 	c.dirty = true
 
@@ -75,7 +79,8 @@ local function publish(c: Combatant, m: SM.Machine, previous: SM.State)
 		if c.player then
 			Guard.burst(c.player, 1.2)
 		end
-		emit("Roll", c.root.Position, model, nil, nil, false)
+		Bridge.replicateHit({ kind = "Roll", position = c.root.Position, attacker = model,
+			action = m.action, direction = m.dir, airDash = airDash }, c.player)
 	end
 end
 
@@ -311,8 +316,6 @@ local function resolveSwing(c: Combatant, m: SM.Machine, now: number, dt: number
 		c.swingId = m.swingId
 		c.sweptTo = 0
 		table.clear(c.hits)
-		local heavy = m.action ~= nil and Config.Attacks[m.action].heavy
-		Bridge.replicateHit({ kind = "Swing", position = c.root.Position, attacker = c.model, heavy = heavy }, c.player)
 	end
 	local alpha = SM.activeAlpha(m, now, dt)
 	local action = m.action
@@ -320,6 +323,12 @@ local function resolveSwing(c: Combatant, m: SM.Machine, now: number, dt: number
 		return
 	end
 	local attack = Config.Attacks[action]
+	-- Other players hear the cut when the blade starts moving. A cancelled
+	-- windup stays silent and the owner already plays the predicted swing.
+	if c.sweptTo == 0 and alpha > 0 then
+		Bridge.replicateHit({ kind = "Swing", action = action, position = c.root.Position,
+			attacker = c.model, heavy = attack.heavy }, c.player)
+	end
 
 	local targets: { Model } = {}
 	local rivals: { Combatant } = {}
