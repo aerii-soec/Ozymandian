@@ -499,6 +499,7 @@ function spawnBoss()
 	local home = CFrame.new(arena.center + Vector3.new(0, BossRig.HipHeight + 3.2, -24)) * CFrame.Angles(0, math.pi, 0)
 	local model, humanoid, root = BossRig.Build(Boss.Name, home, Boss.Health)
 	CollectionService:AddTag(model, "OZ_Boss")
+	model:SetAttribute("OZ_BossId", "colossus")
 	model.Parent = workspace
 	root:SetNetworkOwner(nil)
 

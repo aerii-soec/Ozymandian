@@ -9,7 +9,7 @@ local Assets = require(ReplicatedStorage.Ozymandian.Shared.Config.AssetIds)
 
 local SoundController = {}
 
-function SoundController.play(cue: string, position: Vector3?)
+function SoundController.play(cue: string, position: Vector3?, pitch: number?)
 	local layers = Assets.Sounds[cue]
 	if not layers then
 		return
@@ -34,7 +34,7 @@ function SoundController.play(cue: string, position: Vector3?)
 		local sound = Instance.new("Sound")
 		sound.SoundId = def.id
 		sound.Volume = def.volume
-		sound.PlaybackSpeed = def.speed * (0.95 + math.random() * 0.1)
+		sound.PlaybackSpeed = def.speed * (pitch or 1) * (0.95 + math.random() * 0.1)
 		sound.RollOffMinDistance = 16
 		sound.RollOffMaxDistance = 160
 		sound.Parent = parent

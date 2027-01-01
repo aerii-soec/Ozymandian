@@ -80,6 +80,12 @@ function MonolithService.rest(player: Player, monolithId: string): boolean
 	resting[player] = c.humanoid.Health
 	player:SetAttribute("OZ_Resting", monolithId)
 	Bridge.notify(player, { kind = "Rested", message = `{monolith.title} {if discovered then "warms you" else "kindled"}` })
+	if not discovered then
+		Bridge.story(player, {
+			kind = "Cinematic",
+			cue = { id = "Monolith", focus = Vector3.new(monolith.x, 5, monolith.z), title = "MONOLITH KINDLED", subtitle = monolith.title },
+		})
+	end
 	local fresh = DataService.peek(player)
 	if fresh then
 		Bridge.world(player, { kind = "Monolith", id = monolithId, title = monolith.title, destinations = destinations(fresh) })

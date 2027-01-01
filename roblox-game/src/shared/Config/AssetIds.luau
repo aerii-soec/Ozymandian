@@ -24,6 +24,12 @@ local sounds: { [string]: { SoundDef } } = {
 	Roar = { s(12222030, 1, 0.45) },
 	Footstep = { s(12221984, 0.45, 0.4) },
 	Victory = { s(12222253, 0.6, 0.8) }, -- victory.wav
+	-- story cues, re-pitched from the same library
+	Inscribe = { s(12221984, 0.3, 1.9), s(12222200, 0.2, 0.5) },
+	Whisper = { s(12222200, 0.4, 0.35) },
+	Chime = { s(12222225, 0.5, 0.6) },
+	Title = { s(12222030, 0.5, 0.6) },
+	Murmur = { s(12221976, 0.18, 0.45) },
 }
 Assets.Sounds = sounds
 

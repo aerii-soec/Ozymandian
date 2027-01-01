@@ -47,6 +47,23 @@ and drops combat packets sent during stagger, guard stun or locked recovery. It 
 30 points removes the player (never in Studio). Tune thresholds in `Shared/Security/IntegrityRules`, and test
 with real latency before trusting them on a live game.
 
+## Story systems (phases 6-8)
+- **Inscriptions:** ten obelisks, plaques and tablets. `E` reads them (your existing prompt system, not a `ProximityPrompt`).
+- **Inspect:** Gear (`I`) > INSPECT, then **Switch View** for the history. Consumables are used, and
+  remembrances transposed (while resting), from the same card.
+- **NPCs:** Mika, Kaelen, Vael and the Maiden. Number keys or click to answer, `Backspace` to leave. They move
+  as bosses fall. Vael invades if you take the Sunwheel.
+- **Bosses:** the Colossus, plus Ilsabet (far south-east of the obelisk), Ankhet (beyond the Visage, west) and
+  Nahum (past the Colonnade, north-east).
+- **Sunken Throne:** behind the Colossus court; walk round the outside. Ending A needs the Colossus dead.
+  B also needs the truth from Mika or the Maiden. C needs all four Remembrances, untransposed.
+- **New Game+:** level, attributes and gear are kept; bosses, quests, monoliths and remains reset; enemies gain
+  40% health and damage per cycle (applied as damage scaling, so health bars keep their numbers). Max NG+7.
+- **Voice:** add audio ids to `NPCDatabase.VoiceAssets` and `EndingCutscenes.VoiceAssets`. Until then lines
+  play a pitched murmur.
+
+Saves move from version 2 to 3 automatically. Once saved by this build, older builds will refuse that save.
+
 ## Layout
 ```
 src/shared  -> ReplicatedStorage.Ozymandian.Shared
@@ -88,6 +105,7 @@ python3 tests/sim/run.py                        # server: combat, boss, data, de
 python3 tests/sim/run.py "$(which luau)" client.luau
 python3 tests/sim/run.py "$(which luau)" exploration.luau
 python3 tests/sim/run.py "$(which luau)" progression.luau   # phases 4 and 5, multiplayer, leak audit
+python3 tests/sim/run.py "$(which luau)" narrative.luau     # phases 6-8: lore, quests, bosses, endings, NG+
 ```
 These use a mock engine and a fake ProfileService. They are not a substitute for playing in Studio.
 

@@ -34,6 +34,11 @@ function WorldConfig.flats(): { { number } }
 	for _, site in sites do
 		table.insert(list, { site.x, site.z, 42 })
 	end
+	-- The Sunken Throne and the three lesser boss courts.
+	table.insert(list, { 0, -212, 44 })
+	table.insert(list, { 120, 262, 34 })
+	table.insert(list, { -185, 188, 32 })
+	table.insert(list, { 222, -178, 32 })
 	return list
 end
 

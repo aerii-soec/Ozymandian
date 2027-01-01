@@ -22,6 +22,10 @@ local EnemyService = require(Services.EnemyService)
 local BossAIService = require(Services.BossAIService)
 local WorldObjectService = require(Services.WorldObjectService)
 local MultiplayerService = require(Services.MultiplayerService)
+local LoreService = require(Services.LoreService)
+local QuestService = require(Services.QuestService)
+local WardenService = require(Services.WardenService)
+local EndingService = require(Services.EndingService)
 
 CombatService.Init() -- creates the remotes
 CharacterService.Init() -- disables automatic spawning before anyone can spawn
@@ -43,6 +47,10 @@ WorldObjectService.Start()
 InventoryService.Start()
 LevelingService.Start()
 DeathDropService.Start()
+QuestService.Start() -- before CharacterService: both hear about kills, and rewards clear the list
+LoreService.Start()
+WardenService.Start()
+EndingService.Start()
 CharacterService.Start()
 MultiplayerService.Start()
 DataService.Start()
@@ -50,7 +58,7 @@ DataService.Start()
 local started = {
 	CombatService, AntiExploitGuard, InteractionService, DiscoveryService, MonolithService, BossAIService,
 	EnemyService, WorldObjectService, InventoryService, LevelingService, DeathDropService, CharacterService,
-	MultiplayerService, DataService,
+	MultiplayerService, QuestService, LoreService, WardenService, EndingService, DataService,
 }
 
 local torn = false

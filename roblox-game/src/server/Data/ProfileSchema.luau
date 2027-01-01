@@ -5,7 +5,7 @@ local Types = require(Shared.Types.GameTypes)
 local ItemDatabase = require(Shared.Data.ItemDatabase)
 local Formulas = require(Shared.Stats.Formulas)
 
-local VERSION = 2
+local VERSION = 3
 local FLASK_MAX = 3
 local MAX_STORAGE = 200
 local MAX_ESSENCE = 999999999
@@ -33,6 +33,16 @@ function ProfileSchema.template(): Types.ProfileData
 		Storage = {},
 		FlaskCharges = FLASK_MAX,
 		FlaskMax = FLASK_MAX,
+		Quest = {
+			flags = {},
+			counters = {},
+			kills = {},
+			deaths = 0,
+			essenceEarned = 0,
+			bossesSlain = 0,
+			cycle = 0,
+			endings = {},
+		},
 	}
 end
 
@@ -167,6 +177,26 @@ function ProfileSchema.sanitize(data: Types.ProfileData)
 		end
 	end
 
+	local quest = data.Quest :: any
+	for key, value in base.Quest :: any do
+		if type(quest[key]) ~= type(value) then
+			quest[key] = value
+		end
+	end
+	for _, key in { "deaths", "essenceEarned", "bossesSlain", "cycle" } do
+		quest[key] = whole(quest[key], 0, 0, MAX_ESSENCE)
+	end
+	for _, name in { "flags", "kills", "endings" } do
+		for key, value in table.clone(quest[name]) do
+			if type(key) ~= "string" or value ~= true then
+				quest[name][key] = nil
+			end
+		end
+	end
+	for key, value in table.clone(quest.counters) do
+		quest.counters[key] = if type(key) == "string" then whole(value, 0, 0, MAX_ESSENCE) else nil
+	end
+
 	local marker = data.DeathMarker :: any
 	local position = marker.Position
 	local valid = type(position) == "table"
@@ -181,6 +211,33 @@ function ProfileSchema.sanitize(data: Types.ProfileData)
 	if not valid then
 		marker.Position = { 0, 0, 0 }
 	end
+end
+
+function ProfileSchema.countItem(data: Types.ProfileData, itemId: string): number
+	local count = 0
+	for _, slot in data.Inventory do
+		if slot.itemId == itemId then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Removes `amount` unworn copies, or nothing at all.
+function ProfileSchema.takeItem(data: Types.ProfileData, itemId: string, amount: number): boolean
+	local found: { number } = {}
+	for index, slot in data.Inventory do
+		if slot.itemId == itemId and #found < amount and not ProfileSchema.isEquipped(data, slot.uid) then
+			table.insert(found, index)
+		end
+	end
+	if #found < amount then
+		return false
+	end
+	for i = #found, 1, -1 do
+		table.remove(data.Inventory, found[i])
+	end
+	return true
 end
 
 function ProfileSchema.addItem(data: Types.ProfileData, itemId: string): Types.InventorySlot?
@@ -318,6 +375,7 @@ function ProfileSchema.recover(data: Types.ProfileData): number
 end
 
 function ProfileSchema.addEssence(data: Types.ProfileData, amount: number)
+	data.Quest.essenceEarned = whole(data.Quest.essenceEarned + math.max(0, amount), 0, 0, MAX_ESSENCE)
 	data.Essence = whole(data.Essence + amount, data.Essence, 0, MAX_ESSENCE)
 end
 

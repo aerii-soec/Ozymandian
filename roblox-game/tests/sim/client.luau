@@ -121,7 +121,11 @@ SIM.actions.OzGear.f("OzGear", Enum.UserInputState.Begin); run(0.1)
 local gear = player.PlayerGui.OzGear
 local function gearButton(itemId)
 	for _, d in gear:GetDescendants() do
-		if d.Name == itemId then return d:FindFirstChildOfClass("TextButton") end
+		if d.Name == itemId then
+			for _, child in d:GetChildren() do
+				if child:IsA("TextButton") and child.Text ~= "INSPECT" then return child end
+			end
+		end
 	end
 end
 check(gear.Enabled and gearButton("colossus_plate") ~= nil, "gear panel lists the inventory")

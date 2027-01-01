@@ -128,6 +128,16 @@ function EnemyBase.resetAll()
 	end
 end
 
+-- Permanently takes an enemy out of the world (it will not come back on a rest).
+function EnemyBase.remove(enemy: Enemy)
+	local index = table.find(enemies, enemy)
+	if index then
+		table.remove(enemies, index)
+		enemy.janitor:Destroy()
+		enemy.model, enemy.combatant = nil, nil
+	end
+end
+
 function EnemyBase.all(): { Enemy }
 	return enemies
 end

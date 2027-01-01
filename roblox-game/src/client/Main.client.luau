@@ -20,12 +20,19 @@ local ProfileController = require(Controllers.ProfileController)
 local InventoryController = require(Controllers.InventoryController)
 local DiscoveryController = require(Controllers.DiscoveryController)
 local MobileHUDController = require(Controllers.MobileHUDController)
+local CinematicController = require(Controllers.CinematicController)
+local LoreController = require(Controllers.LoreController)
+local DialogueUIController = require(Controllers.UI.DialogueUIController)
+local ItemInspectUI = require(Controllers.UI.ItemInspectUI)
+local CreditsRollUI = require(Controllers.UI.CreditsRollUI)
+local EndingController = require(Controllers.EndingController)
 
 -- Init builds state and instances in dependency order; Start connects. Teardown runs in reverse.
 local order = {
 	SoundController, CameraController, HudController, ProfileController, InventoryController, MenuController,
 	InteractionController, VFXSoundController, CharacterController, AnimationController, InputController,
-	AtmosphereController, LockOnController, DiscoveryController, MobileHUDController,
+	AtmosphereController, LockOnController, DiscoveryController, MobileHUDController, CinematicController,
+	LoreController, DialogueUIController, ItemInspectUI, CreditsRollUI, EndingController,
 }
 
 for _, controller in order do

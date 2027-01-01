@@ -68,6 +68,11 @@ local function moveDirection(l: Local): Vector3
 end
 
 function CharacterController.send(intent: SM.Intent)
+	-- No fighting from inside a cinematic; releasing a held button is still allowed.
+	if game:GetService("Players").LocalPlayer:GetAttribute("OZ_Cinematic")
+		and intent ~= "BlockEnd" and intent ~= "SprintEnd" and intent ~= "HeavyRelease" then
+		return
+	end
 	local l = current
 	if not l or l.humanoid.Health <= 0 then
 		return
@@ -224,6 +229,9 @@ local function preSimulation(dt: number)
 		h.WalkSpeed = profile.sprint
 	else
 		h.WalkSpeed = profile.walk
+	end
+	if game:GetService("Players").LocalPlayer:GetAttribute("OZ_Cinematic") then
+		h.WalkSpeed = 0
 	end
 
 	-- Face the camera while fighting so that strafing and hit volumes line up with aim.

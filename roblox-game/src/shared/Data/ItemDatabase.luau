@@ -56,6 +56,92 @@ add({ id = "anchor_relic", name = "Stone Anchor", category = "Talisman", slot = 
 add({ id = "king_seal", name = "Seal of the King of Kings", category = "Talisman", slot = "Talisman1", weight = 1, maxStack = 1,
 	effects = { essence = 0.2 }, description = "Look on my works. +20% essence." })
 
+---------------------------------------------------------------- phase 6-8 items
+add({ id = "sovereign_khopesh", name = "Sovereign's Gilded Khopesh", category = "Weapon", slot = "MainHand", weight = 11, maxStack = 1,
+	requirements = { Strength = 16, Dexterity = 18 },
+	weapon = { base = 28, strength = 0.018, dexterity = 0.022, speed = 1.04, art = "ArtCleave", artName = "Sand Cleave", class = "Blade" },
+	description = "The king's own hooked blade. Gold over something harder." })
+add({ id = "sunweaver_needle", name = "Sun-Weaver's Needle", category = "Weapon", slot = "MainHand", weight = 4, maxStack = 1,
+	requirements = { Strength = 10, Dexterity = 20 },
+	weapon = { base = 19, strength = 0.006, dexterity = 0.034, speed = 1.18, art = "ArtGale", artName = "Piercing Gale", class = "Dagger" },
+	description = "It once stitched daylight into cloth." })
+add({ id = "gate_halberd", name = "Brethren's Halberd", category = "Weapon", slot = "MainHand", weight = 14, maxStack = 1,
+	requirements = { Strength = 18, Dexterity = 14 },
+	weapon = { base = 30, strength = 0.022, dexterity = 0.014, speed = 0.9, art = "ArtGale", artName = "Piercing Gale", class = "Spear" },
+	description = "Nine sentinels carried one each. This is the last held upright." })
+add({ id = "glass_cleaver", name = "Shattermoon Cleaver", category = "Weapon", slot = "MainHand", weight = 16, maxStack = 1,
+	requirements = { Strength = 20, Dexterity = 16 },
+	weapon = { base = 33, strength = 0.024, dexterity = 0.014, speed = 0.86, art = "ArtCleave", artName = "Sand Cleave", class = "Great" },
+	description = "Fused glass from the day the sky broke." })
+
+-- Armour sets: four pieces each.
+type Piece = { string | number }
+local function set(prefix: string, names: { Piece }, requirement: Types.Requirements?)
+	local slots = { "Helm", "Chest", "Gauntlets", "Greaves" }
+	for index, piece in names do
+		local slot = slots[index] :: any
+		add({ id = `{prefix}_{string.lower(slot)}`, name = piece[1] :: string, category = slot, slot = slot, weight = piece[2] :: number,
+			maxStack = 1, defense = piece[3] :: number, poise = piece[4] :: number, requirements = requirement,
+			description = piece[5] :: string })
+	end
+end
+set("ash", {
+	{ "Ash-Bound Cowl", 2, 2, 2, "Smells of old fires." },
+	{ "Ash-Bound Rags", 5, 6, 5, "Wound tight so nothing more falls off." },
+	{ "Ash-Bound Wraps", 2, 2, 2, "Grey to the elbow." },
+	{ "Ash-Bound Footcloths", 3, 3, 3, "They leave no print." },
+})
+set("sentinel", {
+	{ "Sentinel Helm of the Dunes", 7, 8, 10, "A visor worn smooth by wind." },
+	{ "Sentinel Plate of the Dunes", 22, 20, 24, "Bronze over stone over a man." },
+	{ "Sentinel Gauntlets of the Dunes", 6, 7, 8, "Fingers set to the grip of a halberd." },
+	{ "Sentinel Greaves of the Dunes", 9, 9, 11, "Made to stand, not to walk." },
+}, { Strength = 16 })
+set("scholar", {
+	{ "Glass-Scholar Hood", 3, 4, 2, "Lenses sewn into the brim." },
+	{ "Glass-Scholar Robes", 7, 9, 6, "Every hem is a line of arithmetic." },
+	{ "Glass-Scholar Gloves", 2, 3, 2, "Burned at the fingertips." },
+	{ "Glass-Scholar Slippers", 3, 4, 3, "For floors of polished crystal." },
+})
+set("burial", {
+	{ "God-King's Death Mask", 6, 9, 9, "Beaten gold with a patient face." },
+	{ "God-King's Burial Raiment", 15, 18, 16, "Linen, lapis, and gold leaf." },
+	{ "God-King's Burial Bands", 4, 7, 6, "Crossed at the wrists, as the dead keep them." },
+	{ "God-King's Burial Sandals", 5, 8, 7, "Never meant to touch sand." },
+}, { Strength = 14 })
+
+-- Talismans
+add({ id = "glass_eyed_remnant", name = "Glass-Eyed Remnant", category = "Talisman", slot = "Talisman1", weight = 1, maxStack = 1,
+	effects = { essence = 0.15 }, description = "It watches what you take. +15% essence." })
+add({ id = "shard_desolation", name = "Shard of Desolation", category = "Talisman", slot = "Talisman1", weight = 1, maxStack = 1,
+	effects = { maxStamina = 30 }, description = "Nothing left to tire. +30 stamina." })
+add({ id = "vael_sunwheel", name = "Vael's Sunwheel", category = "Talisman", slot = "Talisman1", weight = 1, maxStack = 1,
+	effects = { maxHealth = 70, maxStamina = 10 }, description = "The one thing he would not sell. +70 health, +10 stamina." })
+
+-- Consumables
+add({ id = "tears_sunken_altar", name = "Tears of the Sunken Altar", category = "Consumable", weight = 0, maxStack = 1,
+	use = { flask = true }, description = "Use: refills every Vial of Pure Sand." })
+add({ id = "ember_zenith", name = "Ember of the Zenith", category = "Consumable", weight = 0, maxStack = 1,
+	use = { essence = 900 }, description = "Use: gain 900 essence." })
+add({ id = "husk_knot", name = "Husk's Prayer Knot", category = "Consumable", weight = 0, maxStack = 1,
+	use = { essence = 300 }, description = "Use: gain 300 essence." })
+
+-- Quest items
+add({ id = "star_metal", name = "Star-Metal Remnant", category = "KeyItem", weight = 0, maxStack = 1,
+	description = "Cold iron that did not come from this ground. Someone who cannot see wants it." })
+add({ id = "glass_shard", name = "Glass Shard", category = "KeyItem", weight = 0, maxStack = 1,
+	description = "A sliver of the broken sky." })
+
+-- Boss remembrances
+add({ id = "rem_colossus", name = "Remembrance of the Colossus", category = "Remembrance", weight = 0, maxStack = 1,
+	description = "What Ozymandias remembers of himself." })
+add({ id = "rem_magister", name = "Remembrance of the Glass Magister", category = "Remembrance", weight = 0, maxStack = 1,
+	description = "A calculation that was never checked." })
+add({ id = "rem_hierophant", name = "Remembrance of the Sunwright", category = "Remembrance", weight = 0, maxStack = 1,
+	description = "The warmth of a forged sun." })
+add({ id = "rem_warden", name = "Remembrance of the Silent Warden", category = "Remembrance", weight = 0, maxStack = 1,
+	description = "Nine hundred years of no one speaking." })
+
 local ItemDatabase = {}
 ItemDatabase.Items = items
 

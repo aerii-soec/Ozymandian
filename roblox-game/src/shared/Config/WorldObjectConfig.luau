@@ -15,6 +15,9 @@ local loot: { Loot } = {
 	{ id = "scarab", itemId = "scarab_relic", x = 87, z = 88 },
 	{ id = "anchor", itemId = "anchor_relic", x = -179, z = -18 },
 	{ id = "seal", itemId = "king_seal", x = 54, z = 254 },
+	{ id = "iron_west", itemId = "star_metal", x = -160, z = 52 },
+	{ id = "iron_east", itemId = "star_metal", x = 156, z = -6 },
+	{ id = "tears", itemId = "tears_sunken_altar", x = 8, z = -206 },
 }
 WorldObjectConfig.Loot = loot
 

@@ -304,8 +304,10 @@ uis.GetFocusedTextBox = function() return nil end
 service("TweenService").Create = function(_, object, _, goals)
 	local t = { Completed = signal() }
 	function t.Play() for k, v in goals do object[k] = v end; t.Completed:Fire(Enum.PlaybackState.Completed) end
+	function t.Cancel() end
 	return t
 end
+service("TweenService").GetValue = function(_, t) return t end
 service("Debris").AddItem = function(_, o, life) task.delay(life, function() o:Destroy() end) end
 service("ContentProvider").PreloadAsync = function() end
 workspace.Blockcast = function() return nil end

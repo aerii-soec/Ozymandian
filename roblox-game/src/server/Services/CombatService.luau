@@ -14,6 +14,7 @@ local Types = require(Shared.Types.GameTypes)
 local Factions = require(Shared.Multiplayer.Factions)
 local LagCompensation = require(Shared.Multiplayer.LagCompensation)
 local Formulas = require(Shared.Stats.Formulas)
+local StoryConfig = require(Shared.Config.StoryConfig)
 local Guard = require(script.Parent.Parent.Security.AntiExploitGuard)
 
 export type Combatant = {
@@ -193,10 +194,41 @@ function CombatService.allModels(): { Instance }
 	return list
 end
 
+-- The highest journey among the players fighting together.
+local function cycleOf(player: Player): number
+	local highest = 0
+	for _, ally in CombatService.allies(player) do
+		local cycle = ally:GetAttribute("OZ_Cycle")
+		if type(cycle) == "number" then
+			highest = math.max(highest, cycle)
+		end
+	end
+	return highest
+end
+
 -- The one place damage and posture are applied.
 function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: SM.HitInfo, heavy: boolean, position: Vector3?)
 	if victim.humanoid.Health <= 0 or not CombatService.canDamage(attacker, victim) then
 		return
+	end
+	-- A fighter watching an arrival or an ending cannot be struck.
+	local safeUntil = victim.model:GetAttribute("OZ_SafeUntil")
+	if type(safeUntil) == "number" and os.clock() < safeUntil then
+		return
+	end
+	-- New Game+: enemies hit harder and take proportionally more killing.
+	if attacker.player and not victim.player then
+		local scale = StoryConfig.cycleMultiplier(cycleOf(attacker.player))
+		if scale > 1 then
+			hit = table.clone(hit)
+			hit.damage = math.max(1, math.floor(hit.damage / scale))
+		end
+	elseif victim.player and not attacker.player then
+		local scale = StoryConfig.cycleMultiplier(cycleOf(victim.player))
+		if scale > 1 then
+			hit = table.clone(hit)
+			hit.damage *= scale
+		end
 	end
 	local where = position or (victim.root.Position + Vector3.new(0, 1, 0))
 	local now = os.clock()

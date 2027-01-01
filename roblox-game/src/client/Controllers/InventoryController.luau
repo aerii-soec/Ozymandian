@@ -13,6 +13,7 @@ local Formulas = require(Shared.Stats.Formulas)
 local Janitor = require(Shared.Util.Janitor)
 local ProfileController = require(script.Parent.ProfileController)
 local SoundController = require(script.Parent.SoundController)
+local ItemInspectUI = require(script.Parent.UI.ItemInspectUI)
 
 local ACTION = "OzGear"
 local PANEL = Color3.fromRGB(20, 16, 12)
@@ -128,8 +129,8 @@ local function render(snapshot: Types.ProfileSnapshot)
 		row.Size = UDim2.new(1, -8, 0, 52)
 		row.BackgroundColor3 = if worn then WORN else ROW
 		row.BorderSizePixel = 0
-		label(row, UDim2.fromOffset(10, 4), UDim2.new(1, -110, 0, 20), 18).Text = `{item.name}   ({item.weight} wt)`
-		local detail = label(row, UDim2.fromOffset(10, 24), UDim2.new(1, -110, 0, 26), 13)
+		label(row, UDim2.fromOffset(10, 4), UDim2.new(1, -204, 0, 20), 18).Text = `{item.name}   ({item.weight} wt)`
+		local detail = label(row, UDim2.fromOffset(10, 24), UDim2.new(1, -204, 0, 26), 13)
 		detail.TextTransparency = 0.3
 		detail.Text = item.description
 		local need = item.requirements
@@ -138,6 +139,11 @@ local function render(snapshot: Types.ProfileSnapshot)
 			detail.Text = `Needs STR {need.Strength or 0} DEX {need.Dexterity or 0}{if met then "" else " (unmet: slow, 80% weaker)"}. {item.description}`
 			detail.TextColor3 = if met then PARCHMENT else TIER_COLORS.Overloaded
 		end
+
+		local inspect = button(row, "INSPECT", UDim2.new(1, -188, 0.5, -17), UDim2.fromOffset(84, 34))
+		rows:Add(inspect.Activated:Connect(function()
+			ItemInspectUI.open(slot.uid)
+		end))
 
 		if slotName and not (worn and (ItemDatabase.Required :: any)[slotName]) then
 			local b = button(row, if worn then "REMOVE" else "EQUIP", UDim2.new(1, -94, 0.5, -17), UDim2.fromOffset(84, 34))
@@ -152,6 +158,9 @@ local function render(snapshot: Types.ProfileSnapshot)
 end
 
 local function setOpen(open: boolean)
+	if not open then
+		ItemInspectUI.close()
+	end
 	gui.Enabled = open
 	status.Text = ""
 	local snapshot = ProfileController.get()

@@ -252,7 +252,14 @@ check(broken.Essence == 0 and broken.Stats.Vigor == 0 and broken.Stats.Strength 
 check(#broken.Inventory == 1 and broken.Inventory[1].quantity == 1 and broken.NextUid == 2, "duplicate and unknown items dropped")
 check((broken.Equipment :: any).Armor == nil and broken.Equipment.Chest == nil and broken.Equipment.OffHand == nil and broken.Equipment.MainHand == "i1", "equipment repaired")
 check(not broken.DeathMarker.Exists, "corrupt marker discarded")
-check(ProfileSchema.isFromFuture({ Version = 3 }) and not ProfileSchema.isFromFuture({}), "newer saves are detected")
+local v2 = ProfileSchema.template() :: any
+v2.Version, v2.Quest, v2.Essence = 2, nil, 77
+ProfileSchema.sanitize(v2)
+check(v2.Version == 3 and v2.Essence == 77 and v2.Quest.cycle == 0 and next(v2.Quest.kills) == nil, "a version 2 save gains an empty quest log")
+v2.Quest = { flags = { a = true, b = 5 }, counters = { n = -3 }, cycle = 99.5 }
+ProfileSchema.sanitize(v2)
+check(v2.Quest.flags.a == true and v2.Quest.flags.b == nil and v2.Quest.counters.n == 0 and v2.Quest.cycle == 99 and v2.Quest.deaths == 0, "a damaged quest log is repaired")
+check(ProfileSchema.isFromFuture({ Version = ProfileSchema.Version + 1 }) and not ProfileSchema.isFromFuture({}), "newer saves are detected")
 
 -- validators and rate limiting
 local shape = Guard.shape({ n = Guard.integer(0, 10), s = Guard.optional(Guard.string(4)) })

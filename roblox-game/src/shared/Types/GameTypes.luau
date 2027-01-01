@@ -1,6 +1,8 @@
 --!strict
 -- Shared type vocabulary for server, client and network code. Types only: no runtime values.
 
+local DialogueTypes = require(script.Parent.DialogueTypes)
+
 export type StatName = "Vigor" | "Endurance" | "Strength" | "Dexterity" | "Resonance"
 
 -- Points invested in each attribute. A new character has zero in all of them.
@@ -35,7 +37,7 @@ export type EquipmentSlotName =
 	"MainHand" | "OffHand" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman1" | "Talisman2"
 
 export type ItemCategory =
-	"Weapon" | "Shield" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman" | "Consumable"
+	"Weapon" | "Shield" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman" | "Consumable" | "KeyItem" | "Remembrance"
 
 export type Requirements = { Strength: number?, Dexterity: number? }
 
@@ -53,6 +55,8 @@ export type ItemEffects = { maxHealth: number?, maxStamina: number?, capacity: n
 
 export type Role = "Solo" | "Host" | "CoOpPhantom" | "Invader"
 
+export type UseEffect = { flask: boolean?, essence: number? }
+
 export type ItemDefinition = {
 	id: string,
 	name: string,
@@ -66,6 +70,7 @@ export type ItemDefinition = {
 	defense: number?,
 	poise: number?,
 	effects: ItemEffects?,
+	use: UseEffect?, -- consumables
 }
 
 export type InventorySlot = {
@@ -108,6 +113,7 @@ export type ProfileData = {
 	Storage: { InventorySlot },
 	FlaskCharges: number,
 	FlaskMax: number,
+	Quest: DialogueTypes.QuestState,
 }
 
 export type DerivedStats = {

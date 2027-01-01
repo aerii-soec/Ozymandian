@@ -15,6 +15,7 @@ local Janitor = require(Shared.Util.Janitor)
 local GhostBar = require(Shared.UI.GhostBar)
 local ItemDatabase = require(Shared.Data.ItemDatabase)
 local Types = require(Shared.Types.GameTypes)
+local StoryConfig = require(Shared.Config.StoryConfig)
 local HUDLayout = require(script.Parent.HUDLayout)
 
 local PANEL = Color3.fromRGB(16, 13, 10)
@@ -43,6 +44,7 @@ local essenceLabel: TextLabel
 local statusLabel: TextLabel
 local slots: { [string]: TextLabel } = {}
 local bossShown = false
+local shownBoss: string? = nil
 local bannerToken = 0
 local essenceShown, essenceTarget = 0, 0
 local combatState = "Idle"
@@ -180,8 +182,15 @@ end
 
 local function onBoss(p: Bridge.BossPayload)
 	if p.type == "Status" then
-		-- Fades in on passing the fog gate, or as soon as the Colossus engages you.
-		showBoss(p.state ~= "Dead" and (p.engaged == true or player:GetAttribute("OZ_PassedFog") == true))
+		-- Fades in on passing the fog gate, or as soon as a boss engages you.
+		local passed = p.name == StoryConfig.Colossus.name and player:GetAttribute("OZ_PassedFog") == true
+		local show = p.state ~= "Dead" and (p.engaged == true or passed)
+		-- A distant boss must not take the bar away from the one you are fighting.
+		if not show and p.name ~= shownBoss then
+			return
+		end
+		shownBoss = p.name
+		showBoss(show)
 		bossName.Text = `{p.name}, {p.title}`
 		bossPhase.Text = if p.state == "VulnerableStun" then "POSTURE BROKEN" elseif p.phase == 2 then "PHASE II" else ""
 		bossBar.fill.BackgroundColor3 = if p.phase == 2 then Color3.fromRGB(196, 78, 24) else Color3.fromRGB(150, 34, 28)

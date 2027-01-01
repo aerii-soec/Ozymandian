@@ -1,0 +1,237 @@
+--!strict
+-- Two-sided item card. The front shows numbers and affinities; "Switch View" turns it over to the history.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local ItemDatabase = require(Shared.Data.ItemDatabase)
+local Lore = require(Shared.Data.ItemLoreDatabase)
+local Formulas = require(Shared.Stats.Formulas)
+local Types = require(Shared.Types.GameTypes)
+local Bridge = require(Shared.Network.NetworkBridge)
+local Janitor = require(Shared.Util.Janitor)
+local StoryKit = require(script.Parent.StoryKit)
+local ProfileController = require(script.Parent.Parent.ProfileController)
+local SoundController = require(script.Parent.Parent.SoundController)
+
+local WIDTH, HEIGHT = 440, 430
+local REASONS: { [string]: string } = {
+	NotResting = "You must be resting at a monolith to transpose.",
+	InCombat = "Not while fighting.",
+	NotUsable = "Nothing happens.",
+	RateLimited = "Slow down.",
+}
+
+local player = Players.LocalPlayer
+local janitor = Janitor.new()
+local actions = Janitor.new()
+local gui: ScreenGui
+local card: Frame
+local heading: TextLabel
+local subheading: TextLabel
+local body: TextLabel
+local scroll: ScrollingFrame
+local footer: Frame
+local status: TextLabel
+local switchButton: TextButton
+local closeButton: TextButton
+local selected: string? = nil -- inventory uid
+local side = "Stats" -- Stats | Lore
+local busy = false
+
+local ItemInspectUI = {}
+
+function ItemInspectUI.isOpen(): boolean
+	return selected ~= nil
+end
+
+function ItemInspectUI.view(): string
+	return side
+end
+
+-- The front of the card, as text.
+function ItemInspectUI.statsText(item: Types.ItemDefinition, data: Types.ProfileData): string
+	local entry = Lore.forItem(item.id)
+	local lines = { entry and entry.summary or item.description, "" }
+	local weapon = item.weapon
+	if weapon then
+		table.insert(lines, `Attack {weapon.base}   Speed x{weapon.speed}   {weapon.class}`)
+		table.insert(lines, `Scaling: STR {math.floor(weapon.strength * 1000 + 0.5) / 10}%/pt   DEX {math.floor(weapon.dexterity * 1000 + 0.5) / 10}%/pt`)
+		table.insert(lines, `Weapon art: {weapon.artName}`)
+	end
+	if item.defense then
+		table.insert(lines, `Defence {item.defense}   Poise {item.poise or 0}`)
+	end
+	local effects = item.effects
+	if effects then
+		local list = {}
+		if effects.maxHealth then
+			table.insert(list, `+{effects.maxHealth} health`)
+		end
+		if effects.maxStamina then
+			table.insert(list, `+{effects.maxStamina} stamina`)
+		end
+		if effects.capacity then
+			table.insert(list, `+{effects.capacity} equip load`)
+		end
+		if effects.essence then
+			table.insert(list, `+{math.floor(effects.essence * 100 + 0.5)}% essence`)
+		end
+		table.insert(lines, `Effect: {table.concat(list, ", ")}`)
+	end
+	table.insert(lines, `Weight {item.weight}`)
+	local need = item.requirements
+	if need then
+		local met = Formulas.meets(data.Stats, item)
+		table.insert(lines, `Requires STR {need.Strength or 0}  DEX {need.Dexterity or 0}  ({if met then "met" else "NOT MET"})`)
+	else
+		table.insert(lines, "Requires nothing")
+	end
+	if entry then
+		table.insert(lines, `Affinity: {entry.affinities}`)
+	end
+	return table.concat(lines, "\n")
+end
+
+local function find(data: Types.ProfileData, uid: string): Types.ItemDefinition?
+	for _, slot in data.Inventory do
+		if slot.uid == uid then
+			return ItemDatabase.get(slot.itemId)
+		end
+	end
+	return nil
+end
+
+function ItemInspectUI.close()
+	selected = nil
+	gui.Enabled = false
+	actions:Cleanup()
+end
+
+local function request(action: string, uid: string, option: string?)
+	if busy then
+		return
+	end
+	busy = true
+	status.Text = ""
+	janitor:Add(task.spawn(function()
+		local result = Bridge.storyAction(action, uid, option)
+		busy = false
+		if result.ok then
+			SoundController.play("Chime")
+		else
+			status.Text = REASONS[result.error or ""] or "That did not work."
+		end
+	end), nil, "request")
+end
+
+local function render()
+	local snapshot = ProfileController.get()
+	local uid = selected
+	local item = snapshot and uid and find(snapshot.data, uid)
+	if not snapshot or not uid or not item then
+		ItemInspectUI.close() -- used up, transposed or stored
+		return
+	end
+	local entry = Lore.forItem(item.id)
+	heading.Text = item.name
+	subheading.Text = if side == "Lore" and entry then `{entry.era}  ·  {entry.name}` else item.category
+	switchButton.Text = if side == "Stats" then "Switch View: History" else "Switch View: Stats"
+	body.Text = if side == "Stats" then ItemInspectUI.statsText(item, snapshot.data)
+		else (entry and entry.lore or "No one remembers this.")
+	body.Font = if side == "Lore" then Enum.Font.Fondamento else Enum.Font.Antique
+
+	actions:Cleanup()
+	local buttons: { { text: string, action: string, option: string? } } = {}
+	if item.use then
+		table.insert(buttons, { text = "Use", action = "UseItem" })
+	end
+	if entry and entry.transpose and item.category == "Remembrance" then
+		for _, option in entry.transpose do
+			table.insert(buttons, { text = `Transpose: {option.label}`, action = "Transpose", option = option.id })
+		end
+	end
+	for i, spec in buttons do
+		local button = actions:Add(StoryKit.button(footer, spec.text, UDim2.new(1 / #buttons, -6, 1, 0),
+			UDim2.fromScale((i - 1) / #buttons, 0), 15))
+		actions:Add(button.Activated:Connect(function()
+			request(spec.action, uid, spec.option)
+		end))
+	end
+end
+
+function ItemInspectUI.open(uid: string)
+	selected, side = uid, "Stats"
+	status.Text = ""
+	card.Size = UDim2.new(0, WIDTH, 0.86, 0)
+	gui.Enabled = true
+	render()
+end
+
+-- Turns the card over.
+function ItemInspectUI.switchView()
+	if not selected then
+		return
+	end
+	local half = TweenInfo.new(0.16, Enum.EasingStyle.Sine)
+	local shrink = TweenService:Create(card, half, { Size = UDim2.new(0, 0, 0.86, 0) })
+	shrink.Completed:Once(function()
+		side = if side == "Stats" then "Lore" else "Stats"
+		scroll.CanvasPosition = Vector2.new(0, 0)
+		render()
+		TweenService:Create(card, half, { Size = UDim2.new(0, WIDTH, 0.86, 0) }):Play()
+	end)
+	SoundController.play("Journal")
+	shrink:Play()
+end
+
+function ItemInspectUI.Init()
+	gui = janitor:Add(StoryKit.screen("OzInspect", 11))
+	gui:SetAttribute("OZ_Story", true)
+	gui.IgnoreGuiInset = false
+	card = StoryKit.frame(gui, UDim2.new(0, WIDTH, 0.86, 0), UDim2.fromScale(0.5, 0.5), StoryKit.PANEL, 0.04)
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.ClipsDescendants = true
+	card.Active = true
+	StoryKit.stroke(card)
+	local limit = Instance.new("UISizeConstraint")
+	limit.MaxSize = Vector2.new(WIDTH, HEIGHT)
+	limit.Parent = card
+	heading = StoryKit.text(card, UDim2.new(1, -60, 0, 48), UDim2.fromOffset(14, 8), 22)
+	heading.TextColor3 = StoryKit.GOLD
+	heading.TextXAlignment = Enum.TextXAlignment.Left
+	subheading = StoryKit.text(card, UDim2.new(1, -28, 0, 18), UDim2.fromOffset(14, 58), 14)
+	subheading.TextColor3 = StoryKit.FADED
+	subheading.TextXAlignment = Enum.TextXAlignment.Left
+	scroll = StoryKit.scroll(card, UDim2.new(1, -24, 1, -196), UDim2.fromOffset(12, 82))
+	body = StoryKit.text(scroll, UDim2.new(1, -10, 0, 0), UDim2.new(), 17)
+	body.AutomaticSize = Enum.AutomaticSize.Y
+	body.TextXAlignment = Enum.TextXAlignment.Left
+	body.TextYAlignment = Enum.TextYAlignment.Top
+	footer = StoryKit.frame(card, UDim2.new(1, -24, 0, 38), UDim2.new(0, 12, 1, -108), StoryKit.PANEL, 1)
+	switchButton = StoryKit.button(card, "Switch View", UDim2.new(1, -24, 0, 36), UDim2.new(0, 12, 1, -64))
+	status = StoryKit.text(card, UDim2.new(1, -24, 0, 20), UDim2.new(0, 12, 1, -24), 14)
+	status.TextColor3 = StoryKit.WARNING
+	closeButton = StoryKit.button(card, "X", UDim2.fromOffset(34, 30), UDim2.new(1, -44, 0, 8), 16)
+	gui.Parent = player:WaitForChild("PlayerGui")
+	janitor:Add(actions)
+end
+
+function ItemInspectUI.Start()
+	janitor:Add(switchButton.Activated:Connect(ItemInspectUI.switchView))
+	janitor:Add(closeButton.Activated:Connect(ItemInspectUI.close))
+	janitor:Add(ProfileController.onChanged(function()
+		if selected then
+			render()
+		end
+	end))
+	janitor:Add(player.CharacterAdded:Connect(ItemInspectUI.close))
+end
+
+function ItemInspectUI.Destroy()
+	ItemInspectUI.close()
+	janitor:Cleanup()
+end
+
+return ItemInspectUI

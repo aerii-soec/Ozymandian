@@ -42,6 +42,11 @@ end
 local function usable(part: BasePart): boolean
 	local owner = part:GetAttribute("OZ_Owner")
 	local id = part:GetAttribute("OZ_Id")
+	-- NPCs have a figure at every place they will ever stand; only the current one answers.
+	local npc = part:GetAttribute("OZ_Npc")
+	if type(npc) == "string" and player:GetAttribute("OZ_Npc_" .. npc) ~= part:GetAttribute("OZ_Spot") then
+		return false
+	end
 	return part:IsDescendantOf(workspace)
 		and (owner == nil or owner == player.UserId)
 		and part:GetAttribute("OZ_Except") ~= player.UserId
@@ -111,7 +116,7 @@ function InteractionController.endHold()
 end
 
 local function step()
-	target = find()
+	target = if player:GetAttribute("OZ_Cinematic") then nil else find()
 	local part = target
 	local active = holding
 	local progress = 0
@@ -153,6 +158,18 @@ end
 
 -- Looted corpses disappear for you alone; other players still find theirs.
 local function hideLooted(snapshot: any)
+	-- New Game+ puts the belongings back: forget anything the profile no longer lists.
+	for key in taken do
+		if not snapshot.data.DiscoveredLocations[key] then
+			taken[key] = nil
+			local folder = workspace:FindFirstChild("OzWorldObjects")
+			local corpse = folder and folder:FindFirstChild("Corpse_" .. string.sub(key, 6))
+			local glint = corpse and corpse:FindFirstChild("Glint")
+			if glint and glint:IsA("BasePart") then
+				glint.Transparency = 0
+			end
+		end
+	end
 	for key in snapshot.data.DiscoveredLocations do
 		local id = string.match(key, "^Loot:(.+)$")
 		if id and not taken[key] then

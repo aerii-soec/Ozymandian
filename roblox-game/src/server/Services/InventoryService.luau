@@ -10,6 +10,7 @@ local Bridge = require(Shared.Network.NetworkBridge)
 local Formulas = require(Shared.Stats.Formulas)
 local SM = require(Shared.Combat.CharacterStateMachine)
 local ItemDatabase = require(Shared.Data.ItemDatabase)
+local ItemLore = require(Shared.Data.ItemLoreDatabase)
 local Hitbox = require(Shared.Combat.HitboxService)
 local WeaponBuilder = require(Shared.Assets.WeaponBuilder)
 local ProfileSchema = require(script.Parent.Parent.Data.ProfileSchema)
@@ -165,6 +166,53 @@ function InventoryService.Start()
 	end)
 	Bridge.handle("Withdraw", function(player: Player, payload: any)
 		return InventoryService.withdraw(player, payload.uid)
+	end)
+end
+
+-- Drinks, crushes or unties a consumable. Not in the middle of a fight.
+function InventoryService.use(player: Player, uid: string): Types.RequestResult
+	return changeEquipment(player, function(data)
+		for index, slot in data.Inventory do
+			if slot.uid == uid then
+				local item = ItemDatabase.get(slot.itemId)
+				local effect = item and item.use
+				if not effect then
+					return false, "NotUsable"
+				end
+				table.remove(data.Inventory, index)
+				if effect.flask then
+					data.FlaskCharges = data.FlaskMax
+				end
+				if effect.essence then
+					ProfileSchema.addEssence(data, effect.essence)
+				end
+				return true, nil
+			end
+		end
+		return false, "NotOwned"
+	end)
+end
+
+-- Gives up a boss remembrance for one of its two rewards. Only while resting: it cannot be undone.
+function InventoryService.transpose(player: Player, uid: string, optionId: string): Types.RequestResult
+	return stored(player, function(data)
+		for index, slot in data.Inventory do
+			if slot.uid == uid then
+				local option = ItemLore.transposeOption(slot.itemId, optionId)
+				if not option then
+					return false, "NotUsable"
+				end
+				table.remove(data.Inventory, index)
+				for _, itemId in option.items do
+					ProfileSchema.addItem(data, itemId)
+				end
+				if option.essence > 0 then
+					ProfileSchema.addEssence(data, option.essence)
+				end
+				return true, nil
+			end
+		end
+		return false, "NotOwned"
 	end)
 end
 

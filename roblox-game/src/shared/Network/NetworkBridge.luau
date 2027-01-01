@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = script.Parent.Parent
 local Types = require(Shared.Types.GameTypes)
+local DialogueTypes = require(Shared.Types.DialogueTypes)
 local Guard = require(script.Parent.Guard)
 local RateLimiter = require(script.Parent.RateLimiter)
 
@@ -84,8 +85,8 @@ export type ActionPayload = { intent: IntentName, dir: Vector3? }
 type Connection = RBXScriptConnection
 
 local FOLDER = "Remotes"
-local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice", "WorldSync", "Interact" }
-local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer" }
+local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice", "WorldSync", "Interact", "Story" }
+local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer", "StoryAction" }
 
 local KICK_AFTER = 150 -- violations inside one 10 s window
 
@@ -102,6 +103,7 @@ local RULES: { [string]: RateLimiter.Rule } = {
 	Travel = { rate = 1, burst = 3 },
 	LeaveRest = { rate = 3, burst = 6 },
 	Multiplayer = { rate = 1, burst = 5 },
+	StoryAction = { rate = 5, burst = 12 },
 }
 
 local RELEASES: { [string]: boolean } = { HeavyRelease = true, BlockEnd = true, SprintEnd = true }
@@ -120,6 +122,11 @@ local SCHEMAS: { [string]: Guard.Check } = {
 	Travel = Guard.shape({ id = Guard.string(32) }),
 	LeaveRest = Guard.shape({}),
 	Multiplayer = Guard.shape({ action = Guard.literal({ "PlaceSign", "RemoveSign", "Invade", "Open", "Leave" }) }),
+	StoryAction = Guard.shape({
+		action = Guard.literal({ "Choose", "Close", "Continue", "UseItem", "Transpose" }),
+		id = Guard.optional(Guard.string(48)),
+		option = Guard.optional(Guard.string(32)),
+	}),
 }
 
 local NetworkBridge = {}
@@ -392,6 +399,20 @@ function NetworkBridge.onInteract(handler: (Player, string) -> ()): Connection
 			handler(player, accepted.payload.id)
 		end
 	end)
+end
+
+---------------------------------------------------------------- story
+
+function NetworkBridge.story(player: Player, payload: DialogueTypes.StoryPayload)
+	event("Story"):FireClient(player, payload)
+end
+
+function NetworkBridge.onStory(handler: (DialogueTypes.StoryPayload) -> ()): Connection
+	return event("Story").OnClientEvent:Connect(handler)
+end
+
+function NetworkBridge.storyAction(action: string, id: string?, option: string?): Types.RequestResult
+	return invoke("StoryAction", { action = action, id = id, option = option })
 end
 
 -- Server teardown: drop every RemoteFunction callback so nothing keeps a service alive.

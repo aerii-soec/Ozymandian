@@ -12,6 +12,7 @@ local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local Guard = require(script.Parent.Parent.Security.AntiExploitGuard)
 local DataService = require(script.Parent.DataService)
+local WardenService = require(script.Parent.WardenService)
 local CombatService = require(script.Parent.CombatService)
 local InventoryService = require(script.Parent.InventoryService)
 local InteractionService = require(script.Parent.InteractionService)
@@ -65,6 +66,17 @@ function WorldObjectService.traverseFog(player: Player)
 	table.clear(c.history)
 	player:SetAttribute("OZ_PassedFog", true)
 	Bridge.notify(player, { kind = "Fog", message = "You pass into the court" })
+	-- The first time through, the Colossus' arrival is the transition.
+	if not WardenService.hasMet(player, "colossus") then
+		return
+	end
+	Bridge.story(player, {
+		kind = "Cinematic",
+		cue = {
+			id = "Fog", focus = Vector3.new(World.Arena.x, 8, World.Arena.z),
+			title = "THE FALLEN COURT", subtitle = "The fog closes behind you",
+		},
+	})
 end
 
 local function buildFog(folder: Folder)

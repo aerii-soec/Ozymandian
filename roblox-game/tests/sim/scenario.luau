@@ -176,7 +176,8 @@ local function uidOf(itemId) for _, slot in data().Inventory do if slot.itemId =
 
 check(SIM.groups.OzPlayers.OzEnemies == false and SIM.groups.OzPlayers.OzPhantoms == false, "players cannot shove enemies or phantoms")
 check(root.CollisionGroup == "OzPlayers" and find("OZYMANDIAS").PrimaryPart.CollisionGroup == "OzEnemies", "collision groups assigned")
-check(#data().Inventory == 5 and data().Equipment.MainHand ~= nil, "starter kit granted once")
+check(uidOf("rem_colossus") ~= nil and uidOf("star_metal") ~= nil and data().Quest.kills.colossus, "the felled Colossus left his remembrance")
+check(#data().Inventory == 5 + 2 and data().Equipment.MainHand ~= nil, "starter kit granted once")
 
 -- The boss kill paid out, and that death (with essence in hand) left it all in a marker.
 check(data().DeathMarker.Exists and data().DeathMarker.LostEssenceAmount == 2000 and data().Essence == 0, "death drops the boss reward into the marker")
@@ -260,7 +261,7 @@ Players.PlayerRemoving:Fire(player)
 check(SIM.saves.Player_1.Essence == 2000 and SIM.profiles.Player_1:IsActive() == false, "profile saved and released on leave")
 player:SetAttribute("OzStanzas", 0)
 Players.PlayerAdded:Fire(player); run(0.5)
-check(data().CurrentMonolith == "Pilgrim" and #data().Inventory == 5 and player:GetAttribute("OzStanzas") == 1, "rejoin restores progress without duplicating gear")
+check(data().CurrentMonolith == "Pilgrim" and #data().Inventory == 5 + 2 and player:GetAttribute("OzStanzas") == 1, "rejoin restores progress without duplicating gear")
 check((root.Position - Vector3.new(180, 4, -64)).Magnitude < 0.5, "spawns at the saved monolith")
 
 Players.PlayerRemoving:Fire(player)
