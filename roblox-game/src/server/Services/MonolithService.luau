@@ -61,7 +61,8 @@ function MonolithService.rest(player: Player, monolithId: string): boolean
 	local c = CombatService.combatantOf(player)
 	local monolith = Progression.monolith(monolithId)
 	local data = DataService.peek(player)
-	if not c or not c.machine or not data or c.humanoid.Health <= 0 or monolith.id ~= monolithId or not near(c, monolith) then
+	if not c or not c.machine or c.machine.state ~= "Idle" or not data or c.humanoid.Health <= 0
+		or player:GetAttribute("OZ_Arena") or monolith.id ~= monolithId or not near(c, monolith) then
 		return false
 	end
 	if c.session then

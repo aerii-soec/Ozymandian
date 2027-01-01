@@ -71,7 +71,7 @@ end
 
 local function perform(intent: SM.Intent)
 	-- No fighting from inside a cinematic; releasing a held button is still allowed.
-	if game:GetService("Players").LocalPlayer:GetAttribute("OZ_Cinematic")
+	if (game:GetService("Players").LocalPlayer:GetAttribute("OZ_Cinematic") or game:GetService("Players").LocalPlayer:GetAttribute("OZ_Resting"))
 		and intent ~= "BlockEnd" and intent ~= "SprintEnd" and intent ~= "HeavyRelease" then
 		return
 	end
@@ -265,7 +265,7 @@ local function preSimulation(dt: number)
 	else
 		h.WalkSpeed = profile.walk
 	end
-	if game:GetService("Players").LocalPlayer:GetAttribute("OZ_Cinematic") then
+	if (game:GetService("Players").LocalPlayer:GetAttribute("OZ_Cinematic") or game:GetService("Players").LocalPlayer:GetAttribute("OZ_Resting")) then
 		h.WalkSpeed = 0
 	end
 

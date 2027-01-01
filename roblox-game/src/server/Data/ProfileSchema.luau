@@ -106,7 +106,15 @@ function ProfileSchema.sanitize(data: Types.ProfileData)
 	data.Version = VERSION
 
 	local preset = Classes.get(data.ClassId)
-	data.Baseline = Classes.baseline(data.ClassId)
+	-- Valid creation-time baselines stay immutable even if a future preset is rebalanced.
+	local defaults = Classes.baseline(data.ClassId)
+	local baseline = data.Baseline :: any
+	for _, key in STATS do
+		local value = baseline[key]
+		if type(value) ~= "number" or value % 1 ~= 0 or value < 10 or value > 20 then
+			baseline[key] = defaults[key]
+		end
+	end
 	Mastery.repair(data, if preset then preset.primary else nil)
 	data.Unspent = whole(data.Unspent, 0, 0, MAX_STAT * #STATS)
 	local stats = data.Stats :: any

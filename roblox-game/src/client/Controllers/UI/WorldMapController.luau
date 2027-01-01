@@ -229,6 +229,7 @@ function WorldMapController.isOpen(): boolean
 end
 
 function WorldMapController.open(value: boolean)
+	if value and not player:GetAttribute("OZ_SlotEpoch") then return end
 	gui.Enabled = value
 	hidePrompt()
 	status.Text = ""
@@ -412,6 +413,9 @@ function WorldMapController.Init()
 end
 
 function WorldMapController.Start()
+	janitor:Add(player:GetAttributeChangedSignal("OZ_SlotEpoch"):Connect(function()
+		WorldMapController.open(false)
+	end))
 	janitor:Add(RunService.Heartbeat:Connect(update))
 	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		if input.KeyCode == Enum.KeyCode.ButtonSelect or (not processed and input.KeyCode == Enum.KeyCode.N) then

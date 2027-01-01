@@ -64,8 +64,9 @@ end
 -- Offsets above ten let the existing scaling curves work for both generations of saves.
 function Formulas.offsets(data: Types.ProfileData): Types.PlayerStats
 	local stats = table.clone(data.Stats) :: any
-	for key, base in (data.Baseline or {}) :: any do
-		stats[key] = (stats[key] or 0) + base - 10
+	for key, points in stats do
+		local base = if data.Baseline then (data.Baseline :: any)[key] else nil
+		stats[key] = points + (base or 10) - 10
 	end
 	return stats
 end

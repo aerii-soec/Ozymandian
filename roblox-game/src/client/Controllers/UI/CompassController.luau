@@ -246,6 +246,11 @@ function CompassController.Init()
 end
 
 function CompassController.Start()
+	janitor:Add(player:GetAttributeChangedSignal("OZ_SlotEpoch"):Connect(function()
+		table.clear(beacons)
+		table.clear(untracked)
+		guide = nil
+	end))
 	janitor:Add(RunService.RenderStepped:Connect(update))
 	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		if not processed and input.KeyCode == Enum.KeyCode.B then

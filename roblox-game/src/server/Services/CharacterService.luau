@@ -230,6 +230,10 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 		return
 	end
 	local intent: SM.Intent = payload.intent
+	if player:GetAttribute("OZ_Resting") and intent ~= "BlockEnd" and intent ~= "SprintEnd" then
+		c.rejected, c.dirty = true, true
+		return
+	end
 	local direction = Guard.direction(payload.dir)
 	c.ack = math.max(c.ack, seq)
 

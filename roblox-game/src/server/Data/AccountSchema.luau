@@ -27,6 +27,7 @@ function AccountSchema.load(raw: any): Account?
 		local account = AccountSchema.template()
 		local slot = ProfileSchema.clone(raw)
 		slot.ClassId, slot.StarterGranted, slot.Unspent = "Legacy", true, 0
+		slot.Baseline = Classes.baseline("Legacy")
 		slot.Created, slot.IntroCompleted = true, true
 		ProfileSchema.sanitize(slot)
 		account.Slots["1"] = slot
@@ -51,6 +52,7 @@ function AccountSchema.create(account: Account, index: number, id: string, color
 	if not indexValid(index) or account.Slots[key] or not preset or not (Classes.Colors :: any)[color] then return false end
 	local slot = ProfileSchema.template()
 	slot.ClassId, slot.Appearance, slot.IntroCompleted = id, color, false
+	slot.Baseline = Classes.baseline(id)
 	slot.StarterGranted = true
 	for _, item in preset.gear do
 		local entry = ProfileSchema.addItem(slot, item)
