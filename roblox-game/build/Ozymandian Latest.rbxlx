@@ -235,7 +235,18 @@ local function attackPose(view: View): (Pose, number, number)
 	target.Neck = (target.Neck or Vector3.zero) + v(4*step, -turn*12, 2*turn)
 	local waist = target.Waist
 	target.Waist = v(waist.X - 7*follow, waist.Y*style.wind + sign*7*follow, waist.Z - 5*turn)
-	if view.class == "Dagger" then
+	if view.class == "Bow" and name == "ArtGale" then
+		target.Waist = v(-4, -24, 0)
+		target.RShoulder = v(90, 10, 12)
+		target.RWrist = v(-85, 0, 0)
+		target.LShoulder = v(76 - 36*load, 30, -18)
+		target.LElbow = v(38 + 76*load, 0, 0)
+	elseif (view.class == "Staff" or view.class == "Catalyst") and name == "ArtGale" then
+		target.RShoulder = v(96 + 32*load, -8, 12)
+		target.RElbow = v(46*load, 0, 0)
+		target.LShoulder = v(84*stroke, 30, -40)
+		target.Waist += v(-11*stroke, 0, 3)
+	elseif view.class == "Dagger" then
 		-- Lead with the elbow and snap the wrist from a low guard.
 		target.RElbow = (target.RElbow or Vector3.zero) + v(31*load, 0, 0)
 		target.RShoulder += v(-16*load, -4*turn, 16*sign*load)
@@ -248,7 +259,7 @@ local function attackPose(view: View): (Pose, number, number)
 		target.LElbow = v(48*load, 0, 0)
 		target.Waist += v(-12*stroke, -8*sign*load, 0)
 		if not down then target.RWrist = v(-93 + 18*load, 0, 0) end
-	elseif view.class == "Great" then
+	elseif view.class == "Great" or view.class == "Mace" then
 		-- The free arm braces the lift and opens as the blade carries through.
 		target.LShoulder = v((if down then 140 else 83)*load + 34*stroke, -51*load, -22*stroke)
 		target.LElbow = v(65*load, 0, 0)
@@ -502,6 +513,10 @@ local GLOW = Color3.fromRGB(255, 196, 90)
 
 -- Blade proportions per weapon class: length, width, thickness, blade colour.
 local CLASSES: { [string]: { length: number, width: number, depth: number, color: Color3 } } = {
+	Staff = {length=3.7,width=0.18,depth=0.18,color=LEATHER},
+	Bow = {length=1.9,width=0.15,depth=0.16,color=LEATHER},
+	Mace = {length=2.1,width=0.22,depth=0.22,color=LEATHER},
+	Catalyst = {length=1.2,width=0.24,depth=0.24,color=BRONZE},
 	Blade = { length = 3.4, width = 0.42, depth = 0.12, color = Color3.fromRGB(205, 205, 210) },
 	Dagger = { length = 1.8, width = 0.34, depth = 0.1, color = Color3.fromRGB(214, 186, 128) },
 	Spear = { length = 4.4, width = 0.22, depth = 0.22, color = Color3.fromRGB(150, 112, 70) },
@@ -532,12 +547,33 @@ function Builder.buildSword(character: Model, class: string?): Model?
 	local length, width, depth = shape.length, shape.width, shape.depth
 	local centre = 0.73 + length / 2
 	local blade = add("Blade", Vector3.new(depth, length, width), CFrame.new(0, centre, 0), shape.color, Enum.Material.Metal)
-	add("Fuller", Vector3.new(depth + 0.03, length * 0.88, 0.08), CFrame.new(0, centre - length * 0.05, 0), GLOW, Enum.Material.Neon)
-	-- Two wedges form the pointed tip.
-	local tipY = centre + length / 2 + 0.27
-	add("TipA", Vector3.new(depth, 0.55, width / 2), CFrame.new(0, tipY, -width / 4), shape.color, Enum.Material.Metal, "WedgePart")
-	add("TipB", Vector3.new(depth, 0.55, width / 2), CFrame.new(0, tipY, width / 4) * CFrame.Angles(0, math.pi, 0), shape.color, Enum.Material.Metal, "WedgePart")
-
+	local endY = centre + length / 2
+	if class == "Bow" then
+		blade.Transparency = 1
+		for _, sign in {-1,1} do
+			add("Limb",Vector3.new(0.18,2.1,0.18),CFrame.new(0,sign*1.37,0.28)*CFrame.Angles(sign*0.27,0,0),LEATHER,Enum.Material.Wood)
+			add("Nock",Vector3.new(0.12,0.86,0.12),CFrame.new(0,sign*2.70,0.84)*CFrame.Angles(sign*0.78,0,0),BRONZE,Enum.Material.Metal)
+		end
+		add("String",Vector3.new(0.03,6,0.03),CFrame.new(0,0,1.14),GLOW,Enum.Material.Fabric)
+	elseif class == "Mace" or class == "Staff" or class == "Catalyst" then
+		local tint = if class == "Staff" then Color3.fromRGB(114,217,255) else GLOW
+		add("Core",Vector3.one*0.58,CFrame.new(0,endY,0)*CFrame.Angles(0.75,0,0.75),tint,Enum.Material.Neon)
+		for i = 1, 6 do
+			local angle = CFrame.Angles(0,i*math.pi/3,0)
+			add("Fin",Vector3.new(0.12,if class=="Staff" then 1.45 else 0.92,0.24),
+				CFrame.new(0,endY,0)*angle*CFrame.new(0,0,0.42)*CFrame.Angles(if class=="Mace" then 0 else 0.28,0,0),BRONZE,Enum.Material.Metal)
+		end
+		if class == "Staff" then
+			add("Heel",Vector3.new(0.18,2,0.18),CFrame.new(0,-1.6,0),LEATHER,Enum.Material.Wood)
+		end
+	else
+		add("Fuller", Vector3.new(depth + 0.03, length * 0.88, 0.08), CFrame.new(0, centre - length * 0.05, 0), GLOW, Enum.Material.Neon)
+		-- Two wedges form the pointed tip.
+		local tipY = centre + length / 2 + 0.27
+		add("TipA", Vector3.new(depth, 0.55, width / 2), CFrame.new(0, tipY, -width / 4), shape.color, Enum.Material.Metal, "WedgePart")
+		add("TipB", Vector3.new(depth, 0.55, width / 2), CFrame.new(0, tipY, width / 4) * CFrame.Angles(0, math.pi, 0), shape.color, Enum.Material.Metal, "WedgePart")
+	
+	end
 	-- Raycast damage points along the blade (blade-local space).
 	for i = 1, 6 do
 		attach(blade, "DmgPoint" .. i, Vector3.new(0, -length / 2 + 0.1 + (i - 1) * (length + 0.1) / 5, 0))
@@ -566,6 +602,7 @@ function Builder.buildSword(character: Model, class: string?): Model?
 	beam.LightEmission = 1
 	beam.Color = ColorSequence.new(GLOW)
 	beam.Transparency = NumberSequence.new(0.8)
+	beam.Enabled = class ~= "Bow"
 	beam.Parent = blade
 
 	model.Parent = character
@@ -643,6 +680,45 @@ function Builder.buildDummy(name: string, cframe: CFrame, color: Color3): Model
 	return model
 end
 
+-- Size armour against actual avatar parts. No attachments are generated for talismans.
+function Builder.dress(character: Model, worn: {[string]: string}, tint: Color3)
+	local id = worn.Chest or ""
+	local key = table.concat({id, worn.Helm or "", worn.Gauntlets or "", worn.Greaves or "", tostring(tint)}, "|")
+	local old = character:FindFirstChild("OzAttire")
+	if old and old:GetAttribute("Kit") == key then return end
+	if old then old:Destroy() end
+	local kit = Instance.new("Model")
+	kit.Name = "OzAttire"
+	kit:SetAttribute("Kit", key)
+	local metal = id == "body_legion" or id:find("plate") ~= nil or id == "legion_mail"
+	local fabric = if id == "body_scholar" then Color3.fromRGB(41,55,85) elseif id == "body_sanctum" then Color3.fromRGB(223,202,156)
+		elseif metal then Color3.fromRGB(87,77,64) else LEATHER
+	local function fit(name: string, r6: string, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material)
+		local limb = character:FindFirstChild(name) or character:FindFirstChild(r6)
+		if not limb or not limb:IsA("BasePart") then return end
+		local p = part({Name=name, Size=limb.Size * size + Vector3.one*0.06, CFrame=limb.CFrame*offset, Color=color, Material=material})
+		weld(limb,p)
+		p.Parent = kit
+	end
+	if id ~= "" then
+		fit("UpperTorso","Torso",Vector3.new(1,0.94,1),CFrame.identity,fabric,if metal then Enum.Material.Metal else Enum.Material.Fabric)
+		fit("UpperTorso","Torso",Vector3.new(1.08,0.18,1.11),CFrame.new(0,0.25,0),tint,Enum.Material.Fabric)
+		fit("LowerTorso","Torso",Vector3.new(1.06,0.26,1.1),CFrame.new(0,-0.16,0),BRONZE,Enum.Material.Metal)
+	end
+	for _, side in {"Left","Right"} do
+		if id ~= "" then
+			fit(side.."UpperArm",side.." Arm",Vector3.new(1.15,0.4,1.12),CFrame.new(0,0.32,0),if metal then BRONZE else tint,if metal then Enum.Material.Metal else Enum.Material.Fabric)
+			if id == "body_scholar" or id == "body_sanctum" then
+				fit(side.."UpperLeg",side.." Leg",Vector3.new(1.01,1,1.09),CFrame.identity,fabric,Enum.Material.Fabric)
+			end
+		end
+		if worn.Gauntlets then fit(side.."LowerArm",side.." Arm",Vector3.new(1.05,0.72,1.05),CFrame.identity,BRONZE,Enum.Material.Metal) end
+		if worn.Greaves then fit(side.."LowerLeg",side.." Leg",Vector3.new(1.05,0.85,1.05),CFrame.identity,BRONZE,Enum.Material.Metal) end
+	end
+	if worn.Helm then fit("Head","Head",Vector3.new(1,0.42,1.1),CFrame.new(0,0.43,0),BRONZE,Enum.Material.Metal) end
+	kit.Parent = character
+end
+
 return Builder
 ]]></string>
             </Properties>
@@ -713,6 +789,7 @@ export type HitInfo = {
 	guard: number,
 	unblockable: boolean,
 	unparryable: boolean,
+	magic: boolean?,
 }
 
 export type Outcome = "Evaded" | "Parried" | "Blocked" | "GuardBroken" | "Hit" | "Staggered" | "Ignored"
@@ -1600,6 +1677,11 @@ local styles: { [string]: Style } = {
 	Great = { wind = 1.22, carry = 1.32, sink = 0.29, pitch = 0.85, trail = 0.195, swing = "GreatCut" },
 }
 
+styles.Staff = styles.Spear
+styles.Bow = styles.Dagger
+styles.Mace = styles.Great
+styles.Catalyst = styles.Blade
+
 function Presentation.style(class: string?): Style
 	return styles[class or "Blade"] or styles.Blade
 end
@@ -2352,6 +2434,37 @@ return BossDatabase
           </Item>
           <Item class="ModuleScript" referent="27">
             <Properties>
+              <string name="Name">ClassDatabase</string>
+              <string name="Source"><![CDATA[--!strict
+local Classes = {}
+Classes.Stats = { "Strength", "Vigor", "Dexterity", "Critical", "Endurance", "Intelligence", "Resonance" }
+Classes.Order = { "Knight", "Hunter", "Cleric", "Wizard" }
+Classes.Colors = { Ochre = { 173, 100, 49 }, Indigo = { 61, 79, 133 }, Sage = { 71, 111, 94 }, Wine = { 128, 52, 63 } }
+Classes.Limit = 30
+type Preset = { stats: {number}, gear: {string}, alternate: string?, primary: string, role: string }
+local presets: { [string]: Preset } = {
+	Knight = { stats = {14,13,10,10,13,10,10}, gear = {"ruin_sword","bronze_shield","body_legion"}, primary = "Blade", role = "Hold your ground with sword and shield" },
+	Hunter = { stats = {10,11,14,13,12,10,10}, gear = {"sand_dagger","body_scout"}, alternate = "threshold_bow", primary = "Dagger", role = "Strike quickly or switch to the bow" },
+	Cleric = { stats = {12,13,10,10,10,15,10}, gear = {"pilgrim_censer_mace","body_sanctum"}, alternate = "rite_of_embers", primary = "Mace", role = "Break guards with a censer or channel embers" },
+	Wizard = { stats = {10,10,10,11,11,18,10}, gear = {"glass_apprentice_staff","body_scholar"}, primary = "Staff", role = "Cast glass bolts or fight up close with the staff" },
+}
+function Classes.get(id: string): Preset?
+	return presets[id]
+end
+function Classes.baseline(id: string): any
+	local preset = presets[id]
+	local values: { [string]: number } = {}
+	for i, name in Classes.Stats do
+		values[name] = if preset then preset.stats[i] else 10
+	end
+	return values
+end
+return Classes
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="28">
+            <Properties>
               <string name="Name">EndingCutscenes</string>
               <string name="Source"><![CDATA[--!strict
 -- The four endings: narration, camera keyframes (offsets from the Sunken Throne), title cards, epilogues.
@@ -2513,7 +2626,7 @@ return EndingCutscenes
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="28">
+          <Item class="ModuleScript" referent="29">
             <Properties>
               <string name="Name">FieldBossDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2637,7 +2750,7 @@ return FieldBossDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="29">
+          <Item class="ModuleScript" referent="30">
             <Properties>
               <string name="Name">InscriptionData</string>
               <string name="Source"><![CDATA[--!strict
@@ -2753,7 +2866,7 @@ return InscriptionData
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="30">
+          <Item class="ModuleScript" referent="31">
             <Properties>
               <string name="Name">ItemDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2786,6 +2899,30 @@ add({ id = "colossus_greatsword", name = "Colossus Greatsword", category = "Weap
 
 add({ id = "bronze_shield", name = "Bronze Shield", category = "Shield", slot = "OffHand", weight = 9, maxStack = 1,
 	description = "Blocks nearly everything. Without it, the blade guards poorly." })
+
+-- Phase 15 starter equipment. Art keys reuse existing committed attack timelines.
+local function starterWeapon(id: string, name: string, family: string, weight: number, base: number, speed: number,
+	need: Types.Requirements, description: string)
+	add({ id = id, name = name, category = "Weapon", slot = "MainHand", weight = weight, maxStack = 1,
+		requirements = need, description = description,
+		weapon = { class = family, base = base, speed = speed, strength = if family == "Mace" then 0.023 else 0.008,
+			dexterity = if family == "Bow" then 0.026 else 0.01,
+			art = if family == "Mace" then "ArtCleave" else "ArtGale",
+			artName = if family == "Bow" then "Draw" elseif family == "Mace" then "Censer Sweep" elseif family == "Staff" then "Glass Bolt" else "Ember Bolt" } })
+end
+starterWeapon("threshold_bow", "Threshold Bow", "Bow", 5, 17, 1, { Dexterity = 14 }, "Use your art to fire an arrow. Strike with the stave up close.")
+starterWeapon("pilgrim_censer_mace", "Pilgrim's Censer Mace", "Mace", 9, 21, 0.93, { Strength = 12, Intelligence = 12 }, "Swing the smoking censer. Its consecrated sweep uses mana.")
+starterWeapon("glass_apprentice_staff", "Glass Apprentice Staff", "Staff", 6, 17, 1, { Intelligence = 14 }, "Channel mana into a glass bolt with your art. Staff blows cost no mana.")
+starterWeapon("rite_of_embers", "Rite of Embers", "Catalyst", 3, 16, 1.1, { Intelligence = 12 }, "Fire an ember with your art. Strike with the bronze focus when the fire dims.")
+
+local function outfit(id: string, name: string, weight: number, defense: number, poise: number, resist: number)
+	add({ id = id, name = name, category = "Chest", slot = "Chest", weight = weight, maxStack = 1,
+		defense = defense, poise = poise, resistance = resist, description = "A travelling outfit of the Wastes." })
+end
+outfit("body_legion", "Legion Harness", 14, 14, 14, 3)
+outfit("body_scout", "Dune Scout Leathers", 7, 8, 5, 4)
+outfit("body_sanctum", "Sanctum Vestments", 9, 10, 8, 9)
+outfit("body_scholar", "Glass-Scholar Robes", 5, 5, 3, 13)
 
 -- Armour
 add({ id = "bone_hood", name = "Bleached Hood", category = "Helm", slot = "Helm", weight = 3, maxStack = 1, defense = 3, poise = 3,
@@ -2841,6 +2978,30 @@ add({ id = "glass_cleaver", name = "Shattermoon Cleaver", category = "Weapon", s
 	requirements = { Strength = 20, Dexterity = 16 },
 	weapon = { base = 33, strength = 0.024, dexterity = 0.014, speed = 0.86, art = "ArtCleave", artName = "Sand Cleave", class = "Great" },
 	description = "Fused glass from the day the sky broke." })
+
+-- Phase 15 starter equipment. Art keys reuse existing committed attack timelines.
+local function starterWeapon(id: string, name: string, family: string, weight: number, base: number, speed: number,
+	need: Types.Requirements, description: string)
+	add({ id = id, name = name, category = "Weapon", slot = "MainHand", weight = weight, maxStack = 1,
+		requirements = need, description = description,
+		weapon = { class = family, base = base, speed = speed, strength = if family == "Mace" then 0.023 else 0.008,
+			dexterity = if family == "Bow" then 0.026 else 0.01,
+			art = if family == "Mace" then "ArtCleave" else "ArtGale",
+			artName = if family == "Bow" then "Draw" elseif family == "Mace" then "Censer Sweep" elseif family == "Staff" then "Glass Bolt" else "Ember Bolt" } })
+end
+starterWeapon("threshold_bow", "Threshold Bow", "Bow", 5, 17, 1, { Dexterity = 14 }, "Use your art to fire an arrow. Strike with the stave up close.")
+starterWeapon("pilgrim_censer_mace", "Pilgrim's Censer Mace", "Mace", 9, 21, 0.93, { Strength = 12, Intelligence = 12 }, "Swing the smoking censer. Its consecrated sweep uses mana.")
+starterWeapon("glass_apprentice_staff", "Glass Apprentice Staff", "Staff", 6, 17, 1, { Intelligence = 14 }, "Channel mana into a glass bolt with your art. Staff blows cost no mana.")
+starterWeapon("rite_of_embers", "Rite of Embers", "Catalyst", 3, 16, 1.1, { Intelligence = 12 }, "Fire an ember with your art. Strike with the bronze focus when the fire dims.")
+
+local function outfit(id: string, name: string, weight: number, defense: number, poise: number, resist: number)
+	add({ id = id, name = name, category = "Chest", slot = "Chest", weight = weight, maxStack = 1,
+		defense = defense, poise = poise, resistance = resist, description = "A travelling outfit of the Wastes." })
+end
+outfit("body_legion", "Legion Harness", 14, 14, 14, 3)
+outfit("body_scout", "Dune Scout Leathers", 7, 8, 5, 4)
+outfit("body_sanctum", "Sanctum Vestments", 9, 10, 8, 9)
+outfit("body_scholar", "Glass-Scholar Robes", 5, 5, 3, 13)
 
 -- Armour sets: four pieces each.
 type Piece = { string | number }
@@ -2937,7 +3098,7 @@ return ItemDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="31">
+          <Item class="ModuleScript" referent="32">
             <Properties>
               <string name="Name">ItemLoreDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2956,7 +3117,7 @@ export type Entry = {
 	era: Era,
 	summary: string,
 	lore: string,
-	requirements: { Strength: number?, Dexterity: number? }, -- mirrors ItemDatabase; empty when none
+	requirements: { Strength: number?, Dexterity: number?, Intelligence: number? }, -- mirrors ItemDatabase; empty when none
 	affinities: string,
 	pieces: { string }?,
 	transpose: { Transpose }?,
@@ -2977,7 +3138,21 @@ local function pieces(prefix: string): { string }
 	return { prefix .. "_helm", prefix .. "_chest", prefix .. "_gauntlets", prefix .. "_greaves" }
 end
 
----------------------------------------------------------------- weapons (8)
+---------------------------------------------------------------- starter equipment
+local function starter(id: string, name: string, category: Category, summary: string, lore: string, need: any?)
+	add({id=id, name=name, category=category, era="The Long Silence", summary=summary, lore=lore,
+		requirements=need or {}, affinities=if category == "Weapon" then "Threshold training" else "Travel attire"})
+end
+starter("threshold_bow", "Threshold Bow", "Weapon", "A short bow of pale horn.", "Scouts strung these with thread from the very banners they were ordered to defend.", {Dexterity=14})
+starter("pilgrim_censer_mace", "Pilgrim's Censer Mace", "Weapon", "A bronze censer on a leather haft.", "Its last coal has burned since the roads were open. Each swing sends a prayer into the dust.", {Strength=12,Intelligence=12})
+starter("glass_apprentice_staff", "Glass Apprentice Staff", "Weapon", "A rod of singing glass.", "A pupil once turned the noon light on a locked door. The door is gone. The lesson remains.", {Intelligence=14})
+starter("rite_of_embers", "Rite of Embers", "Weapon", "A palm-sized bronze reliquary.", "A fire keeper carried this spark from the sanctum in the hollow of her hand.", {Intelligence=12})
+starter("body_legion", "Legion Harness", "ArmorSet", "Lightened plates over a woven sash.", "The legion struck its crest from every breastplate on the long retreat.", nil)
+starter("body_scout", "Dune Scout Leathers", "ArmorSet", "Oiled leather with a dust mantle.", "The stitching marks the distance between two wells, both long buried.", nil)
+starter("body_sanctum", "Sanctum Vestments", "ArmorSet", "Layers of ivory linen.", "A hem of golden thread keeps the names of the absent.", nil)
+starter("body_scholar", "Glass-Scholar Robes", "ArmorSet", "Indigo cloth lined with glass beads.", "Every bead bears a single letter of the first observatory charter.", nil)
+
+---------------------------------------------------------------- weapons
 
 add({
 	id = "ruin_sword", name = "Ruin Sword", category = "Weapon", era = "The Long Silence",
@@ -3244,7 +3419,7 @@ return ItemLoreDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="32">
+          <Item class="ModuleScript" referent="33">
             <Properties>
               <string name="Name">NPCDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -3655,7 +3830,7 @@ return NPCDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="33">
+          <Item class="ModuleScript" referent="34">
             <Properties>
               <string name="Name">ProgressionFlags</string>
               <string name="Source"><![CDATA[--!strict
@@ -3854,7 +4029,7 @@ return ProgressionFlags
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="34">
+          <Item class="ModuleScript" referent="35">
             <Properties>
               <string name="Name">RegionDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -4007,7 +4182,7 @@ return RegionDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="35">
+          <Item class="ModuleScript" referent="36">
             <Properties>
               <string name="Name">WeatherDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -4133,11 +4308,11 @@ return WeatherDatabase
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="36">
+        <Item class="Folder" referent="37">
           <Properties>
             <string name="Name">Interaction</string>
           </Properties>
-          <Item class="ModuleScript" referent="37">
+          <Item class="ModuleScript" referent="38">
             <Properties>
               <string name="Name">Targeting</string>
               <string name="Source"><![CDATA[--!strict
@@ -4169,11 +4344,11 @@ return Targeting
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="38">
+        <Item class="Folder" referent="39">
           <Properties>
             <string name="Name">LockOn</string>
           </Properties>
-          <Item class="ModuleScript" referent="39">
+          <Item class="ModuleScript" referent="40">
             <Properties>
               <string name="Name">LockMath</string>
               <string name="Source"><![CDATA[--!strict
@@ -4285,11 +4460,11 @@ return LockMath
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="40">
+        <Item class="Folder" referent="41">
           <Properties>
             <string name="Name">Movement</string>
           </Properties>
-          <Item class="ModuleScript" referent="41">
+          <Item class="ModuleScript" referent="42">
             <Properties>
               <string name="Name">Locomotion</string>
               <string name="Source"><![CDATA[--!strict
@@ -4325,11 +4500,11 @@ return Locomotion
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="42">
+        <Item class="Folder" referent="43">
           <Properties>
             <string name="Name">Multiplayer</string>
           </Properties>
-          <Item class="ModuleScript" referent="43">
+          <Item class="ModuleScript" referent="44">
             <Properties>
               <string name="Name">Factions</string>
               <string name="Source"><![CDATA[--!strict
@@ -4381,7 +4556,7 @@ return Factions
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="44">
+          <Item class="ModuleScript" referent="45">
             <Properties>
               <string name="Name">LagCompensation</string>
               <string name="Source"><![CDATA[--!strict
@@ -4455,11 +4630,11 @@ return LagCompensation
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="45">
+        <Item class="Folder" referent="46">
           <Properties>
             <string name="Name">Network</string>
           </Properties>
-          <Item class="ModuleScript" referent="46">
+          <Item class="ModuleScript" referent="47">
             <Properties>
               <string name="Name">Guard</string>
               <string name="Source"><![CDATA[--!strict
@@ -4549,7 +4724,7 @@ return Guard
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="47">
+          <Item class="ModuleScript" referent="48">
             <Properties>
               <string name="Name">NetworkBridge</string>
               <string name="Source"><![CDATA[--!strict
@@ -4672,13 +4847,14 @@ type Connection = RBXScriptConnection
 
 local FOLDER = "Remotes"
 local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice", "WorldSync", "Interact", "Story", "ProgressionSync", "BossEncounter" }
-local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer", "StoryAction", "MapTravel" }
+local FUNCTIONS = { "Roster", "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer", "StoryAction", "MapTravel" }
 
 local KICK_AFTER = 150 -- violations inside one 10 s window
 
 local RULES: { [string]: RateLimiter.Rule } = {
 	CombatAction = { rate = 20, burst = 30 },
 	CombatRelease = { rate = 25, burst = 40 }, -- separate, so a flood of presses cannot leave a key "held"
+	Roster = { rate = 2, burst = 6 },
 	GetProfile = { rate = 1, burst = 8 }, -- several client controllers ask once at start
 	EquipItem = { rate = 3, burst = 6 },
 	UnequipItem = { rate = 3, burst = 6 },
@@ -4699,11 +4875,19 @@ local INTENTS = { "Light", "HeavyStart", "HeavyRelease", "Dodge", "Slide", "Bloc
 
 local SCHEMAS: { [string]: Guard.Check } = {
 	CombatAction = Guard.shape({ intent = Guard.literal(INTENTS), dir = Guard.optional(Guard.vector3(1.05)) }),
+	Roster = Guard.shape({
+		action = Guard.literal({"List","Create","Continue","Return","Delete","Confirm"}),
+		slot = Guard.optional(Guard.integer(1,3)),
+		revision = Guard.optional(Guard.integer(0, 2^52)),
+		class = Guard.optional(Guard.literal({"Knight","Hunter","Cleric","Wizard"})),
+		color = Guard.optional(Guard.literal({"Ochre","Indigo","Sage","Wine"})),
+		confirm = Guard.optional(Guard.integer(1, 2^31)),
+	}),
 	GetProfile = Guard.shape({}),
 	EquipItem = Guard.shape({ uid = Guard.string(24) }),
 	UnequipItem = Guard.shape({ slot = Guard.literal({ "MainHand", "OffHand", "Helm", "Chest", "Gauntlets", "Greaves", "Talisman1", "Talisman2" }) }),
 	Interact = Guard.shape({ id = Guard.string(48) }),
-	LevelUp = Guard.shape({ stat = Guard.literal({ "Vigor", "Endurance", "Strength", "Dexterity", "Resonance" }) }),
+	LevelUp = Guard.shape({ stat = Guard.literal({ "Vigor", "Endurance", "Strength", "Dexterity", "Resonance", "Critical", "Intelligence", "Respec" }), revision = Guard.integer(0, 2^52) }),
 	Deposit = Guard.shape({ uid = Guard.string(24) }),
 	Withdraw = Guard.shape({ uid = Guard.string(24) }),
 	Travel = Guard.shape({ id = Guard.string(32) }),
@@ -4726,6 +4910,7 @@ local function envelope(name: string): Guard.Check
 	return Guard.shape({
 		name = Guard.literal({ name }),
 		seq = Guard.integer(0, 2 ^ 31),
+		epoch = Guard.optional(Guard.integer(0, 2 ^ 31)),
 		sentAt = Guard.number(-1e12, 1e12),
 		payload = SCHEMAS[name],
 	})
@@ -4770,6 +4955,10 @@ local function admit(name: string, player: Player, packet: unknown): (Types.Netw
 	if not NetworkBridge.validate(name, packet) then
 		punish(player, now)
 		return nil, "InvalidPayload"
+	end
+	if name ~= "Roster" and name ~= "GetProfile" then
+		local epoch = player:GetAttribute("OZ_SlotEpoch")
+		if not epoch or (packet :: any).epoch ~= epoch then return nil, "StaleCharacter" end
 	end
 	return packet :: Types.NetworkPacket<any>, nil
 end
@@ -4820,7 +5009,7 @@ end
 
 local function packet(name: string, payload: any, seq: number?): Types.NetworkPacket<any>
 	sequence += 1
-	return { name = name, seq = seq or sequence, sentAt = os.clock(), payload = payload }
+	return { name = name, epoch = Players.LocalPlayer:GetAttribute("OZ_SlotEpoch"), seq = seq or sequence, sentAt = os.clock(), payload = payload }
 end
 
 ---------------------------------------------------------------- client -> server
@@ -5043,7 +5232,7 @@ return NetworkBridge
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="48">
+          <Item class="ModuleScript" referent="49">
             <Properties>
               <string name="Name">RateLimiter</string>
               <string name="Source"><![CDATA[--!strict
@@ -5118,11 +5307,11 @@ return RateLimiter
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="49">
+        <Item class="Folder" referent="50">
           <Properties>
             <string name="Name">Security</string>
           </Properties>
-          <Item class="ModuleScript" referent="50">
+          <Item class="ModuleScript" referent="51">
             <Properties>
               <string name="Name">IntegrityRules</string>
               <string name="Source"><![CDATA[--!strict
@@ -5200,11 +5389,11 @@ return IntegrityRules
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="51">
+        <Item class="Folder" referent="52">
           <Properties>
             <string name="Name">Stats</string>
           </Properties>
-          <Item class="ModuleScript" referent="52">
+          <Item class="ModuleScript" referent="53">
             <Properties>
               <string name="Name">Formulas</string>
               <string name="Source"><![CDATA[--!strict
@@ -5224,7 +5413,7 @@ function Formulas.effective(points: number): number
 end
 
 function Formulas.level(stats: Types.PlayerStats): number
-	return 1 + stats.Vigor + stats.Endurance + stats.Strength + stats.Dexterity + stats.Resonance
+	return 1 + stats.Vigor + stats.Endurance + stats.Strength + stats.Dexterity + stats.Resonance + (stats.Critical or 0) + (stats.Intelligence or 0)
 end
 
 function Formulas.tier(weight: number, capacity: number): Types.EquipLoadTier
@@ -5270,6 +5459,16 @@ function Formulas.attribute(points: number): number
 	return Formulas.BaseAttribute + points
 end
 
+-- Offsets above ten let the existing scaling curves work for both generations of saves.
+function Formulas.offsets(data: Types.ProfileData): Types.PlayerStats
+	local stats = table.clone(data.Stats) :: any
+	for key, points in stats do
+		local base = if data.Baseline then (data.Baseline :: any)[key] else nil
+		stats[key] = points + (base or 10) - 10
+	end
+	return stats
+end
+
 function Formulas.meets(stats: Types.PlayerStats, item: Types.ItemDefinition): boolean
 	local need = item.requirements
 	if not need then
@@ -5277,6 +5476,7 @@ function Formulas.meets(stats: Types.PlayerStats, item: Types.ItemDefinition): b
 	end
 	return Formulas.attribute(stats.Strength) >= (need.Strength or 0)
 		and Formulas.attribute(stats.Dexterity) >= (need.Dexterity or 0)
+		and Formulas.attribute(stats.Intelligence or 0) >= (need.Intelligence or 0)
 end
 
 -- Essence needed to go from `level` to the next one: BaseCost * level ^ Exponent.
@@ -5288,7 +5488,10 @@ function Formulas.levelCost(level: number): number
 end
 
 function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
-	local stats = data.Stats
+	local stats = Formulas.offsets(data)
+	local intellect = Formulas.effective(stats.Intelligence or 0)
+	local critical = stats.Critical or 0
+	local resistance = intellect * 0.5
 	local worn = data.Equipment :: { [string]: string? }
 	local health = 100 + 8 * Formulas.effective(stats.Vigor)
 	local stamina = 100 + 3 * Formulas.effective(stats.Endurance)
@@ -5296,7 +5499,7 @@ function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
 	local essence = 1 + 0.02 * Formulas.effective(stats.Resonance)
 	local defense, poise = 0, 100
 	local damage, speed, class, art = 1, 1, "Blade", "ArtCleave"
-	local weaponMet, shieldMet = true, true
+	local weaponMet, shieldMet = true, false
 	local unmet: { Types.EquipmentSlotName } = {}
 
 	for _, slotName in ItemDatabase.SlotOrder do
@@ -5309,6 +5512,7 @@ function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
 		if not met then
 			table.insert(unmet, slotName)
 		end
+		resistance += (item.resistance or 0) * power
 		defense += (item.defense or 0) * power
 		poise += (item.poise or 0) * power
 		local effects = item.effects
@@ -5334,6 +5538,12 @@ function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
 	local weight = Formulas.weight(data.Inventory, data.Equipment)
 	return {
 		maxHealth = math.floor(health),
+		artMana = if class == "Mace" then 12 elseif class == "Staff" or class == "Catalyst" then 15 else 0,
+		maxMana = math.floor(50 + intellect * 5),
+		magicMultiplier = (1 + 0.035 * intellect) * (if weaponMet then 1 else Formulas.UnmetEffectiveness),
+		resistance = resistance,
+		critChance = math.min(0.35, 0.05 + critical * 0.004),
+		critMultiplier = math.min(2.25, 1.5 + critical * 0.01),
 		maxStamina = math.floor(stamina),
 		equipCapacity = capacity,
 		equipWeight = weight,
@@ -5363,12 +5573,85 @@ return Formulas
 ]]></string>
             </Properties>
           </Item>
+          <Item class="ModuleScript" referent="54">
+            <Properties>
+              <string name="Name">Mastery</string>
+              <string name="Source"><![CDATA[--!strict
+local Types = require(script.Parent.Parent.Types.GameTypes)
+local Items = require(script.Parent.Parent.Data.ItemDatabase)
+local Mastery = {}
+Mastery.Families = {"Blade","Dagger","Spear","Great","Axe","Warhammer","Bow","Mace","Staff","Catalyst"}
+Mastery.Thresholds = {10,20,30,40}
+Mastery.Max = 50
+-- Provisional discovery routes use existing personal monuments, independent of acquisition order.
+Mastery.Discovery = {
+	ruin_sword = "Pedestal", sand_dagger = "Visage", pilgrim_spear = "Colonnade",
+	colossus_greatsword = "Legs", threshold_bow = "Obelisk", pilgrim_censer_mace = "Visage",
+	glass_apprentice_staff = "Obelisk", rite_of_embers = "Colonnade",
+} :: { [string]: string }
+
+function Mastery.cost(rank: number): number
+	return 40 + rank * 4
+end
+
+function Mastery.repair(data: Types.ProfileData, primary: string?)
+	for _, family in Mastery.Families do
+		local record = data.Mastery[family]
+		if type(record) ~= "table" then
+			record = { rank = if family == primary then 5 else 1, xp = 0, selected = 0 }
+			data.Mastery[family] = record
+		end
+		record.rank = math.clamp(math.floor(tonumber(record.rank) or 1), 1, 50)
+		record.xp = if record.rank == 50 then 0 else math.clamp(math.floor(tonumber(record.xp) or 0), 0, Mastery.cost(record.rank) - 1)
+		local selected = tonumber(record.selected) or 0
+		record.selected = if Mastery.Thresholds[selected] and record.rank >= Mastery.Thresholds[selected] then selected else 0
+	end
+end
+
+function Mastery.earn(data: Types.ProfileData, family: string, xp: number): boolean
+	local row = data.Mastery[family]
+	if not row or row.rank >= 50 or xp ~= xp or xp <= 0 or xp > 200 then return false end
+	row.xp += math.floor(xp)
+	while row.rank < 50 and row.xp >= Mastery.cost(row.rank) do
+		row.xp -= Mastery.cost(row.rank)
+		row.rank += 1
+	end
+	if row.rank == 50 then row.xp = 0 end
+	return true
+end
+
+function Mastery.equipped(data: Types.ProfileData): (string?, Types.InventorySlot?)
+	for _, slot in data.Inventory do
+		if slot.uid == data.Equipment.MainHand then
+			local item = Items.get(slot.itemId)
+			if item and item.weapon then return item.weapon.class, slot end
+		end
+	end
+	return nil, nil
+end
+
+-- Re-evaluate ownership and signature qualification on every use, including after a swap.
+function Mastery.allowed(data: Types.ProfileData, weaponId: string, index: number): boolean
+	local family, slot = Mastery.equipped(data)
+	local required = Mastery.Thresholds[index]
+	if not family or not slot or slot.itemId ~= weaponId or not required then return false end
+	local site = Mastery.Discovery[weaponId]
+	local row = data.Mastery[family]
+	return row ~= nil and row.rank >= required and (index ~= 4 or slot.upgradeLevel >= 1
+		or (site ~= nil and data.DiscoveredLocations[site] == true)
+		or data.DiscoveredLocations["Signature:" .. weaponId] == true)
+end
+
+return Mastery
+]]></string>
+            </Properties>
+          </Item>
         </Item>
-        <Item class="Folder" referent="53">
+        <Item class="Folder" referent="55">
           <Properties>
             <string name="Name">Types</string>
           </Properties>
-          <Item class="ModuleScript" referent="54">
+          <Item class="ModuleScript" referent="56">
             <Properties>
               <string name="Name">DialogueTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -5509,7 +5792,7 @@ return nil
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="55">
+          <Item class="ModuleScript" referent="57">
             <Properties>
               <string name="Name">GameTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -5519,7 +5802,7 @@ local DialogueTypes = require(script.Parent.DialogueTypes)
 
 local ProgressionFlags = require(script.Parent.Parent.Data.ProgressionFlags)
 
-export type StatName = "Vigor" | "Endurance" | "Strength" | "Dexterity" | "Resonance"
+export type StatName = "Vigor" | "Endurance" | "Strength" | "Dexterity" | "Resonance" | "Critical" | "Intelligence"
 
 -- Points invested in each attribute. A new character has zero in all of them.
 export type PlayerStats = {
@@ -5528,6 +5811,8 @@ export type PlayerStats = {
 	Strength: number,
 	Dexterity: number,
 	Resonance: number,
+	Critical: number,
+	Intelligence: number,
 }
 
 -- Walking and sprinting are gaits (see Gait), not combat states: both happen while "Idle".
@@ -5555,7 +5840,7 @@ export type EquipmentSlotName =
 export type ItemCategory =
 	"Weapon" | "Shield" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman" | "Consumable" | "KeyItem" | "Remembrance"
 
-export type Requirements = { Strength: number?, Dexterity: number? }
+export type Requirements = { Strength: number?, Dexterity: number?, Intelligence: number? }
 
 export type WeaponStats = {
 	base: number,
@@ -5584,6 +5869,7 @@ export type ItemDefinition = {
 	requirements: Requirements?,
 	weapon: WeaponStats?,
 	defense: number?,
+	resistance: number?,
 	poise: number?,
 	effects: ItemEffects?,
 	use: UseEffect?, -- consumables
@@ -5614,7 +5900,18 @@ export type DeathMarker = {
 	Exists: boolean,
 }
 
+export type Mastery = { rank: number, xp: number, selected: number }
 export type ProfileData = {
+	ClassId: string,
+	Appearance: string,
+	Baseline: PlayerStats,
+	Unspent: number,
+	Mastery: { [string]: Mastery },
+	MasteryHistory: { [string]: number },
+	Avatar: { [string]: string },
+	Created: boolean,
+	IntroCompleted: boolean,
+	ChapterCompleted: boolean,
 	Progression: ProgressionFlags.Progression,
 	Version: number,
 	StarterGranted: boolean,
@@ -5634,6 +5931,12 @@ export type ProfileData = {
 }
 
 export type DerivedStats = {
+	maxMana: number,
+	artMana: number,
+	magicMultiplier: number,
+	resistance: number,
+	critChance: number,
+	critMultiplier: number,
 	maxHealth: number,
 	maxStamina: number,
 	equipCapacity: number,
@@ -5653,6 +5956,9 @@ export type DerivedStats = {
 
 -- What a client is told about its own profile.
 export type ProfileSnapshot = {
+	revision: number,
+	epoch: number,
+	slot: number,
 	data: ProfileData,
 	derived: DerivedStats,
 }
@@ -5660,6 +5966,7 @@ export type ProfileSnapshot = {
 -- Envelope carried by every client -> server message.
 export type NetworkPacket<T = unknown> = {
 	name: string, -- must match the remote it arrives on
+	epoch: number?,
 	seq: number, -- strictly informational ordering / ack number
 	sentAt: number, -- client clock; never trusted for gameplay
 	payload: T,
@@ -5675,11 +5982,11 @@ return nil
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="56">
+        <Item class="Folder" referent="58">
           <Properties>
             <string name="Name">UI</string>
           </Properties>
-          <Item class="ModuleScript" referent="57">
+          <Item class="ModuleScript" referent="59">
             <Properties>
               <string name="Name">GhostBar</string>
               <string name="Source"><![CDATA[--!strict
@@ -5723,7 +6030,7 @@ return GhostBar
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="58">
+          <Item class="ModuleScript" referent="60">
             <Properties>
               <string name="Name">TouchLayout</string>
               <string name="Source"><![CDATA[--!strict
@@ -5763,11 +6070,11 @@ return TouchLayout
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="59">
+        <Item class="Folder" referent="61">
           <Properties>
             <string name="Name">Util</string>
           </Properties>
-          <Item class="ModuleScript" referent="60">
+          <Item class="ModuleScript" referent="62">
             <Properties>
               <string name="Name">Janitor</string>
               <string name="Source"><![CDATA[--!strict
@@ -5900,7 +6207,7 @@ return Janitor
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="61">
+          <Item class="ModuleScript" referent="63">
             <Properties>
               <string name="Name">Maid</string>
               <string name="Source"><![CDATA[--!strict
@@ -5953,7 +6260,7 @@ return Maid
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="62">
+          <Item class="ModuleScript" referent="64">
             <Properties>
               <string name="Name">Spring</string>
               <string name="Source"><![CDATA[--!strict
@@ -5994,11 +6301,11 @@ return Spring
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="63">
+        <Item class="Folder" referent="65">
           <Properties>
             <string name="Name">World</string>
           </Properties>
-          <Item class="ModuleScript" referent="64">
+          <Item class="ModuleScript" referent="66">
             <Properties>
               <string name="Name">DuneMath</string>
               <string name="Source"><![CDATA[--!strict
@@ -6071,7 +6378,7 @@ return DuneMath
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="65">
+          <Item class="ModuleScript" referent="67">
             <Properties>
               <string name="Name">MonumentShapes</string>
               <string name="Source"><![CDATA[--!strict
@@ -6293,7 +6600,7 @@ return Shapes
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="66">
+          <Item class="ModuleScript" referent="68">
             <Properties>
               <string name="Name">SpatialMath</string>
               <string name="Source"><![CDATA[--!strict
@@ -6372,7 +6679,7 @@ return SpatialMath
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="67">
+          <Item class="ModuleScript" referent="69">
             <Properties>
               <string name="Name">VoxelMesher</string>
               <string name="Source"><![CDATA[--!strict
@@ -6456,7 +6763,7 @@ return VoxelMesher
         </Item>
       </Item>
     </Item>
-    <Item class="ModuleScript" referent="68">
+    <Item class="ModuleScript" referent="70">
       <Properties>
         <string name="Name">StanzaData</string>
         <string name="Source"><![CDATA[--!strict
@@ -6498,23 +6805,23 @@ return StanzaData
       </Properties>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="69">
+  <Item class="ServerScriptService" referent="71">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="70">
+    <Item class="Folder" referent="72">
       <Properties>
         <string name="Name">Ozymandian</string>
       </Properties>
-      <Item class="Folder" referent="71">
+      <Item class="Folder" referent="73">
         <Properties>
           <string name="Name">Server</string>
         </Properties>
-        <Item class="Folder" referent="72">
+        <Item class="Folder" referent="74">
           <Properties>
             <string name="Name">AI</string>
           </Properties>
-          <Item class="ModuleScript" referent="73">
+          <Item class="ModuleScript" referent="75">
             <Properties>
               <string name="Name">BossBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -6649,7 +6956,7 @@ function BossBase.strike(boss: Boss, zone: Types.Zone, blow: Types.Blow, once: {
 		return
 	end
 	local hit: SM.HitInfo = {
-		damage = blow.damage, poise = blow.poise, guard = 24,
+		magic = blow.magic, damage = blow.damage, poise = blow.poise, guard = 24,
 		unblockable = blow.unblockable == true, unparryable = blow.unblockable == true,
 	}
 	-- "outside the ring" only ever means the challengers, never the whole desert
@@ -7088,7 +7395,7 @@ return BossBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="74">
+          <Item class="ModuleScript" referent="76">
             <Properties>
               <string name="Name">BossPhase</string>
               <string name="Source"><![CDATA[--!strict
@@ -7159,7 +7466,7 @@ return BossPhase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="75">
+          <Item class="ModuleScript" referent="77">
             <Properties>
               <string name="Name">BossTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -7182,7 +7489,7 @@ export type Zone = {
 	finish: Vector3?, -- Line
 }
 
-export type Blow = { damage: number, poise: number, unblockable: boolean? }
+export type Blow = { magic: boolean?, damage: number, poise: number, unblockable: boolean? }
 
 export type Move = {
 	name: string,
@@ -7263,11 +7570,11 @@ return nil
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="76">
+          <Item class="Folder" referent="78">
             <Properties>
               <string name="Name">Bosses</string>
             </Properties>
-            <Item class="ModuleScript" referent="77">
+            <Item class="ModuleScript" referent="79">
               <Properties>
                 <string name="Name">AnkhVor</string>
                 <string name="Source"><![CDATA[--!strict
@@ -7630,7 +7937,7 @@ local screech: Types.Move = {
 					player:SetAttribute("OZ_InputLagUntil", now + LAG_SECONDS)
 				end
 			end
-			BossBase.strike(boss, { kind = "Circle", origin = boss.position, radius = 22 }, { damage = 8, poise = 40, unblockable = true })
+			BossBase.strike(boss, { kind = "Circle", origin = boss.position, radius = 22 }, { magic = true, damage = 8, poise = 40, unblockable = true })
 			BossBase.show(boss, { kind = "Screech", position = boss.position, radius = SCREECH_RANGE, duration = LAG_SECONDS })
 		end)
 	end,
@@ -7729,7 +8036,7 @@ local function ambient(boss: Boss, now: number, dt: number)
 					* CFrame.Angles(0, now * (7 - i * 0.6), math.rad(90))
 			end
 			if bite then
-				BossBase.strike(boss, { kind = "Circle", origin = vortex.at, radius = VORTEX_RADIUS }, { damage = 10, poise = 25, unblockable = true })
+				BossBase.strike(boss, { kind = "Circle", origin = vortex.at, radius = VORTEX_RADIUS }, { magic = true, damage = 10, poise = 25, unblockable = true })
 			end
 		end
 	end
@@ -7795,7 +8102,7 @@ return AnkhVor
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="78">
+            <Item class="ModuleScript" referent="80">
               <Properties>
                 <string name="Name">KhemRa</string>
                 <string name="Source"><![CDATA[--!strict
@@ -8256,7 +8563,7 @@ return KhemRa
               </Properties>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="79">
+          <Item class="ModuleScript" referent="81">
             <Properties>
               <string name="Name">FieldBossBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -8750,7 +9057,7 @@ return FieldBossBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="80">
+          <Item class="ModuleScript" referent="82">
             <Properties>
               <string name="Name">VoxelRig</string>
               <string name="Source"><![CDATA[--!strict
@@ -9000,11 +9307,96 @@ return VoxelRig
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="81">
+        <Item class="Folder" referent="83">
           <Properties>
             <string name="Name">Data</string>
           </Properties>
-          <Item class="ModuleScript" referent="82">
+          <Item class="ModuleScript" referent="84">
+            <Properties>
+              <string name="Name">AccountSchema</string>
+              <string name="Source"><![CDATA[--!strict
+-- Slots use string keys so holes serialize as an ordinary dictionary.
+local Shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
+local Types = require(Shared.Types.GameTypes)
+local Classes = require(Shared.Data.ClassDatabase)
+local Formulas = require(Shared.Stats.Formulas)
+local ProfileSchema = require(script.Parent.ProfileSchema)
+local AccountSchema = {}
+export type Account = {
+	Version: number, ActiveSlot: number, Revision: number, MigratedFrom: number,
+	Slots: { [string]: Types.ProfileData },
+}
+
+function AccountSchema.template(): Account
+	return { Version = 4, ActiveSlot = 0, Revision = 0, MigratedFrom = 0, Slots = {} }
+end
+
+local function indexValid(index: number): boolean
+	return index == 1 or index == 2 or index == 3
+end
+
+-- Work on a copy. Never turn an unreadable account into three empty slots.
+function AccountSchema.load(raw: any): Account?
+	if type(raw) ~= "table" or type(raw.Version) ~= "number" or raw.Version % 1 ~= 0 or raw.Version < 1 or raw.Version > 4 then return nil end
+	if raw.Version < 4 then
+		if raw.Slots ~= nil or type(raw.Inventory) ~= "table" or type(raw.Stats) ~= "table" then return nil end
+		local account = AccountSchema.template()
+		local slot = ProfileSchema.clone(raw)
+		slot.ClassId, slot.StarterGranted, slot.Unspent = "Legacy", true, 0
+		slot.Baseline = Classes.baseline("Legacy")
+		slot.Created, slot.IntroCompleted = true, true
+		ProfileSchema.sanitize(slot)
+		account.Slots["1"] = slot
+		account.MigratedFrom, account.ActiveSlot = raw.Version, 1
+		return account
+	end
+	if type(raw.Slots) ~= "table" or type(raw.Revision) ~= "number" or raw.Revision < 0
+		or raw.Revision % 1 ~= 0 or (raw.ActiveSlot ~= 0 and not indexValid(raw.ActiveSlot)) then return nil end
+	local account = ProfileSchema.clone(raw)
+	for key, slot in account.Slots do
+		if key ~= "1" and key ~= "2" and key ~= "3" then return nil end
+		if type(slot) ~= "table" or slot.Version ~= 4 or slot.Created ~= true or type(slot.Inventory) ~= "table"
+			or type(slot.Stats) ~= "table" or (slot.ClassId ~= "Legacy" and not Classes.get(slot.ClassId)) then return nil end
+		ProfileSchema.sanitize(slot)
+	end
+	return account
+end
+
+function AccountSchema.create(account: Account, index: number, id: string, color: string): boolean
+	local preset = Classes.get(id)
+	local key = tostring(index)
+	if not indexValid(index) or account.Slots[key] or not preset or not (Classes.Colors :: any)[color] then return false end
+	local slot = ProfileSchema.template()
+	slot.ClassId, slot.Appearance, slot.IntroCompleted = id, color, false
+	slot.Baseline = Classes.baseline(id)
+	slot.StarterGranted = true
+	for _, item in preset.gear do
+		local entry = ProfileSchema.addItem(slot, item)
+		if not entry or not ProfileSchema.equip(slot, entry.uid) then return false end
+	end
+	if preset.alternate and not ProfileSchema.addItem(slot, preset.alternate) then return false end
+	ProfileSchema.sanitize(slot)
+	local derived = Formulas.derive(slot)
+	if #derived.unmet > 0 or derived.tier == "Overloaded" then return false end
+	account.Slots[key] = slot
+	account.ActiveSlot = index
+	account.Revision += 1
+	return true
+end
+
+function AccountSchema.remove(account: Account, index: number, revision: number): boolean
+	if not indexValid(index) or account.Revision ~= revision or not account.Slots[tostring(index)] then return false end
+	account.Slots[tostring(index)] = nil
+	if account.ActiveSlot == index then account.ActiveSlot = 0 end
+	account.Revision += 1
+	return true
+end
+
+return AccountSchema
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="85">
             <Properties>
               <string name="Name">ProfileSchema</string>
               <string name="Source"><![CDATA[--!strict
@@ -9015,13 +9407,16 @@ local ItemDatabase = require(Shared.Data.ItemDatabase)
 local Formulas = require(Shared.Stats.Formulas)
 local ProgressionFlags = require(Shared.Data.ProgressionFlags)
 
-local VERSION = 3
+local Classes = require(Shared.Data.ClassDatabase)
+local Mastery = require(Shared.Stats.Mastery)
+
+local VERSION = 4
 local FLASK_MAX = 3
 local MAX_STORAGE = 200
 local MAX_ESSENCE = 999999999
 local MAX_STAT = 99
 local DEFAULT_MONOLITH = "Threshold"
-local STATS = { "Vigor", "Endurance", "Strength", "Dexterity", "Resonance" }
+local STATS = Classes.Stats
 
 local ProfileSchema = {}
 ProfileSchema.Version = VERSION
@@ -9030,10 +9425,13 @@ ProfileSchema.DefaultMonolith = DEFAULT_MONOLITH
 function ProfileSchema.template(): Types.ProfileData
 	return {
 		Version = VERSION,
+		ClassId = "Legacy", Appearance = "Ochre", Baseline = Classes.baseline("Legacy"),
+		Created = true, IntroCompleted = true, ChapterCompleted = false,
+		Unspent = 0, Mastery = {}, MasteryHistory = {}, Avatar = {},
 		StarterGranted = false,
 		Progression = ProgressionFlags.template(),
 		NextUid = 1,
-		Stats = { Vigor = 0, Endurance = 0, Strength = 0, Dexterity = 0, Resonance = 0 },
+		Stats = { Vigor = 0, Endurance = 0, Strength = 0, Dexterity = 0, Resonance = 0, Critical = 0, Intelligence = 0 },
 		Level = 1,
 		Essence = 0,
 		CurrentMonolith = DEFAULT_MONOLITH,
@@ -9108,11 +9506,23 @@ function ProfileSchema.sanitize(data: Types.ProfileData)
 	end
 	data.Version = VERSION
 
+	local preset = Classes.get(data.ClassId)
+	-- Valid creation-time baselines stay immutable even if a future preset is rebalanced.
+	local defaults = Classes.baseline(data.ClassId)
+	local baseline = data.Baseline :: any
+	for _, key in STATS do
+		local value = baseline[key]
+		if type(value) ~= "number" or value % 1 ~= 0 or value < 10 or value > 20 then
+			baseline[key] = defaults[key]
+		end
+	end
+	Mastery.repair(data, if preset then preset.primary else nil)
+	data.Unspent = whole(data.Unspent, 0, 0, MAX_STAT * #STATS)
 	local stats = data.Stats :: any
 	for _, name in STATS do
 		stats[name] = whole(stats[name], 0, 0, MAX_STAT)
 	end
-	data.Level = Formulas.level(data.Stats)
+	data.Level = Formulas.level(data.Stats) + data.Unspent
 	data.Essence = whole(data.Essence, 0, 0, MAX_ESSENCE)
 
 	data.FlaskMax = whole(data.FlaskMax, FLASK_MAX, 1, 10)
@@ -9295,6 +9705,13 @@ function ProfileSchema.equip(data: Types.ProfileData, uid: string): (boolean, st
 		end
 		target = if not equipment.Talisman1 then "Talisman1" elseif not equipment.Talisman2 then "Talisman2" else "Talisman1"
 	end
+	if target == "OffHand" then
+		local family = Mastery.equipped(data)
+		if family == "Bow" or family == "Staff" or family == "Catalyst" then return false, "TwoHanded" end
+	elseif item.weapon then
+		local family = item.weapon.class
+		if family == "Bow" or family == "Staff" or family == "Catalyst" then equipment.OffHand = nil end
+	end
 	equipment[target] = uid
 	return true, nil
 end
@@ -9347,6 +9764,17 @@ function ProfileSchema.withdraw(data: Types.ProfileData, uid: string): (boolean,
 	return false, "NotStored"
 end
 
+-- Reassign earned points without refunding Essence or changing the next purchase price.
+function ProfileSchema.respec(data: Types.ProfileData): (boolean, string?)
+	local invested = Formulas.level(data.Stats) - 1
+	if invested == 0 then return false, "NoPoints" end
+	for _, key in STATS do
+		(data.Stats :: any)[key] = 0
+	end
+	data.Unspent += invested
+	return true, nil
+end
+
 -- One attribute point, paid for with BaseCost * Level ^ Exponent essence.
 function ProfileSchema.levelUp(data: Types.ProfileData, stat: string): (boolean, string?)
 	if not table.find(STATS, stat) then
@@ -9356,13 +9784,15 @@ function ProfileSchema.levelUp(data: Types.ProfileData, stat: string): (boolean,
 	if stats[stat] >= MAX_STAT then
 		return false, "Maxed"
 	end
-	local cost = Formulas.levelCost(data.Level)
+	if data.Unspent <= 0 and data.Level >= Classes.Limit then return false, "LevelCap" end
+	local cost = if data.Unspent > 0 then 0 else Formulas.levelCost(data.Level)
 	if data.Essence < cost then
 		return false, "NotEnoughEssence"
 	end
 	data.Essence -= cost
+	data.Unspent = math.max(0, data.Unspent - 1)
 	stats[stat] += 1
-	data.Level = Formulas.level(data.Stats)
+	data.Level = Formulas.level(data.Stats) + data.Unspent
 	return true, nil
 end
 
@@ -9397,7 +9827,7 @@ return ProfileSchema
             </Properties>
           </Item>
         </Item>
-        <Item class="Script" referent="83">
+        <Item class="Script" referent="86">
           <Properties>
             <string name="Name">Main</string>
             <token name="RunContext">0</token>
@@ -9493,11 +9923,11 @@ script.Destroying:Connect(teardown)
 ]]></string>
           </Properties>
         </Item>
-        <Item class="Folder" referent="84">
+        <Item class="Folder" referent="87">
           <Properties>
             <string name="Name">Security</string>
           </Properties>
-          <Item class="ModuleScript" referent="85">
+          <Item class="ModuleScript" referent="88">
             <Properties>
               <string name="Name">AntiExploitGuard</string>
               <string name="Source"><![CDATA[--!strict
@@ -9746,11 +10176,11 @@ return Guard
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="86">
+        <Item class="Folder" referent="89">
           <Properties>
             <string name="Name">Services</string>
           </Properties>
-          <Item class="ModuleScript" referent="87">
+          <Item class="ModuleScript" referent="90">
             <Properties>
               <string name="Name">ArenaBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -9860,7 +10290,7 @@ return ArenaBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="88">
+          <Item class="ModuleScript" referent="91">
             <Properties>
               <string name="Name">BossAIService</string>
               <string name="Source"><![CDATA[--!strict
@@ -10456,7 +10886,7 @@ return BossAIService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="89">
+          <Item class="ModuleScript" referent="92">
             <Properties>
               <string name="Name">BossRig</string>
               <string name="Source"><![CDATA[--!strict
@@ -10588,7 +11018,7 @@ return BossRig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="90">
+          <Item class="ModuleScript" referent="93">
             <Properties>
               <string name="Name">CharacterService</string>
               <string name="Source"><![CDATA[--!strict
@@ -10796,6 +11226,14 @@ local function setup(player: Player)
 end
 
 local function teardown(player: Player)
+	airDashed[player] = nil
+	Guard.forget(player)
+	for _, enemy in EnemyBase.all() do
+		if enemy.combatant then enemy.combatant.contributors[player] = nil end
+	end
+	for _, name in {"OZ_Mana","OZ_MaxMana","OZ_Unlock_dash","OZ_Unlock_airDash","OZ_Region","OzStanzas","OZ_Role"} do
+		player:SetAttribute(name, nil)
+	end
 	local state = states[player]
 	if state then
 		states[player] = nil
@@ -10815,6 +11253,10 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 		return
 	end
 	local intent: SM.Intent = payload.intent
+	if player:GetAttribute("OZ_Resting") and intent ~= "BlockEnd" and intent ~= "SprintEnd" then
+		c.rejected, c.dirty = true, true
+		return
+	end
 	local direction = Guard.direction(payload.dir)
 	c.ack = math.max(c.ack, seq)
 
@@ -10830,6 +11272,11 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 	end
 	local now = os.clock()
 	-- Stun, stagger and recovery reject the packet outright (nothing is buffered).
+	if intent == "Art" and c.derived and (player:GetAttribute("OZ_Mana") or 0) < c.derived.artMana then
+		c.rejected, c.dirty = true, true
+		Bridge.notify(player, {kind="Denied", message="Not enough mana"})
+		return
+	end
 	if not Guard.admit(player, m, intent, now) then
 		c.rejected, c.dirty = true, true
 		return
@@ -10881,6 +11328,8 @@ local function drink(player: Player, c: CombatService.Combatant, m: SM.Machine, 
 	end
 	if m.state == "Drinking" and healed[m] ~= m.seq and now - m.enteredAt >= Config.Flask.healAt then
 		healed[m] = m.seq
+		local maximum = player:GetAttribute("OZ_MaxMana") or 0
+		player:SetAttribute("OZ_Mana", math.min(maximum, (player:GetAttribute("OZ_Mana") or 0) + math.ceil(maximum * 0.35)))
 		c.humanoid.Health = math.min(c.humanoid.MaxHealth, c.humanoid.Health + c.humanoid.MaxHealth * Config.Flask.heal)
 		c.dirty = true
 	end
@@ -10952,7 +11401,7 @@ return CharacterService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="91">
+          <Item class="ModuleScript" referent="94">
             <Properties>
               <string name="Name">CollisionService</string>
               <string name="Source"><![CDATA[--!strict
@@ -11003,11 +11452,11 @@ return CollisionService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="92">
+          <Item class="Folder" referent="95">
             <Properties>
               <string name="Name">Combat</string>
             </Properties>
-            <Item class="ModuleScript" referent="93">
+            <Item class="ModuleScript" referent="96">
               <Properties>
                 <string name="Name">ArenaService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -11386,7 +11835,9 @@ function ArenaService.Start()
 		end
 	end))
 	janitor:Add(DataService.onLoaded(function(player)
+		local epoch = player:GetAttribute("OZ_SlotEpoch")
 		janitor:Add(task.delay(8, function()
+			if epoch ~= player:GetAttribute("OZ_SlotEpoch") then return end
 			for _, arenaId in { "GatesOfDustArena", "BoneDunesArena" } do
 				local record = records[arenaId]
 				if not record then
@@ -11419,7 +11870,7 @@ return ArenaService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="94">
+            <Item class="ModuleScript" referent="97">
               <Properties>
                 <string name="Name">ArenaTypes</string>
                 <string name="Source"><![CDATA[--!strict
@@ -11447,11 +11898,11 @@ return nil
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="95">
+            <Item class="Folder" referent="98">
               <Properties>
                 <string name="Name">Arenas</string>
               </Properties>
-              <Item class="ModuleScript" referent="96">
+              <Item class="ModuleScript" referent="99">
                 <Properties>
                   <string name="Name">ArenaKit</string>
                   <string name="Source"><![CDATA[--!strict
@@ -11483,7 +11934,7 @@ return ArenaKit
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="97">
+              <Item class="ModuleScript" referent="100">
                 <Properties>
                   <string name="Name">BoneDunesArena</string>
                   <string name="Source"><![CDATA[--!strict
@@ -11602,7 +12053,7 @@ return definition
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="98">
+              <Item class="ModuleScript" referent="101">
                 <Properties>
                   <string name="Name">GatesOfDustArena</string>
                   <string name="Source"><![CDATA[--!strict
@@ -11734,7 +12185,7 @@ return definition
               </Item>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="99">
+          <Item class="ModuleScript" referent="102">
             <Properties>
               <string name="Name">CombatService</string>
               <string name="Source"><![CDATA[--!strict
@@ -11754,6 +12205,7 @@ local Factions = require(Shared.Multiplayer.Factions)
 local LagCompensation = require(Shared.Multiplayer.LagCompensation)
 local Formulas = require(Shared.Stats.Formulas)
 local StoryConfig = require(Shared.Config.StoryConfig)
+local MasteryService = require(script.Parent.MasteryService)
 local Guard = require(script.Parent.Parent.Security.AntiExploitGuard)
 
 export type Combatant = {
@@ -11774,6 +12226,7 @@ export type Combatant = {
 	history: LagCompensation.History,
 	reach: number,
 	damageMultiplier: number,
+	derived: Types.DerivedStats?,
 	contributors: { [Player]: boolean }, -- everyone who damaged this enemy
 	hits: { [Model]: boolean }, -- whitelist: one registration per target per swing
 	swingId: number,
@@ -11996,6 +12449,13 @@ function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: S
 			hit.damage *= scale
 		end
 	end
+	local initial = victim.humanoid.Health
+	local function credit()
+		local owner, stats = attacker.player, attacker.derived
+		if owner and stats and not victim.player then
+			MasteryService.record(victim.model, victim.humanoid, owner, stats.weaponClass, initial - victim.humanoid.Health)
+		end
+	end
 	local where = position or (victim.root.Position + Vector3.new(0, 1, 0))
 	local now = os.clock()
 	if attacker.machine then
@@ -12009,6 +12469,7 @@ function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: S
 	end
 	if victim.receive then
 		victim.receive(attacker, hit, heavy, where)
+		credit()
 		return
 	end
 	local m = victim.machine
@@ -12021,10 +12482,11 @@ function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: S
 	local facing = Hitbox.isFacing(victim.root, attacker.root.Position, Config.Block.arc)
 	local shield = victim.shield and victim.model:FindFirstChild("OzShield") ~= nil
 	local outcome, damage = SM.resolveHit(m, hit, now, facing, ping, shield)
-	damage = Formulas.mitigate(damage, victim.defense)
+	damage = Formulas.mitigate(damage, if hit.magic and victim.derived then victim.derived.resistance else victim.defense)
 
 	if damage > 0 then
 		victim.humanoid:TakeDamage(damage)
+		credit()
 	end
 	victim.dirty = true
 
@@ -12050,6 +12512,73 @@ function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: S
 	end
 end
 
+local function committedHit(c: Combatant, other: Combatant, hit: SM.HitInfo, heavy: boolean, point: Vector3, action: string)
+	local stats = c.derived
+	if stats and action ~= "Rebuke" and action ~= "Riposte" and other.model:GetAttribute("OZ_BossState") ~= "Staggered"
+		and math.random() < stats.critChance then
+		hit = table.clone(hit)
+		hit.damage = math.floor(hit.damage * stats.critMultiplier)
+	end
+	CombatService.dealDamage(c, other, hit, heavy, point)
+end
+
+-- Server-owned starter shots. Aim follows the character (lock-on turns it); never accept a target ID.
+local function shoot(c: Combatant, family: string, hit: SM.HitInfo, action: string)
+	local start = c.root.Position + Vector3.new(0, 0.55, 0)
+	local forward = c.root.CFrame.LookVector
+	local dir, best = forward, 0.965
+	local ignore = CombatService.allModels()
+	for _, other in combatants do
+		if other.player or other.humanoid.Health <= 0 or not CombatService.canDamage(c, other) then continue end
+		local delta = other.root.Position - start
+		if delta.Magnitude < 0.1 or delta.Magnitude > 85 then continue end
+		local dot = forward:Dot(delta.Unit)
+		if dot > best and Hitbox.hasLineOfSight(start, other.root.Position, ignore) then
+			best, dir = dot, delta.Unit
+		end
+	end
+	local bolt = Instance.new("Part")
+	bolt.Name = "OzShot"
+	bolt.Size = if family == "Bow" then Vector3.new(0.09,0.09,2.5) else Vector3.new(0.38,0.38,1.4)
+	bolt.Color = if family == "Staff" then Color3.fromRGB(110,214,255) else Color3.fromRGB(255,176,70)
+	bolt.Material = Enum.Material.Neon
+	bolt.Anchored, bolt.CanCollide, bolt.CanQuery, bolt.CanTouch = true, false, false, false
+	bolt.CFrame = CFrame.lookAt(start, start + dir)
+	bolt.Parent = workspace
+	local traveled = 0
+	local conn: RBXScriptConnection
+	local function stop()
+		conn:Disconnect()
+		bolt:Destroy()
+	end
+	conn = RunService.Heartbeat:Connect(function(dt)
+		if not bolt.Parent or combatants[c.model] ~= c or c.humanoid.Health <= 0 then stop() return end
+		local from = start + dir * traveled
+		local distance = math.min(85 - traveled, dt * 108)
+		local target: Combatant? = nil
+		local nearest = distance
+		for _, other in combatants do
+			if other.player or other.humanoid.Health <= 0 or not CombatService.canDamage(c, other) then continue end
+			local delta = other.root.Position - from
+			local t = math.clamp(delta:Dot(dir), 0, nearest)
+			local radius = math.clamp(other.root.Size.Magnitude * 0.5, 2.2, 6)
+			if (delta - dir * t).Magnitude <= radius then target, nearest = other, t end
+		end
+		local point = from + dir * nearest
+		local exclude = CombatService.allModels()
+		if not Hitbox.hasLineOfSight(from, point, exclude) then stop() return end
+		if target then
+			stop()
+			if Hitbox.hasLineOfSight(from, target.root.Position, exclude) then
+				committedHit(c, target, hit, false, point, action)
+			end
+			return
+		end
+		traveled += distance
+		if traveled >= 85 then stop() else bolt.CFrame = CFrame.lookAt(point, point + dir) end
+	end)
+end
+
 local function resolveSwing(c: Combatant, m: SM.Machine, now: number, dt: number)
 	if m.swingId ~= c.swingId then
 		c.swingId = m.swingId
@@ -12058,10 +12587,27 @@ local function resolveSwing(c: Combatant, m: SM.Machine, now: number, dt: number
 	end
 	local alpha = SM.activeAlpha(m, now, dt)
 	local action = m.action
-	if not alpha or not action or c.sweptTo >= 1 then
+	if not alpha or alpha <= 0 or not action or c.sweptTo >= 1 then
 		return
 	end
 	local attack = Config.Attacks[action]
+	local stats = c.derived
+	if stats and action == m.art then
+		local family = stats.weaponClass
+		local cost = stats.artMana
+		if c.sweptTo == 0 and cost > 0 and c.player then
+			local mana = c.player:GetAttribute("OZ_Mana") or 0
+			if mana < cost then c.sweptTo = 1 return end
+			c.player:SetAttribute("OZ_Mana", mana - cost)
+		end
+		if family == "Bow" or family == "Staff" or family == "Catalyst" then
+			c.sweptTo = 1
+			local scale = if family == "Bow" then stats.damageMultiplier else stats.magicMultiplier
+			shoot(c, family, { damage = math.floor(29 * scale), poise = 15 * c.impact, guard = 10,
+				magic = family ~= "Bow", unblockable = false, unparryable = false }, action)
+			return
+		end
+	end
 	-- Other players hear the cut when the blade starts moving. A cancelled
 	-- windup stays silent and the owner already plays the predicted swing.
 	if c.sweptTo == 0 and alpha > 0 then
@@ -12092,6 +12638,9 @@ local function resolveSwing(c: Combatant, m: SM.Machine, now: number, dt: number
 		unparryable = false,
 	}
 
+	if stats and stats.weaponClass == "Mace" and action == m.art then
+		hit.damage = math.floor(hit.damage * 0.8 + 12 * stats.magicMultiplier)
+	end
 	local ignore = CombatService.allModels()
 	for model, part in found do
 		local other = combatants[model]
@@ -12108,7 +12657,7 @@ local function resolveSwing(c: Combatant, m: SM.Machine, now: number, dt: number
 		end
 		c.hits[model] = true
 		local contact = part.Position:Lerp(c.root.Position, math.min(0.5, 1.5 / math.max(1, (part.Position - c.root.Position).Magnitude)))
-		CombatService.dealDamage(c, other, hit, attack.heavy, contact)
+		committedHit(c, other, hit, attack.heavy, contact, action)
 		if not SM.isAttacking(m) then
 			return -- interrupted by a parry
 		end
@@ -12212,7 +12761,7 @@ return CombatService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="100">
+          <Item class="ModuleScript" referent="103">
             <Properties>
               <string name="Name">DataService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12229,6 +12778,7 @@ local Bridge = require(Shared.Network.NetworkBridge)
 local Formulas = require(Shared.Stats.Formulas)
 local Janitor = require(Shared.Util.Janitor)
 local ProfileSchema = require(script.Parent.Parent.Data.ProfileSchema)
+local Account = require(script.Parent.Parent.Data.AccountSchema)
 local ProfileService = require(script.Parent.Parent.Vendor.ProfileService)
 
 local STORE = "OzymandianPlayers_v1"
@@ -12243,6 +12793,18 @@ local loading: { [Player]: boolean } = {}
 local listeners: { [string]: { Listener } } = { loaded = {}, changed = {}, releasing = {} }
 
 local DataService = {}
+local returnAllowed: ((Player) -> boolean)? = nil
+function DataService.setReturnGuard(guard: (Player) -> boolean)
+	returnAllowed = guard
+end
+local selected: { [Player]: { slot: number, epoch: number } } = {}
+local pending: { [Player]: { index: number, revision: number, nonce: number, expires: number } } = {}
+local writing: { [Player]: boolean } = {}
+local serial = 0
+local function nextId(): number
+	serial += 1
+	return serial
+end
 
 local function fire(kind: string, player: Player)
 	for _, listener in table.clone(listeners[kind]) do
@@ -12275,7 +12837,8 @@ end
 -- The live table. Read only: write through DataService.update.
 function DataService.peek(player: Player): Types.ProfileData?
 	local profile = sessions[player]
-	return if profile then profile.Data else nil
+	local pick = selected[player]
+	return if profile and pick then profile.Data.Slots[tostring(pick.slot)] else nil
 end
 
 function DataService.snapshot(player: Player): Types.ProfileSnapshot?
@@ -12284,7 +12847,8 @@ function DataService.snapshot(player: Player): Types.ProfileSnapshot?
 		return nil
 	end
 	local copy = ProfileSchema.clone(data)
-	return { data = copy, derived = Formulas.derive(copy) }
+	local pick = selected[player]
+	return { data = copy, derived = Formulas.derive(copy), slot = pick.slot, epoch = pick.epoch, revision = sessions[player].Data.Revision }
 end
 
 local function sync(player: Player)
@@ -12301,18 +12865,19 @@ function DataService.update(player: Player, mutate: (Types.ProfileData) -> boole
 	if not profile or not profile:IsActive() then
 		return false
 	end
-	local data = profile.Data
+	local data = DataService.peek(player)
+	if not data then return false end
 	local draft = ProfileSchema.clone(data)
 	local ok, commit = pcall(mutate, draft)
 	if not ok then
 		warn(`[DataService] update for {player.Name} failed: {commit}`)
 		return false
 	end
-	if commit ~= true then
+	if commit ~= true or DataService.peek(player) ~= data or not profile:IsActive() then
 		return false
 	end
 	ProfileSchema.sanitize(draft)
-	-- keep the table identity: ProfileService saves profile.Data itself
+	profile.Data.Revision += 1
 	for key, value in draft :: any do
 		data[key] = value
 	end
@@ -12321,11 +12886,22 @@ function DataService.update(player: Player, mutate: (Types.ProfileData) -> boole
 	return true
 end
 
+function DataService.revision(player: Player): number
+	return if sessions[player] then sessions[player].Data.Revision else -1
+end
+
+local function closeCharacter(player: Player)
+	if not selected[player] then return end
+	player:SetAttribute("OZ_SlotEpoch", nil)
+	selected[player] = nil
+	fire("releasing", player)
+end
+
 local function release(player: Player)
 	local profile = sessions[player]
 	if profile then
-		fire("releasing", player)
-		sessions[player] = nil
+		closeCharacter(player)
+		sessions[player], pending[player], writing[player] = nil, nil, nil
 		profile:Release()
 	end
 end
@@ -12346,20 +12922,20 @@ local function load(player: Player)
 		player:Kick("Your data could not be loaded. Nothing was changed; please rejoin.")
 		return
 	end
-	if ProfileSchema.isFromFuture(profile.Data) then
+	-- Reconcile would insert empty Slots into a v3 save before migration.
+	local readable, account = pcall(Account.load, profile.Data)
+	if not readable or not account then
 		profile:Release()
-		player:Kick("Your save is from a newer version of the game. Please rejoin.")
+		player:Kick("Unable to safely read this save. Your characters have been preserved.")
 		return
 	end
 	profile:AddUserId(player.UserId)
-	profile:Reconcile() -- fills fields added since this profile was written
-	ProfileSchema.sanitize(profile.Data)
-	ProfileSchema.grantStarter(profile.Data)
+	profile.Data = account
 	profile:ListenToRelease(function()
 		-- another server took the session lock (or we released it ourselves)
 		if sessions[player] == profile then
-			fire("releasing", player)
-			sessions[player] = nil
+			closeCharacter(player)
+			sessions[player], pending[player], writing[player] = nil, nil, nil
 			player:Kick("Your save was opened elsewhere.")
 		end
 	end)
@@ -12369,18 +12945,115 @@ local function load(player: Player)
 		return
 	end
 	sessions[player] = profile
+end
+
+local function roster(account: Account.Account): any
+	local cards = {}
+	for i = 1, 3 do
+		local slot = account.Slots[tostring(i)]
+		if slot then
+			table.insert(cards, { slot = i, class = slot.ClassId, color = slot.Appearance, level = slot.Level,
+				essence = slot.Essence, shrine = slot.CurrentMonolith })
+		end
+	end
+	return { ok = true, cards = cards, active = account.ActiveSlot, revision = account.Revision }
+end
+
+-- Save schedules a write. Only an echoed tag confirms durable creation/deletion.
+local function persist(player: Player, profile: any, draft: Account.Account): boolean
+	writing[player] = true
+	local tag = tostring(draft.Revision)
+	profile.Data = draft
+	local ok, saved = pcall(function()
+		profile:SetMetaTag("CharacterRevision", tag)
+		for _ = 1, 3 do
+			profile:Save()
+			for _ = 1, 40 do
+				if sessions[player] ~= profile or not profile:IsActive() then return false end
+				if profile.MetaData.MetaTagsLatest.CharacterRevision == tag then return true end
+				task.wait(0.2)
+			end
+		end
+		return false
+	end)
+	writing[player] = nil
+	if not ok or not saved then
+		if sessions[player] == profile then
+			release(player)
+			player:Kick("Save confirmation delayed. Rejoin to reload your character list.")
+		end
+		return false
+	end
+	return true
+end
+
+local function rosterRequest(player: Player, request: any): any
+	local profile = sessions[player]
+	if not profile or not profile:IsActive() or writing[player] then return {ok=false, error="Loading"} end
+	local account: Account.Account = profile.Data
+	local action = request.action
+	if action == "List" then return roster(account) end
+	if request.revision ~= account.Revision then return {ok=false, error="StaleCharacter"} end
+	if action == "Return" then
+		if not selected[player] or not returnAllowed or not returnAllowed(player) or not player:GetAttribute("OZ_Resting") or player:GetAttribute("OZ_Arena")
+			or player:GetAttribute("OZ_Role") ~= "Solo" then return {ok=false, error="NotResting"} end
+		local character = player.Character
+		local hum = character and character:FindFirstChildOfClass("Humanoid")
+		if not hum or hum.Health <= 0 then return {ok=false, error="Dead"} end
+		closeCharacter(player)
+		if character then
+			player.Character = nil
+			character:Destroy()
+		end
+		account.Revision += 1
+		return roster(account)
+	end
+	if selected[player] or not request.slot then return {ok=false, error="Unavailable"} end
+	local index = request.slot
+	local slot = account.Slots[tostring(index)]
+	local check = pending[player]
+	pending[player] = nil
+	if action == "Delete" and slot then
+		local nonce = nextId()
+		pending[player] = {index=index, revision=account.Revision, nonce=nonce, expires=os.clock()+20}
+		return {ok=true, confirm=nonce}
+	elseif action == "Confirm" then
+		if not check or check.index ~= index or check.nonce ~= request.confirm or check.expires < os.clock()
+			or check.revision ~= account.Revision then return {ok=false, error="Expired"} end
+		local draft = ProfileSchema.clone(account)
+		if not Account.remove(draft, index, request.revision) or not persist(player, profile, draft) then
+			return {ok=false, error="Unavailable"}
+		end
+		return roster(draft)
+	elseif action == "Create" and not slot and request.class and request.color then
+		local draft = ProfileSchema.clone(account)
+		if not Account.create(draft, index, request.class, request.color) or not persist(player, profile, draft) then
+			return {ok=false, error="Unavailable"}
+		end
+		account = draft
+	elseif action == "Continue" and slot then
+		account.ActiveSlot = index
+		account.Revision += 1
+	else
+		return {ok=false, error="Unavailable"}
+	end
+	local epoch = nextId()
+	selected[player] = {slot=index, epoch=epoch}
+	player:SetAttribute("OZ_SlotEpoch", epoch)
 	fire("loaded", player)
 	sync(player)
+	return {ok=true, epoch=epoch}
 end
 
 function DataService.Init()
 	local name = if RunService:IsStudio() then STUDIO_STORE else STORE
 	-- With Studio API access disabled, ProfileService switches to an in-memory store by itself.
-	store = (ProfileService :: any).GetProfileStore(name, ProfileSchema.template())
+	store = (ProfileService :: any).GetProfileStore(name, Account.template())
 end
 
 function DataService.Start()
 	Bridge.handleGetProfile(DataService.snapshot)
+	Bridge.handle("Roster", rosterRequest)
 	janitor:Add(Players.PlayerAdded:Connect(load))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		release(player)
@@ -12402,7 +13075,7 @@ return DataService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="101">
+          <Item class="ModuleScript" referent="104">
             <Properties>
               <string name="Name">DeathDropService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12550,7 +13223,7 @@ return DeathDropService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="102">
+          <Item class="ModuleScript" referent="105">
             <Properties>
               <string name="Name">DiscoveryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12639,7 +13312,7 @@ return DiscoveryService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="103">
+          <Item class="ModuleScript" referent="106">
             <Properties>
               <string name="Name">DummyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12738,7 +13411,7 @@ return DummyService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="104">
+          <Item class="ModuleScript" referent="107">
             <Properties>
               <string name="Name">EndingService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13089,7 +13762,7 @@ return EndingService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="105">
+          <Item class="ModuleScript" referent="108">
             <Properties>
               <string name="Name">EnemyBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -13217,6 +13890,10 @@ local function spawnInto(enemy: Enemy)
 		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	end)
 	model.Parent = workspace
+	if spec.mobile or spec.persistentDeath then
+		local at = enemy.home.Position
+		model:SetAttribute("OZ_MasterySource", `{spec.name}/{math.round(at.X)}/{math.round(at.Z)}`)
+	end
 	local c = CombatService.register(model, nil)
 	if not c then
 		return
@@ -13457,7 +14134,7 @@ return EnemyBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="106">
+          <Item class="ModuleScript" referent="109">
             <Properties>
               <string name="Name">EnemyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13508,7 +14185,7 @@ return EnemyService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="107">
+          <Item class="ModuleScript" referent="110">
             <Properties>
               <string name="Name">InteractionService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13630,7 +14307,7 @@ return InteractionService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="108">
+          <Item class="ModuleScript" referent="111">
             <Properties>
               <string name="Name">InventoryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13643,6 +14320,7 @@ local Config = require(Shared.Config.CombatConfig)
 local Types = require(Shared.Types.GameTypes)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Formulas = require(Shared.Stats.Formulas)
+local Classes = require(Shared.Data.ClassDatabase)
 local SM = require(Shared.Combat.CharacterStateMachine)
 local ItemDatabase = require(Shared.Data.ItemDatabase)
 local ItemLore = require(Shared.Data.ItemLoreDatabase)
@@ -13666,6 +14344,10 @@ function InventoryService.recalculate(player: Player, heal: boolean?)
 		return
 	end
 	local derived = Formulas.derive(data)
+	player:SetAttribute("OZ_MaxMana", derived.maxMana)
+	player:SetAttribute("OZ_ArtMana", derived.artMana)
+	local mana = player:GetAttribute("OZ_Mana")
+	player:SetAttribute("OZ_Mana", if heal or not mana then derived.maxMana else math.min(mana, derived.maxMana))
 	player:SetAttribute("OZ_Tier", derived.tier)
 	player:SetAttribute("OZ_MaxStamina", derived.maxStamina)
 	player:SetAttribute("OZ_Weight", derived.equipWeight)
@@ -13686,6 +14368,7 @@ function InventoryService.recalculate(player: Player, heal: boolean?)
 	m.maxPoise = derived.maxPoise
 	m.poise = math.min(m.poise, derived.maxPoise)
 	m.flask = data.FlaskCharges
+	c.derived = derived
 	c.damageMultiplier = derived.damageMultiplier
 	c.impact = if derived.weaponMet then 1 else Formulas.UnmetEffectiveness
 	c.defense = derived.defense
@@ -13702,6 +14385,14 @@ function InventoryService.recalculate(player: Player, heal: boolean?)
 	end
 	c.dirty = true
 
+	local palette = (Classes.Colors :: any)[data.Appearance] or Classes.Colors.Ochre
+	local worn: {[string]: string} = {}
+	for _, item in data.Inventory do
+		for key, uid in data.Equipment :: any do
+			if uid == item.uid then worn[key] = item.itemId end
+		end
+	end
+	WeaponBuilder.dress(c.model, worn, Color3.fromRGB(palette[1], palette[2], palette[3]))
 	local shield = c.model:FindFirstChild("OzShield")
 	local wanted = data.Equipment.OffHand ~= nil
 	if shield and not wanted then
@@ -13861,7 +14552,7 @@ return InventoryService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="109">
+          <Item class="ModuleScript" referent="112">
             <Properties>
               <string name="Name">LevelingService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13876,14 +14567,26 @@ local ProfileSchema = require(script.Parent.Parent.Data.ProfileSchema)
 local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
 
+local CombatService = require(script.Parent.CombatService)
+local Config = require(Shared.Config.CombatConfig)
 local LevelingService = {}
 
 function LevelingService.levelUp(player: Player, stat: string): Types.RequestResult
+	local c = CombatService.combatantOf(player)
+	if not c or not c.machine or c.humanoid.Health <= 0 or c.machine.state ~= "Idle" or c.session
+		or player:GetAttribute("OZ_Arena") or os.clock() - c.machine.lastCombat < Config.CombatTimeout then
+		return { ok = false, error = "InCombat" }
+	end
 	if player:GetAttribute("OZ_Resting") == nil then
 		return { ok = false, error = "NotResting" }
 	end
 	local reason: string? = "Unavailable"
 	local applied = DataService.update(player, function(data)
+		if stat == "Respec" then
+			local ok, why = ProfileSchema.respec(data)
+			reason = why
+			return ok
+		end
 		local ok, why = ProfileSchema.levelUp(data, stat)
 		reason = why
 		return ok
@@ -13897,6 +14600,7 @@ end
 
 function LevelingService.Start()
 	Bridge.handle("LevelUp", function(player: Player, payload: any)
+		if payload.revision ~= DataService.revision(player) then return {ok=false, error="StaleCharacter"} end
 		return LevelingService.levelUp(player, payload.stat)
 	end)
 end
@@ -13907,7 +14611,7 @@ return LevelingService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="110">
+          <Item class="ModuleScript" referent="113">
             <Properties>
               <string name="Name">LoreService</string>
               <string name="Source"><![CDATA[--!strict
@@ -14026,7 +14730,69 @@ return LoreService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="111">
+          <Item class="ModuleScript" referent="114">
+            <Properties>
+              <string name="Name">MasteryService</string>
+              <string name="Source"><![CDATA[--!strict
+local Shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
+local Mastery = require(Shared.Stats.Mastery)
+local Bridge = require(Shared.Network.NetworkBridge)
+local Data = require(script.Parent.DataService)
+
+-- Damage credit belongs to one life of a target and one activation of the player's slot.
+type Credit = { epoch: number, family: string, damage: number, last: number }
+local credit: {[Model]: {[Player]: Credit}} = setmetatable({}, { __mode = "k" }) :: any
+local Service = {}
+
+function Service.record(model: Model, humanoid: Humanoid, player: Player, family: string, amount: number)
+	local source = model:GetAttribute("OZ_MasterySource")
+	local epoch = player:GetAttribute("OZ_SlotEpoch")
+	if not source or not epoch or amount <= 0 then return end
+	local now = os.clock()
+	local ledger = credit[model] or {}
+	credit[model] = ledger
+	local row = ledger[player]
+	if not row or row.epoch ~= epoch or row.family ~= family or now - row.last > 25 then
+		row = { epoch = epoch, family = family, damage = 0, last = now }
+		ledger[player] = row
+	end
+	row.damage += amount
+	row.last = now
+	if humanoid.Health > 0 then return end
+	credit[model] = nil
+	local boss = model:GetAttribute("OZ_StoryBoss") ~= nil
+	local amountXP = if boss then 180 else 32
+	local stamp = os.time()
+	for actor, entry in ledger do
+		if actor:GetAttribute("OZ_SlotEpoch") ~= entry.epoch or now - entry.last > 25
+			or entry.damage < humanoid.MaxHealth * 0.08 then continue end
+		local changed = Data.update(actor, function(draft)
+			local history = draft.MasteryHistory
+			-- Persist cooldowns through rest, streaming and rejoin. Count one reward per target.
+			local recent = 0
+			for id, time in history do
+				if type(time) ~= "number" or stamp - time >= 600 then
+					history[id] = nil
+				elseif stamp - time < 60 then
+					recent += 1
+				end
+			end
+			if history[source] or (not boss and recent >= 8) then return false end
+			if not Mastery.earn(draft, entry.family, amountXP) then return false end
+			history[source] = stamp
+			return true
+		end)
+		if changed then
+			Bridge.notify(actor, { kind = "Essence", message = `{entry.family} mastery  +{amountXP} XP` })
+		end
+	end
+end
+
+return Service
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="115">
             <Properties>
               <string name="Name">MonolithService</string>
               <string name="Source"><![CDATA[--!strict
@@ -14092,7 +14858,8 @@ function MonolithService.rest(player: Player, monolithId: string): boolean
 	local c = CombatService.combatantOf(player)
 	local monolith = Progression.monolith(monolithId)
 	local data = DataService.peek(player)
-	if not c or not c.machine or not data or c.humanoid.Health <= 0 or monolith.id ~= monolithId or not near(c, monolith) then
+	if not c or not c.machine or c.machine.state ~= "Idle" or not data or c.humanoid.Health <= 0
+		or player:GetAttribute("OZ_Arena") or monolith.id ~= monolithId or not near(c, monolith) then
 		return false
 	end
 	if c.session then
@@ -14177,7 +14944,7 @@ function MonolithService.mapTravel(player: Player, monolithId: string): Types.Re
 		player:RequestStreamAroundAsync(Vector3.new(monolith.x, 4, monolith.z), 5)
 	end)
 	-- the request yields: make sure nothing changed in the meantime
-	if CombatService.combatantOf(player) ~= c or c.session or player:GetAttribute("OZ_Arena")
+	if DataService.peek(player) ~= data or CombatService.combatantOf(player) ~= c or c.session or player:GetAttribute("OZ_Arena")
 		or c.humanoid.Health <= 0 or os.clock() - c.machine.lastCombat < Config.CombatTimeout then
 		return { ok = false, error = "InCombat" }
 	end
@@ -14250,6 +15017,14 @@ local function step()
 end
 
 function MonolithService.Start()
+	DataService.setReturnGuard(function(player)
+		local c = CombatService.combatantOf(player)
+		local id = player:GetAttribute("OZ_Resting")
+		return c ~= nil and c.machine ~= nil and c.machine.state == "Idle" and c.session == nil
+			and os.clock() - c.machine.lastCombat >= Config.CombatTimeout
+			and resting[player] ~= nil and c.humanoid.Health >= resting[player]
+			and type(id) == "string" and Release.monolith(id) and near(c, Progression.monolith(id))
+	end)
 	local folder = Instance.new("Folder")
 	folder.Name = "Monoliths"
 	folder.Parent = workspace
@@ -14259,6 +15034,7 @@ function MonolithService.Start()
 			build(folder, monolith)
 		end
 	end
+	janitor:Add(DataService.onReleasing(MonolithService.leave))
 	janitor:Add(RunService.Heartbeat:Connect(step))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		resting[player] = nil
@@ -14284,7 +15060,7 @@ return MonolithService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="112">
+          <Item class="ModuleScript" referent="116">
             <Properties>
               <string name="Name">MonumentBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -14446,7 +15222,7 @@ return MonumentBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="113">
+          <Item class="ModuleScript" referent="117">
             <Properties>
               <string name="Name">MultiplayerService</string>
               <string name="Source"><![CDATA[--!strict
@@ -14838,6 +15614,7 @@ function MultiplayerService.Start()
 	Bridge.handle("Multiplayer", function(player: Player, payload: any)
 		return ACTIONS[payload.action](player)
 	end)
+	janitor:Add(DataService.onReleasing(removeSign))
 	janitor:Add(CharacterService.onDeath(onDeath))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		MultiplayerService.leave(player)
@@ -14861,11 +15638,11 @@ return MultiplayerService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="114">
+          <Item class="Folder" referent="118">
             <Properties>
               <string name="Name">OpenWorld</string>
             </Properties>
-            <Item class="ModuleScript" referent="115">
+            <Item class="ModuleScript" referent="119">
               <Properties>
                 <string name="Name">BiomeService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15059,7 +15836,7 @@ return BiomeService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="116">
+            <Item class="ModuleScript" referent="120">
               <Properties>
                 <string name="Name">SpatialGridService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15434,7 +16211,7 @@ return SpatialGridService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="117">
+            <Item class="ModuleScript" referent="121">
               <Properties>
                 <string name="Name">WeatherService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15693,11 +16470,11 @@ return WeatherService
               </Properties>
             </Item>
           </Item>
-          <Item class="Folder" referent="118">
+          <Item class="Folder" referent="122">
             <Properties>
               <string name="Name">Progression</string>
             </Properties>
-            <Item class="ModuleScript" referent="119">
+            <Item class="ModuleScript" referent="123">
               <Properties>
                 <string name="Name">ProgressionService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -16004,6 +16781,7 @@ function ProgressionService.Start()
 	ProgressionService.refreshRegions()
 	janitor:Add(DataService.onLoaded(changed))
 	janitor:Add(DataService.onChanged(changed))
+	janitor:Add(DataService.onReleasing(function(player) sent[player] = nil end))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		sent[player] = nil
 	end))
@@ -16019,7 +16797,7 @@ return ProgressionService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="120">
+            <Item class="ModuleScript" referent="124">
               <Properties>
                 <string name="Name">RegionGates</string>
                 <string name="Source"><![CDATA[--!strict
@@ -16116,7 +16894,7 @@ return RegionGates
               </Properties>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="121">
+          <Item class="ModuleScript" referent="125">
             <Properties>
               <string name="Name">QuestService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16750,7 +17528,12 @@ function QuestService.Start()
 		end), nil, "return" .. player.UserId)
 	end))
 	janitor:Add(DataService.onChanged(publish))
-	janitor:Add(DataService.onReleasing(dismiss))
+	janitor:Add(DataService.onReleasing(function(player)
+		dismiss(player)
+		conversations[player] = nil
+		janitor:Remove("return" .. player.UserId)
+		janitor:Remove("invade" .. player.UserId)
+	end))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		conversations[player] = nil
 		dismiss(player)
@@ -16777,7 +17560,7 @@ return QuestService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="122">
+          <Item class="ModuleScript" referent="126">
             <Properties>
               <string name="Name">TerrainBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -16880,7 +17663,7 @@ return TerrainBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="123">
+          <Item class="ModuleScript" referent="127">
             <Properties>
               <string name="Name">ValidationService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16958,7 +17741,7 @@ return ValidationService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="124">
+          <Item class="ModuleScript" referent="128">
             <Properties>
               <string name="Name">WardenService</string>
               <string name="Source"><![CDATA[--!strict
@@ -17439,7 +18222,7 @@ return WardenService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="125">
+          <Item class="ModuleScript" referent="129">
             <Properties>
               <string name="Name">WorldObjectService</string>
               <string name="Source"><![CDATA[--!strict
@@ -17723,6 +18506,7 @@ function WorldObjectService.Start()
 			openDoor()
 		end
 	end))
+	janitor:Add(DataService.onReleasing(function(player) spoken[player] = nil end))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		spoken[player] = nil
 	end))
@@ -17742,11 +18526,11 @@ return WorldObjectService
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="126">
+        <Item class="Folder" referent="130">
           <Properties>
             <string name="Name">Vendor</string>
           </Properties>
-          <Item class="StringValue" referent="127">
+          <Item class="StringValue" referent="131">
             <Properties>
               <string name="Name">ProfileService.LICENSE</string>
               <string name="Value"><![CDATA[                                 Apache License
@@ -17953,7 +18737,7 @@ return WorldObjectService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="128">
+          <Item class="ModuleScript" referent="132">
             <Properties>
               <string name="Name">ProfileService</string>
               <string name="Source">-- local Madwork = _G.Madwork
@@ -20376,28 +21160,28 @@ return ProfileService</string>
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="129">
+  <Item class="StarterPlayer" referent="133">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <token name="DevTouchMovementMode">6</token>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="130">
+    <Item class="StarterPlayerScripts" referent="134">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="131">
+      <Item class="Folder" referent="135">
         <Properties>
           <string name="Name">Ozymandian</string>
         </Properties>
-        <Item class="Folder" referent="132">
+        <Item class="Folder" referent="136">
           <Properties>
             <string name="Name">Client</string>
           </Properties>
-          <Item class="Folder" referent="133">
+          <Item class="Folder" referent="137">
             <Properties>
               <string name="Name">Controllers</string>
             </Properties>
-            <Item class="ModuleScript" referent="134">
+            <Item class="ModuleScript" referent="138">
               <Properties>
                 <string name="Name">AnimationController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -20739,7 +21523,7 @@ return AnimationController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="135">
+            <Item class="ModuleScript" referent="139">
               <Properties>
                 <string name="Name">AtmosphereController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -20869,7 +21653,7 @@ return AtmosphereController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="136">
+            <Item class="ModuleScript" referent="140">
               <Properties>
                 <string name="Name">BossAnimator</string>
                 <string name="Source"><![CDATA[--!strict
@@ -21011,7 +21795,7 @@ return BossAnimator
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="137">
+            <Item class="ModuleScript" referent="141">
               <Properties>
                 <string name="Name">CameraController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -21109,7 +21893,7 @@ return CameraController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="138">
+            <Item class="ModuleScript" referent="142">
               <Properties>
                 <string name="Name">CharacterController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -21185,7 +21969,7 @@ end
 
 local function perform(intent: SM.Intent)
 	-- No fighting from inside a cinematic; releasing a held button is still allowed.
-	if game:GetService("Players").LocalPlayer:GetAttribute("OZ_Cinematic")
+	if (game:GetService("Players").LocalPlayer:GetAttribute("OZ_Cinematic") or game:GetService("Players").LocalPlayer:GetAttribute("OZ_Resting"))
 		and intent ~= "BlockEnd" and intent ~= "SprintEnd" and intent ~= "HeavyRelease" then
 		return
 	end
@@ -21199,6 +21983,10 @@ local function perform(intent: SM.Intent)
 	local airborne = l.humanoid.FloorMaterial == Enum.Material.Air
 	-- Sand-Strider: one dash per jump once Khem-Ra has fallen
 	local me = game:GetService("Players").LocalPlayer
+	if intent == "Art" and (me:GetAttribute("OZ_Mana") or 0) < (me:GetAttribute("OZ_ArtMana") or 0) then
+		HudController.banner("Not enough mana", Color3.fromRGB(158,202,242), 1)
+		return
+	end
 	if not airborne then
 		airDashed = false
 	end
@@ -21375,7 +22163,7 @@ local function preSimulation(dt: number)
 	else
 		h.WalkSpeed = profile.walk
 	end
-	if game:GetService("Players").LocalPlayer:GetAttribute("OZ_Cinematic") then
+	if (game:GetService("Players").LocalPlayer:GetAttribute("OZ_Cinematic") or game:GetService("Players").LocalPlayer:GetAttribute("OZ_Resting")) then
 		h.WalkSpeed = 0
 	end
 
@@ -21521,7 +22309,7 @@ return CharacterController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="139">
+            <Item class="ModuleScript" referent="143">
               <Properties>
                 <string name="Name">CinematicController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -21861,7 +22649,7 @@ return CinematicController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="140">
+            <Item class="ModuleScript" referent="144">
               <Properties>
                 <string name="Name">CombatVFXController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -22267,7 +23055,7 @@ return CombatVFXController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="141">
+            <Item class="ModuleScript" referent="145">
               <Properties>
                 <string name="Name">DiscoveryController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -22427,7 +23215,7 @@ return DiscoveryController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="142">
+            <Item class="ModuleScript" referent="146">
               <Properties>
                 <string name="Name">EndingController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -22539,11 +23327,11 @@ return EndingController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="143">
+            <Item class="Folder" referent="147">
               <Properties>
                 <string name="Name">FX</string>
               </Properties>
-              <Item class="ModuleScript" referent="144">
+              <Item class="ModuleScript" referent="148">
                 <Properties>
                   <string name="Name">DesolationBossFX</string>
                   <string name="Source"><![CDATA[--!strict
@@ -23009,7 +23797,7 @@ return DesolationBossFX
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="145">
+            <Item class="ModuleScript" referent="149">
               <Properties>
                 <string name="Name">HudController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23252,7 +24040,7 @@ return HudController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="146">
+            <Item class="ModuleScript" referent="150">
               <Properties>
                 <string name="Name">InputController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23328,7 +24116,7 @@ return InputController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="147">
+            <Item class="ModuleScript" referent="151">
               <Properties>
                 <string name="Name">InteractionController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23618,7 +24406,7 @@ return InteractionController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="148">
+            <Item class="ModuleScript" referent="152">
               <Properties>
                 <string name="Name">InventoryController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23726,9 +24514,9 @@ local function render(snapshot: Types.ProfileSnapshot)
 		return
 	end
 	local data, derived = snapshot.data, snapshot.derived
-	local s = data.Stats
+	local s = Formulas.offsets(data)
 	local a = Formulas.attribute
-	summary.Text = `Level {data.Level}   Essence {data.Essence}   Defense {math.floor(derived.defense)}   Poise {derived.maxPoise}\nVIG {a(s.Vigor)}  END {a(s.Endurance)}  STR {a(s.Strength)}  DEX {a(s.Dexterity)}  RES {a(s.Resonance)}`
+	summary.Text = `Level {data.Level}   Essence {data.Essence}   Defense {math.floor(derived.defense)}   Poise {derived.maxPoise}\nVIG {a(s.Vigor)}  END {a(s.Endurance)}  STR {a(s.Strength)}  DEX {a(s.Dexterity)}  CRT {a(s.Critical)}  INT {a(s.Intelligence)}  RES {a(s.Resonance)}`
 	load.Text = `Equip load {derived.equipWeight} / {math.floor(derived.equipCapacity)}  -  {string.upper(derived.tier)}`
 	load.TextColor3 = TIER_COLORS[derived.tier]
 
@@ -23758,8 +24546,8 @@ local function render(snapshot: Types.ProfileSnapshot)
 		detail.Text = item.description
 		local need = item.requirements
 		if need then
-			local met = Formulas.meets(data.Stats, item)
-			detail.Text = `Needs STR {need.Strength or 0} DEX {need.Dexterity or 0}{if met then "" else " (unmet: slow, 80% weaker)"}. {item.description}`
+			local met = Formulas.meets(s, item)
+			detail.Text = `Needs STR {need.Strength or 0} DEX {need.Dexterity or 0} INT {need.Intelligence or 0}{if met then "" else " (unmet: slow, 80% weaker)"}. {item.description}`
 			detail.TextColor3 = if met then PARCHMENT else TIER_COLORS.Overloaded
 		end
 
@@ -23793,7 +24581,7 @@ local function setOpen(open: boolean)
 end
 
 function InventoryController.toggle()
-	setOpen(not gui.Enabled)
+	if game:GetService("Players").LocalPlayer:GetAttribute("OZ_SlotEpoch") then setOpen(not gui.Enabled) end
 end
 
 function InventoryController.Init()
@@ -23849,6 +24637,7 @@ end
 
 function InventoryController.Start()
 	janitor:Add(ProfileController.onChanged(render))
+	janitor:Add(game:GetService("Players").LocalPlayer.CharacterRemoving:Connect(function() setOpen(false) end))
 	ContextActionService:BindAction(ACTION, function(_, state)
 		if state ~= Enum.UserInputState.Begin or UserInputService:GetFocusedTextBox() then
 			return Enum.ContextActionResult.Pass
@@ -23869,7 +24658,7 @@ return InventoryController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="149">
+            <Item class="ModuleScript" referent="153">
               <Properties>
                 <string name="Name">JournalGui</string>
                 <string name="Source"><![CDATA[--!strict
@@ -24008,7 +24797,7 @@ return JournalGui
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="150">
+            <Item class="ModuleScript" referent="154">
               <Properties>
                 <string name="Name">LockOnController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -24510,7 +25299,7 @@ return LockOnController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="151">
+            <Item class="ModuleScript" referent="155">
               <Properties>
                 <string name="Name">LockState</string>
                 <string name="Source"><![CDATA[--!strict
@@ -24591,7 +25380,7 @@ return LockState
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="152">
+            <Item class="ModuleScript" referent="156">
               <Properties>
                 <string name="Name">LoreController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -24758,7 +25547,7 @@ return LoreController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="153">
+            <Item class="ModuleScript" referent="157">
               <Properties>
                 <string name="Name">MobileHUDController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25008,11 +25797,11 @@ return MobileHUDController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="154">
+            <Item class="Folder" referent="158">
               <Properties>
                 <string name="Name">OpenWorld</string>
               </Properties>
-              <Item class="ModuleScript" referent="155">
+              <Item class="ModuleScript" referent="159">
                 <Properties>
                   <string name="Name">BiomeClientController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -25432,7 +26221,7 @@ return BiomeClientController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="156">
+              <Item class="ModuleScript" referent="160">
                 <Properties>
                   <string name="Name">FieldBossController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -25557,7 +26346,7 @@ return FieldBossController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="157">
+              <Item class="ModuleScript" referent="161">
                 <Properties>
                   <string name="Name">WeatherClientController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -25812,7 +26601,7 @@ return WeatherClientController
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="158">
+            <Item class="ModuleScript" referent="162">
               <Properties>
                 <string name="Name">ProfileController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25849,6 +26638,7 @@ function ProfileController.onChanged(listener: (Types.ProfileSnapshot) -> ()): (
 end
 
 local function apply(value: Types.ProfileSnapshot)
+	if snapshot and snapshot.revision > value.revision then return end
 	snapshot = value
 	for _, listener in table.clone(listeners) do
 		task.spawn(listener, value)
@@ -25871,6 +26661,10 @@ end
 function ProfileController.Init() end
 
 function ProfileController.Start()
+	local player = game:GetService("Players").LocalPlayer
+	janitor:Add(player:GetAttributeChangedSignal("OZ_SlotEpoch"):Connect(function()
+		if not player:GetAttribute("OZ_SlotEpoch") then snapshot = nil end
+	end))
 	janitor:Add(Bridge.onProfile(apply))
 	janitor:Add(Bridge.onNotice(onNotice))
 	-- The first push may have happened before this script was listening.
@@ -25890,7 +26684,7 @@ return ProfileController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="159">
+            <Item class="ModuleScript" referent="163">
               <Properties>
                 <string name="Name">SoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -26010,7 +26804,7 @@ return SoundController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="160">
+            <Item class="ModuleScript" referent="164">
               <Properties>
                 <string name="Name">TargetLockController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -26349,11 +27143,11 @@ return TargetLockController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="161">
+            <Item class="Folder" referent="165">
               <Properties>
                 <string name="Name">UI</string>
               </Properties>
-              <Item class="ModuleScript" referent="162">
+              <Item class="ModuleScript" referent="166">
                 <Properties>
                   <string name="Name">BossHUDController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -26664,7 +27458,246 @@ return BossHUDController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="163">
+              <Item class="ModuleScript" referent="167">
+                <Properties>
+                  <string name="Name">CharacterSelect</string>
+                  <string name="Source"><![CDATA[--!strict
+-- One modal for the account. No avatar spawns and no character replication is consumed until selection.
+local Players = game:GetService("Players")
+local Gui = game:GetService("GuiService")
+local Input = game:GetService("UserInputService")
+local Shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
+local Bridge = require(Shared.Network.NetworkBridge)
+local Classes = require(Shared.Data.ClassDatabase)
+local Items = require(Shared.Data.ItemDatabase)
+local Janitor = require(Shared.Util.Janitor)
+local player = Players.LocalPlayer
+local Select = {}
+local janitor = Janitor.new()
+local ink, sand = Color3.fromRGB(25,21,20), Color3.fromRGB(244,225,190)
+local gold = Color3.fromRGB(222,176,97)
+local screen: ScreenGui
+local heading: TextLabel
+local strip: TextLabel
+local body: ScrollingFrame
+local cards: any = nil
+local busy, index, origin, color = false, 1, "Knight", "Ochre"
+local first: TextButton? = nil
+local home: () -> ()
+local showClasses: () -> ()
+local back: (() -> ())? = nil
+
+local function reset(title: string, subtitle: string, previous: (() -> ())?)
+	Gui.SelectedObject = nil
+	for _, obj in body:GetChildren() do
+		if obj:IsA("GuiObject") then obj:Destroy() end
+	end
+	body.CanvasPosition = Vector2.zero
+	heading.Text, strip.Text = title, subtitle
+	first, back = nil, previous
+end
+
+local function line(caption: string, order: number, height: number, activate: (() -> ())?, tint: Color3?)
+	local cell = Instance.new("TextButton")
+	cell.LayoutOrder = order
+	cell.Size = UDim2.new(1,-10,0,height)
+	cell.BackgroundColor3 = tint or Color3.fromRGB(54,43,33)
+	cell.BackgroundTransparency = if activate then 0 else 0.74
+	cell.Font = if activate then Enum.Font.GothamMedium else Enum.Font.Gotham
+	cell.TextSize = 15
+	cell.TextWrapped, cell.Text = true, caption
+	cell.TextColor3 = sand
+	cell.BorderSizePixel = 0
+	cell.AutoButtonColor, cell.Selectable, cell.Active = activate ~= nil, activate ~= nil, activate ~= nil
+	cell.Parent = body
+	if activate then
+		local stroke = Instance.new("UIStroke")
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Color, stroke.Transparency = gold, 0.6
+		stroke.Parent = cell
+		cell.Activated:Connect(function()
+			if not busy and cell.Parent then activate() end
+		end)
+		if not first then
+			first = cell
+			if Input.PreferredInput == Enum.PreferredInput.Gamepad then Gui.SelectedObject = cell end
+		end
+	end
+end
+
+local function call(payload: any, done: (any) -> ())
+	if busy then return end
+	busy = true
+	local action = payload.action
+	strip.Text = if action == "Create" or action == "Confirm" then "Saving your changes…" else "Reading the archive…"
+	task.spawn(function()
+		local reply: any = Bridge.call("Roster", payload)
+		if action == "List" then
+			for _ = 1, 24 do
+				if reply.error ~= "Loading" or not screen.Parent then break end
+				task.wait(0.8)
+				reply = Bridge.call("Roster", payload)
+			end
+		end
+		if not screen.Parent then return end
+		busy = false
+		if reply.ok then
+			done(reply)
+		else
+			reset("The archive", if reply.error == "Expired" then "Confirmation expired." else "Unable to continue. Refresh your slots.", nil)
+			line("Refresh", 1, 52, function() Select.open() end, nil)
+		end
+	end)
+end
+
+local function play(create: boolean)
+	call({action=if create then "Create" else "Continue", slot=index, revision=cards.revision,
+		class=if create then origin else nil, color=if create then color else nil}, function()
+		Gui.SelectedObject = nil
+		screen.Enabled = false
+	end)
+end
+
+local function look()
+	reset("Choose a mantle", `SLOT {index}   /   APPEARANCE`, home)
+	for i, name in {"Ochre","Indigo","Sage","Wine"} do
+		local rgb = (Classes.Colors :: any)[name]
+		line(name, i, 52, function()
+			color = name
+			showClasses()
+		end, Color3.fromRGB(rgb[1],rgb[2],rgb[3]))
+	end
+	line("Back", 8, 48, home, nil)
+end
+
+local function confirm()
+	local preset = Classes.get(origin)
+	if not preset then return end
+	reset(origin, `SLOT {index}   /   {string.upper(color)} MANTLE`, showClasses)
+	local names = {}
+	local items = table.clone(preset.gear)
+	if preset.alternate then table.insert(items,preset.alternate) end
+	for _, id in items do
+		local item = Items.get(id)
+		if item then table.insert(names,item.name) end
+	end
+	line(table.concat(names,"  ·  "),1,62,nil,nil)
+	local attributes = {}
+	for i, abbr in {"STR","VIG","DEX","CRT","END","INT","RES"} do
+		table.insert(attributes, `{abbr} {preset.stats[i]}`)
+	end
+	line(table.concat(attributes,"    "),2,58,nil,nil)
+	line(`Level 1   ·   {preset.primary} rank 5\nAll weapon families open to every class`,3,58,nil,nil)
+	line("Create character",4,54,function() play(true) end, Color3.fromRGB(121,79,32))
+	line("Back",5,48,showClasses,nil)
+end
+
+showClasses = function()
+	reset("Choose your origin", `SLOT {index}   /   STARTING CLASS`, look)
+	for i, name in Classes.Order do
+		local preset = Classes.get(name)
+		if preset then
+			line(`{name}\n{preset.role}`, i, 66, function() origin = name confirm() end, nil)
+		end
+	end
+	line("Back",8,48,look,nil)
+end
+
+local function manage(card: any)
+	reset(`{card.class}   ·   Level {card.level}`, `SLOT {index}   /   {card.shrine}   /   {card.essence} ESSENCE`, home)
+	line("Continue",1,56,function() play(false) end,Color3.fromRGB(121,79,32))
+	line("Back",2,48,home,nil)
+	line("Delete character…",3,48,function()
+		call({action="Delete",slot=index,revision=cards.revision},function(reply)
+			reset("Delete character?", `SLOT {index}   /   {card.class}   /   LEVEL {card.level}`,home)
+			line("All items, levels and progress for this character will be permanently lost.",1,74,nil,nil)
+			line("Keep character",2,52,home,nil)
+			line(`Permanently delete slot {index}`,3,52,function()
+				call({action="Confirm",slot=index,revision=cards.revision,confirm=reply.confirm},function(result)
+					cards = result
+					home()
+				end)
+			end, Color3.fromRGB(114,42,32))
+		end)
+	end,nil)
+end
+
+home = function()
+	reset("Ozymandian","THE WASTES OF DESOLATION    /    CHARACTERS",nil)
+	for i = 1, 3 do
+		local saved: any = nil
+		for _, entry in cards.cards do if entry.slot == i then saved = entry end end
+		local text = if saved then `0{i}     {saved.class}    ·    Level {saved.level}\n{saved.shrine}    /    {saved.essence} Essence` else `0{i}     +   New game`
+		line(text,i,72,function()
+			index = i
+			if saved then manage(saved) else look() end
+		end, if i == cards.active then Color3.fromRGB(99,67,36) else nil)
+	end
+end
+
+function Select.open(returned: any?)
+	screen.Enabled = true
+	if returned then
+		cards = returned
+		home()
+		return
+	end
+	reset("Ozymandian","Loading characters…",nil)
+	call({action="List"},function(result) cards = result home() end)
+end
+
+function Select.Init()
+	screen = janitor:Add(Instance.new("ScreenGui"))
+	screen.Name, screen.DisplayOrder, screen.ResetOnSpawn = "OzCharacters", 200, false
+	local bg = Instance.new("Frame")
+	bg.BackgroundColor3, bg.Size, bg.Active = Color3.new(1,1,1), UDim2.fromScale(1,1), true
+	bg.Parent = screen
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new(Color3.fromRGB(91,60,36),ink)
+	gradient.Rotation, gradient.Parent = 74,bg
+	local panel = Instance.new("Frame")
+	panel.BackgroundColor3, panel.BackgroundTransparency = ink,0.12
+	panel.AnchorPoint, panel.Position = Vector2.new(0.5,0.5), UDim2.fromScale(0.5,0.5)
+	panel.Size, panel.Parent = UDim2.fromScale(0.96,0.96), bg
+	local limit = Instance.new("UISizeConstraint")
+	limit.MaxSize, limit.Parent = Vector2.new(562,540),panel
+	local rim = Instance.new("UIStroke")
+	rim.Color, rim.Parent = gold,panel
+	local function label(y: number, h: number, size: number, font: Enum.Font): TextLabel
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.Size, l.Position = UDim2.new(1,-24,0,h),UDim2.fromOffset(12,y)
+		l.TextSize, l.Font, l.TextWrapped = size,font,true
+		l.TextColor3, l.Text, l.Parent = gold,"",panel
+		return l
+	end
+	heading = label(6,44,32,Enum.Font.Antique)
+	strip = label(48,36,14,Enum.Font.GothamMedium)
+	body = Instance.new("ScrollingFrame")
+	body.BackgroundTransparency, body.BorderSizePixel, body.ScrollBarThickness = 1,0,4
+	body.ScrollBarImageColor3 = gold
+	body.Position, body.Size = UDim2.fromOffset(18,90),UDim2.new(1,-28,1,-100)
+	body.CanvasSize, body.AutomaticCanvasSize = UDim2.new(), Enum.AutomaticSize.Y
+	body.Parent = panel
+	local layout = Instance.new("UIListLayout")
+	layout.Padding, layout.SortOrder, layout.Parent = UDim.new(0,9),Enum.SortOrder.LayoutOrder,body
+	screen.Parent = player:WaitForChild("PlayerGui")
+end
+
+function Select.Start()
+	janitor:Add(Input.InputBegan:Connect(function(key)
+		if not screen.Enabled or busy then return end
+		if key.KeyCode == Enum.KeyCode.ButtonB and back then back()
+		elseif key.UserInputType == Enum.UserInputType.Gamepad1 and not Gui.SelectedObject then Gui.SelectedObject = first end
+	end))
+	if player:GetAttribute("OZ_SlotEpoch") then screen.Enabled = false else Select.open() end
+end
+function Select.Destroy() janitor:Cleanup() end
+return Select
+]]></string>
+                </Properties>
+              </Item>
+              <Item class="ModuleScript" referent="168">
                 <Properties>
                   <string name="Name">CompassController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -26915,6 +27948,11 @@ function CompassController.Init()
 end
 
 function CompassController.Start()
+	janitor:Add(player:GetAttributeChangedSignal("OZ_SlotEpoch"):Connect(function()
+		table.clear(beacons)
+		table.clear(untracked)
+		guide = nil
+	end))
 	janitor:Add(RunService.RenderStepped:Connect(update))
 	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		if not processed and input.KeyCode == Enum.KeyCode.B then
@@ -26935,7 +27973,7 @@ return CompassController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="164">
+              <Item class="ModuleScript" referent="169">
                 <Properties>
                   <string name="Name">CreditsRollUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27079,7 +28117,7 @@ return CreditsRollUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="165">
+              <Item class="ModuleScript" referent="170">
                 <Properties>
                   <string name="Name">DialogueUIController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27345,7 +28383,7 @@ return DialogueUIController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="166">
+              <Item class="ModuleScript" referent="171">
                 <Properties>
                   <string name="Name">FirstSteps</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27506,6 +28544,10 @@ function FirstSteps.Init()
 end
 
 function FirstSteps.Start()
+	janitor:Add(player:GetAttributeChangedSignal("OZ_SlotEpoch"):Connect(function()
+		hidden, struck, rolled, guarded, striderUntil = false, false, false, false, 0
+		Compass.guideTo(nil)
+	end))
 	janitor:Add(Bridge.onEncounter(function(event)
 		if event.kind == "Felled" and event.boss == "khem_ra" then
 			striderUntil = os.clock() + 20
@@ -27530,7 +28572,7 @@ return FirstSteps
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="167">
+              <Item class="ModuleScript" referent="172">
                 <Properties>
                   <string name="Name">HUDController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27566,6 +28608,8 @@ local gui: ScreenGui
 local scales: { UIScale } = {}
 local health: Bar
 local stamina: Bar
+local mana: Bar
+local manaLabel: TextLabel
 local poise: Bar
 local posture: Frame
 local postureFill: Frame
@@ -27638,6 +28682,11 @@ function HudController.vitals(hp: number, maxHp: number, sta: number, poiseValue
 	local maxPoise = player:GetAttribute("OZ_MaxPoise")
 	local poiseMax = if type(maxPoise) == "number" then maxPoise else Config.Poise.max
 	GhostBar.set(health.state, hp / math.max(1, maxHp))
+	local available = player:GetAttribute("OZ_Mana") or 0
+	local maximum = player:GetAttribute("OZ_MaxMana") or 1
+	GhostBar.set(mana.state, available / math.max(1, maximum))
+	local caption = `MP {available}/{maximum}`
+	if manaLabel.Text ~= caption then manaLabel.Text = caption end
 	GhostBar.set(stamina.state, sta / math.max(1, maxSta or Config.Stamina.max))
 	GhostBar.set(poise.state, poiseValue / math.max(1, poiseMax))
 	-- Posture also grows from the centre of the screen as it is damaged, and hides while intact.
@@ -27759,7 +28808,7 @@ local function onProfile(snapshot: Types.ProfileSnapshot)
 	for _, slot in data.Inventory do
 		local item = ItemDatabase.get(slot.itemId)
 		if slot.uid == data.Equipment.MainHand and item and item.weapon then
-			art = item.weapon.artName
+			art = item.weapon.artName .. (if derived.artMana > 0 then ` · {derived.artMana} MP` else "")
 		end
 	end
 	slots.Art.Text = art
@@ -27807,6 +28856,7 @@ end
 local function step(dt: number)
 	draw(health, dt)
 	draw(stamina, dt)
+	draw(mana, dt)
 	draw(poise, dt)
 	draw(bossBar, dt)
 	essenceShown += (essenceTarget - essenceShown) * math.min(1, dt * 8)
@@ -27850,8 +28900,10 @@ function HudController.Init()
 
 	local vitals = panel("Vitals", isTouch)
 	health = bar(vitals, UDim2.fromOffset(280, 14), UDim2.new(), Color3.fromRGB(158, 40, 34))
-	stamina = bar(vitals, UDim2.fromOffset(230, 10), UDim2.fromOffset(0, 20), Color3.fromRGB(86, 146, 78))
-	poise = bar(vitals, UDim2.fromOffset(180, 5), UDim2.fromOffset(0, 36), Color3.fromRGB(120, 150, 190))
+	mana = bar(vitals, UDim2.fromOffset(195, 9), UDim2.fromOffset(0, 17), Color3.fromRGB(64,136,210))
+	manaLabel = text(vitals, UDim2.fromOffset(112,18), UDim2.fromOffset(202,12), 14)
+	stamina = bar(vitals, UDim2.fromOffset(230, 9), UDim2.fromOffset(0, 29), Color3.fromRGB(86, 146, 78))
+	poise = bar(vitals, UDim2.fromOffset(180, 5), UDim2.fromOffset(0, 41), Color3.fromRGB(120, 150, 190))
 	statusLabel = text(vitals, UDim2.fromOffset(340, 18), UDim2.fromOffset(0, 48), 15)
 	statusLabel.TextColor3 = Color3.fromRGB(232, 190, 110)
 
@@ -27935,7 +28987,7 @@ return HudController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="168">
+              <Item class="ModuleScript" referent="173">
                 <Properties>
                   <string name="Name">HUDLayout</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27986,7 +29038,7 @@ return HUDLayout
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="169">
+              <Item class="ModuleScript" referent="174">
                 <Properties>
                   <string name="Name">ItemInspectUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -28071,7 +29123,7 @@ function ItemInspectUI.statsText(item: Types.ItemDefinition, data: Types.Profile
 		table.insert(lines, `Weapon art: {weapon.artName}`)
 	end
 	if item.defense then
-		table.insert(lines, `Defence {item.defense}   Poise {item.poise or 0}`)
+		table.insert(lines, `Defence {item.defense}   Poise {item.poise or 0}   Resistance {item.resistance or 0}`)
 	end
 	local effects = item.effects
 	if effects then
@@ -28093,8 +29145,8 @@ function ItemInspectUI.statsText(item: Types.ItemDefinition, data: Types.Profile
 	table.insert(lines, `Weight {item.weight}`)
 	local need = item.requirements
 	if need then
-		local met = Formulas.meets(data.Stats, item)
-		table.insert(lines, `Requires STR {need.Strength or 0}  DEX {need.Dexterity or 0}  ({if met then "met" else "NOT MET"})`)
+		local met = Formulas.meets(Formulas.offsets(data), item)
+		table.insert(lines, `Requires STR {need.Strength or 0}  DEX {need.Dexterity or 0}  INT {need.Intelligence or 0}  ({if met then "met" else "NOT MET"})`)
 	else
 		table.insert(lines, "Requires nothing")
 	end
@@ -28306,7 +29358,7 @@ return ItemInspectUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="170">
+              <Item class="ModuleScript" referent="175">
                 <Properties>
                   <string name="Name">MenuController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -28330,14 +29382,20 @@ local PANEL = Color3.fromRGB(20, 16, 12)
 local ROW = Color3.fromRGB(38, 31, 23)
 local TRIM = Color3.fromRGB(168, 138, 84)
 local PARCHMENT = Color3.fromRGB(236, 220, 186)
-local STATS = { "Vigor", "Endurance", "Strength", "Dexterity", "Resonance" }
+local Classes = require(Shared.Data.ClassDatabase)
+local Mastery = require(Shared.Stats.Mastery)
+local Select = require(script.Parent.CharacterSelect)
+local Gui = game:GetService("GuiService")
+local STATS = Classes.Stats
+local chosen: string? = nil
 local EFFECT: { [string]: string } = {
-	Vigor = "health", Endurance = "stamina, equip load", Strength = "weapon scaling",
+	Critical = "crit chance and power", Intelligence = "mana and magic", Vigor = "health", Endurance = "stamina, equip load", Strength = "weapon scaling",
 	Dexterity = "weapon scaling", Resonance = "essence found",
 }
 local REASONS: { [string]: string } = {
 	NotEnoughEssence = "Not enough essence.", NotResting = "You must be resting.", Equipped = "Unequip it first.",
 	NoWorlds = "No worlds can be invaded right now.", Unavailable = "Not now.", NotJoined = "You are alone already.",
+	LevelCap = "Level limit reached.", NoPoints = "No invested points.", InCombat = "Leave combat first.", StaleCharacter = "Profile changed. Try again.",
 	Maxed = "That attribute can grow no further.", Undiscovered = "Kindle it first.", RateLimited = "Slow down.",
 }
 
@@ -28405,6 +29463,11 @@ local function request(name: string, payload: any)
 		local result = Bridge.call(name, payload)
 		busy = false
 		if result.ok then
+			if name == "Roster" then
+				mode, monolith, snapshot = "Closed", nil, nil
+				gui.Enabled = false
+				Select.open(result)
+			end
 			SoundController.play("Journal")
 		else
 			status.Text = REASONS[result.error or ""] or "That did not work."
@@ -28417,17 +29480,20 @@ local function row(order: number, caption: string, action: string?, activate: ((
 	local f = rows:Add(Instance.new("Frame"))
 	f.Name = action or "Info"
 	f.LayoutOrder = order
-	f.Size = UDim2.new(1, -8, 0, 40)
+	f.Size = UDim2.new(1, -8, 0, 62)
 	f.BackgroundColor3 = ROW
 	f.BorderSizePixel = 0
-	label(f, UDim2.fromOffset(10, 0), UDim2.new(1, -120, 1, 0), 16).Text = caption
+	label(f, UDim2.fromOffset(10, 0), UDim2.new(1, if action then -120 else -20, 1, 0), 15).Text = caption
 	if action and activate then
-		local b = button(f, action, UDim2.new(1, -104, 0.5, -15), UDim2.fromOffset(96, 30))
+		local b = button(f, action, UDim2.new(1, -104, 0.5, -24), UDim2.fromOffset(96, 48))
 		rows:Add(b.Activated:Connect(function()
 			activate()
 		end))
 	end
 	f.Parent = list
+	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and not Gui.SelectedObject and action then
+		Gui.SelectedObject = f:FindFirstChildOfClass("TextButton")
+	end
 end
 
 local function nameOf(itemId: string): string
@@ -28436,6 +29502,7 @@ local function nameOf(itemId: string): string
 end
 
 function render()
+	if Gui.SelectedObject and Gui.SelectedObject:IsDescendantOf(list) then Gui.SelectedObject = nil end
 	rows:Cleanup()
 	gui.Enabled = mode ~= "Closed"
 	if mode == "Closed" then
@@ -28446,14 +29513,70 @@ function render()
 	heading.Text = if atMonolith then string.upper((monolith and monolith.title) or "Monolith") else "WORLDS"
 	summary.Text = if data then `Level {data.Level}   Essence {data.Essence}` else ""
 
-	if mode == "Level" and data then
-		local cost = Formulas.levelCost(data.Level)
-		summary.Text ..= `   Next level costs {cost}`
-		for i, stat in STATS do
-			local points = (data.Stats :: any)[stat]
-			row(i, `{stat}  {Formulas.attribute(points)}   ({EFFECT[stat]})`, "RAISE", function()
-				request("LevelUp", { stat = stat })
+	if mode == "Level" and data and snapshot then
+		local revision = snapshot.revision
+		local cost = if data.Unspent > 0 then 0 else Formulas.levelCost(data.Level)
+		local capped = data.Level >= Classes.Limit and data.Unspent == 0
+		summary.Text ..= if data.Unspent > 0 then `   {data.Unspent} free points` elseif capped then "   MAX" else `   Next {cost}`
+		local offsets = Formulas.offsets(data) :: any
+		local stat = chosen
+		if stat then
+			if stat == "Respec" then
+				row(1, `Reassign {Formulas.level(data.Stats)-1} invested points. Your level, class, mastery and Essence stay the same.`)
+			else
+				local preview = table.clone(data)
+				preview.Stats = table.clone(data.Stats)
+				local stats = preview.Stats :: any
+				stats[stat] += 1
+				local before, after = snapshot.derived, Formulas.derive(preview)
+				row(1, `{stat}   {offsets[stat]+10} → {offsets[stat]+11}     ·     Cost {cost}\nEssence   {data.Essence} → {data.Essence-cost}`)
+				local function compare(key: string, labelText: string, factor: number)
+					local old, new = (before :: any)[key], (after :: any)[key]
+					if old ~= new then
+						row(3 + #list:GetChildren(), string.format("%s   %.2f  →  %.2f",labelText,old*factor,new*factor))
+					end
+				end
+				compare("maxHealth","Health",1)
+				compare("maxStamina","Stamina",1)
+				compare("equipCapacity","Capacity",1)
+				compare("damageMultiplier","Weapon power %",100)
+				compare("critChance","Critical chance %",100)
+				compare("critMultiplier","Critical power %",100)
+				compare("maxMana","Mana",1)
+				compare("magicMultiplier","Magic power %",100)
+				compare("resistance","Resistance",1)
+				compare("essenceMultiplier","Essence %",100)
+			end
+			row(2,"Keep current stats","BACK",function() chosen = nil render() end)
+			row(3,if stat == "Respec" then "Return points" else "Invest one point","CONFIRM",function()
+				chosen = nil
+				request("LevelUp",{stat=stat,revision=revision})
 			end)
+			return
+		end
+		row(0,`{data.ClassId}   ·   Change character`,"SLOTS",function() request("Roster",{action="Return",revision=revision}) end)
+		for i, name in STATS do
+			row(i, `{name}  {10+offsets[name]}\n{EFFECT[name]}`, if capped then nil else "PREVIEW", function()
+				chosen = name
+				list.CanvasPosition = Vector2.zero
+				render()
+			end)
+		end
+		row(10,"Reassign invested points","RESPEC",function() chosen = "Respec" list.CanvasPosition = Vector2.zero render() end)
+	elseif mode == "Mastery" and data then
+		local family, item = Mastery.equipped(data)
+		summary.Text = "Skills at 10 / 20 / 30 • Signature at 40 + discovery or upgrade"
+		for i, name in Mastery.Families do
+			local record = data.Mastery[name]
+			if not record then continue end
+			local progress = if record.rank == 50 then "MAX" else `{record.xp} / {Mastery.cost(record.rank)} XP`
+			local count = math.min(3, math.floor(record.rank/10))
+			local special = if family == name and item and Mastery.allowed(data,item.itemId,4) then " • Signature ready" else ""
+			if family == name and item and special == "" then
+				local site = Mastery.Discovery[item.itemId]
+				special = if site then ` • Rank 40 + {site}` else " • Rank 40 + upgrade"
+			end
+			row(if family == name then 0 else i, `{if family == name then "◆ " else ""}{name}    Rank {record.rank}    ·    {progress}\n{count} / 3 family thresholds{special}`)
 		end
 	elseif mode == "Storage" and data then
 		local order = 0
@@ -28510,6 +29633,8 @@ end
 
 function MenuController.open(value: string)
 	mode = value
+	chosen = nil
+	list.CanvasPosition = Vector2.zero
 	status.Text = ""
 	render()
 end
@@ -28525,6 +29650,7 @@ function MenuController.close()
 end
 
 function MenuController.toggleWorlds()
+	if not player:GetAttribute("OZ_SlotEpoch") then return end
 	if mode == "Worlds" then
 		MenuController.close()
 	elseif mode == "Closed" then
@@ -28557,13 +29683,13 @@ function MenuController.Init()
 	local panel = Instance.new("Frame")
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.new(0.9, 0, 0.82, 0)
+	panel.Size = UDim2.new(0.97, 0, 0.96, 0)
 	panel.BackgroundColor3 = PANEL
 	panel.BackgroundTransparency = 0.08
 	panel.Active = true
 	panel.Parent = gui
 	local limit = Instance.new("UISizeConstraint")
-	limit.MaxSize = Vector2.new(500, 430)
+	limit.MaxSize = Vector2.new(560, 610)
 	limit.Parent = panel
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = TRIM
@@ -28573,8 +29699,8 @@ function MenuController.Init()
 	summary = label(panel, UDim2.fromOffset(16, 40), UDim2.new(1, -32, 0, 22), 15)
 	status = label(panel, UDim2.new(0, 16, 1, -26), UDim2.new(1, -32, 0, 20), 15)
 	status.TextColor3 = Color3.fromRGB(232, 170, 90)
-	for i, tab in { "Level", "Storage", "Travel" } do
-		local b = button(panel, string.upper(tab), UDim2.fromOffset(16 + (i - 1) * 104, 68), UDim2.fromOffset(98, 30))
+	for i, tab in { "Level", "Mastery", "Storage", "Travel" } do
+		local b = button(panel, string.upper(tab), UDim2.new((i-1)/4,5,0,66), UDim2.new(0.25,-10,0,48))
 		b.Name = "Tab" .. tab
 		janitor:Add(b.Activated:Connect(function()
 			if monolith then
@@ -28584,8 +29710,8 @@ function MenuController.Init()
 	end
 
 	list = Instance.new("ScrollingFrame")
-	list.Position = UDim2.fromOffset(12, 106)
-	list.Size = UDim2.new(1, -24, 1, -136)
+	list.Position = UDim2.fromOffset(12, 122)
+	list.Size = UDim2.new(1, -24, 1, -152)
 	list.BackgroundTransparency = 1
 	list.BorderSizePixel = 0
 	list.ScrollBarThickness = 6
@@ -28607,6 +29733,8 @@ end
 function MenuController.Start()
 	janitor:Add(Bridge.onWorld(onWorld))
 	janitor:Add(Bridge.onProfile(function(value)
+		if snapshot and value.revision < snapshot.revision then return end
+		chosen = nil
 		snapshot = value
 		if mode ~= "Closed" then
 			render()
@@ -28635,7 +29763,7 @@ return MenuController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="171">
+              <Item class="ModuleScript" referent="176">
                 <Properties>
                   <string name="Name">StoryKit</string>
                   <string name="Source"><![CDATA[--!strict
@@ -28781,7 +29909,7 @@ return StoryKit
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="172">
+              <Item class="ModuleScript" referent="177">
                 <Properties>
                   <string name="Name">WorldMapController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -29015,6 +30143,7 @@ function WorldMapController.isOpen(): boolean
 end
 
 function WorldMapController.open(value: boolean)
+	if value and not player:GetAttribute("OZ_SlotEpoch") then return end
 	gui.Enabled = value
 	hidePrompt()
 	status.Text = ""
@@ -29198,6 +30327,9 @@ function WorldMapController.Init()
 end
 
 function WorldMapController.Start()
+	janitor:Add(player:GetAttributeChangedSignal("OZ_SlotEpoch"):Connect(function()
+		WorldMapController.open(false)
+	end))
 	janitor:Add(RunService.Heartbeat:Connect(update))
 	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		if input.KeyCode == Enum.KeyCode.ButtonSelect or (not processed and input.KeyCode == Enum.KeyCode.N) then
@@ -29218,7 +30350,7 @@ return WorldMapController
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="173">
+            <Item class="ModuleScript" referent="178">
               <Properties>
                 <string name="Name">VFXSoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -29763,7 +30895,7 @@ return VFXSoundController
               </Properties>
             </Item>
           </Item>
-          <Item class="LocalScript" referent="174">
+          <Item class="LocalScript" referent="179">
             <Properties>
               <string name="Name">Main</string>
               <string name="Source"><![CDATA[--!strict
@@ -29803,12 +30935,13 @@ local DesolationBossFX = require(Controllers.FX.DesolationBossFX)
 
 -- Init builds state and instances in dependency order; Start connects. Teardown runs in reverse.
 local FirstSteps = require(Controllers.UI.FirstSteps)
+local CharacterSelect = require(Controllers.UI.CharacterSelect)
 local order = {
 	SoundController, CameraController, HudController, ProfileController, InventoryController, MenuController,
 	InteractionController, VFXSoundController, CharacterController, AnimationController, InputController,
 	WeatherClientController, BiomeClientController, LockOnController, DiscoveryController, MobileHUDController, CinematicController,
 	LoreController, DialogueUIController, ItemInspectUI, CreditsRollUI, EndingController, CompassController, WorldMapController, FieldBossController,
-	BossHUDController, DesolationBossFX, FirstSteps,
+	BossHUDController, DesolationBossFX, FirstSteps, CharacterSelect,
 }
 
 for _, controller in order do
@@ -29836,7 +30969,7 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="175">
+  <Item class="Workspace" referent="180">
     <Properties>
       <string name="Name">Workspace</string>
       <BinaryString name="AttributesSerialize">AgAAABUAAABPWl9PcGVuVW5idWlsdFJlZ2lvbnMDABMAAABPWl9VbmxvY2tBbGxSZWdpb25zAwA=</BinaryString>
@@ -29845,7 +30978,7 @@ end)
       <int name="StreamingMinRadius">192</int>
       <int name="StreamingTargetRadius">640</int>
     </Properties>
-    <Item class="SpawnLocation" referent="176">
+    <Item class="SpawnLocation" referent="181">
       <Properties>
         <string name="Name">SpawnLocation</string>
         <bool name="Anchored">true</bool>
