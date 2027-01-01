@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Runs the real server scripts against the mini engine under the standalone luau CLI."""
+import pathlib, shutil, subprocess, sys, tempfile
+
+here = pathlib.Path(__file__).resolve().parent
+src = here.parent.parent / "src"
+out = [(here / "engine.luau").read_text(), "local MODULES = {}\nlocal CACHE = {}\n"]
+
+def register(path, dotted):
+    source = path.read_text().replace("--!strict", "")
+    out.append(f'MODULES["{dotted}"] = function(script, require)\n{source}\nend\n')
+
+for f in sorted((src / "shared").rglob("*.luau")):
+    register(f, "Shared/" + f.relative_to(src / "shared").with_suffix("").as_posix())
+for f in sorted((src / "server" / "Services").glob("*.luau")):
+    register(f, "Server/Services/" + f.stem)
+register(src / "server" / "Main.server.luau", "Server/Main")
+for f in sorted((src / "client" / "Controllers").glob("*.luau")):
+    register(f, "Client/Controllers/" + f.stem)
+register(src / "client" / "Main.client.luau", "Client/Main")
+
+out.append('''
+local function node(name, parent) local n = Instance.new("ModuleScript"); n.Name = name; n.Parent = parent; return n end
+local RS = game:GetService("ReplicatedStorage")
+local roots = { Shared = node("Shared", node("Ozymandian", RS)), Server = node("Server", game:GetService("ServerScriptService")), Client = node("Client", game:GetService("StarterPlayer")) }
+local paths = {}
+for path in MODULES do
+	local parts = string.split(path, "/")
+	local at = roots[parts[1]]
+	for i = 2, #parts do at = at:FindFirstChild(parts[i]) or node(parts[i], at) end
+	paths[at] = path
+end
+local function load(instance)
+	local path = paths[instance]
+	if CACHE[path] == nil then CACHE[path] = MODULES[path](instance, load) or true end
+	return CACHE[path]
+end
+function BOOT() load(roots.Server.Main) end
+function BOOT_CLIENT() load(roots.Client.Main) end
+function CLIENT(name) return load(roots.Client.Controllers[name]) end
+function LOAD(name) return load(roots.Server.Services[name]) end
+''')
+out.append((here / (sys.argv[2] if len(sys.argv) > 2 else "scenario.luau")).read_text())
+
+luau = sys.argv[1] if len(sys.argv) > 1 else shutil.which("luau")
+if not luau:
+    sys.exit("luau CLI not found: python3 tests/sim/run.py /path/to/luau")
+with tempfile.TemporaryDirectory() as tmp:
+    bundle = pathlib.Path(tmp) / "sim.luau"
+    bundle.write_text("".join(out))
+    sys.exit(subprocess.run([luau, str(bundle)]).returncode)

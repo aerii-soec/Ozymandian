@@ -1,0 +1,56 @@
+{
+  "name": "Ozymandian",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$properties": { "StreamingEnabled": false },
+      "Baseplate": {
+        "$className": "Part",
+        "$properties": {
+          "Anchored": true,
+          "Size": [512, 16, 512],
+          "CFrame": { "CFrame": { "position": [0, -8, 0], "orientation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]] } },
+          "Color": [0.706, 0.627, 0.431],
+          "Material": "Sand"
+        }
+      },
+      "SpawnLocation": {
+        "$className": "SpawnLocation",
+        "$properties": {
+          "Anchored": true,
+          "Size": [8, 1, 8],
+          "CFrame": { "CFrame": { "position": [0, 0.5, 0], "orientation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]] } },
+          "Color": [0.47, 0.39, 0.29],
+          "Material": "Slate"
+        }
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "ClockTime": 17.2,
+        "Brightness": 2.5
+      }
+    },
+    "ReplicatedStorage": {
+      "Ozymandian": {
+        "$className": "Folder",
+        "Shared": { "$path": "src/shared" }
+      },
+      "Events": {
+        "$className": "Folder",
+        "CombatAction": { "$className": "RemoteEvent" },
+        "HitReplicate": { "$className": "RemoteEvent" },
+        "StateSync": { "$className": "RemoteEvent" },
+        "BossStateSync": { "$className": "RemoteEvent" }
+      }
+    },
+    "ServerScriptService": {
+      "Ozymandian": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Ozymandian": { "$path": "src/client" }
+      }
+    }
+  }
+}
