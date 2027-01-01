@@ -243,18 +243,19 @@ for _ = 1, 40 do
 	run(0.5, heal)
 end
 run(6, heal)
-check(data().Progression.bossesDefeated.ankh_vor and data().Progression.regionsUnlocked.Region2, "the canal is recorded open")
-check(Grid:IsRegionUnlocked("Region2_Gardens"), "SpatialGridService unlocks Region 2")
+check(data().Progression.bossesDefeated.ankh_vor and data().Progression.regionsUnlocked.Region2, "future canal eligibility is recorded")
+check(not Grid:IsRegionUnlocked("Region2_Gardens"), "both victories leave Region 2 sealed")
 check(workspace:FindFirstChild("OzRegionGates") ~= nil, "gates exist")
 local vortex = 0
 for _, child in workspace:GetChildren() do if child.Name == "OzVortex" then vortex += 1 end end
 check(vortex == 0, "vortexes are cleared away")
 check(data().Quest.bossesSlain == 2, "both kills counted once")
 
--- an older save that already rests beyond the canal is not shut out
+-- an older save keeps remote shrine history without opening the region
 Data.update(alice, function(draft) draft.DiscoveredLocations["Monolith:Forges"] = true; return true end)
 run(0.5)
-check(data().Progression.regionsUnlocked.Region3, "a kindled shrine keeps its region open")
+check(data().Progression.regionsUnlocked.Region3, "a kindled shrine retains historical eligibility")
+check(not Grid:IsRegionUnlocked("Region3_Forges"), "the Forges remain sealed")
 
 -- the record survives a save round trip
 local copy = Schema.clone(data()); Schema.sanitize(copy)
