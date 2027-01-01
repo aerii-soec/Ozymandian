@@ -1,0 +1,385 @@
+diff --git a/roblox-game/README.md b/roblox-game/README.md
+index 4b9fa7c..cc68a99 100644
+--- a/roblox-game/README.md
++++ b/roblox-game/README.md
+@@ -19,8 +19,9 @@ A desert of Shelley's *Ozymandias*: exploration, target lock, a poem journal, an
+ | Slide | C while sprinting | SLIDE | D-pad down |
+ 
+ Near an enemy or inside the Colossus' court, jumping is off: Space rolls, and the touch HUD swaps JUMP
+-for the combat buttons. Lock acquires within 80 studs, breaks past 100 or after 0.8 s out of sight,
+-and also works on the dummies and the Colossus.
++for the combat buttons. Lock acquires within 80 studs and breaks past 100 (the Colossus: 120 and
++135), or after 0.8 s out of sight. It also works on the dummies. Inside the court, Q only considers targets in the
++court.
+ 
+ ## Where things are
+ ```
+diff --git a/roblox-game/src/client/Controllers/CombatVFXController.luau b/roblox-game/src/client/Controllers/CombatVFXController.luau
+index 7d53c72..0a43d24 100644
+--- a/roblox-game/src/client/Controllers/CombatVFXController.luau
++++ b/roblox-game/src/client/Controllers/CombatVFXController.luau
+@@ -154,6 +154,24 @@ local function outlinePoints(cf: CFrame, shape: string, radius: number, angle: n
+ 	return points
+ end
+ 
++local TELEGRAPH_LIFT = 0.2 -- studs between the ground and the centre of an indicator
++
++-- Height of whatever is drawn under `position`: the court floor, or terrain if it rises above it.
++-- The server sends zones a quarter stud above the court, which is the fallback if nothing is hit.
++local function groundHeight(position: Vector3): number
++	local surfaces: { Instance } = { workspace.Terrain }
++	local arena = workspace:FindFirstChild("OzArena")
++	local floor = arena and arena:FindFirstChild("Floor")
++	if floor then
++		table.insert(surfaces, floor)
++	end
++	local params = RaycastParams.new()
++	params.FilterType = Enum.RaycastFilterType.Include
++	params.FilterDescendantsInstances = surfaces
++	local hit = workspace:Raycast(position + Vector3.new(0, 8, 0), Vector3.new(0, -24, 0), params)
++	return if hit then hit.Position.Y else position.Y - 0.25
++end
++
+ local function telegraph(p: Bridge.BossPayload)
+ 	local cf, shape, radius = p.cframe, p.shape, p.radius
+ 	if not cf or not shape or not radius then
+@@ -166,7 +184,7 @@ local function telegraph(p: Bridge.BossPayload)
+ 	holder.Parent = telegraphs
+ 	Debris:AddItem(holder, duration + 0.1)
+ 
+-	local lifted = cf + Vector3.new(0, 0.08, 0)
++	local lifted = cf + Vector3.new(0, groundHeight(cf.Position) + TELEGRAPH_LIFT - cf.Position.Y, 0)
+ 	local angle, width = p.angle or 360, p.width or 0
+ 	local outline = outlinePoints(lifted, shape, radius, angle, width)
+ 	local origin = lifted.Position
+diff --git a/roblox-game/src/client/Controllers/LockState.luau b/roblox-game/src/client/Controllers/LockState.luau
+index ff3abcc..e18a740 100644
+--- a/roblox-game/src/client/Controllers/LockState.luau
++++ b/roblox-game/src/client/Controllers/LockState.luau
+@@ -10,14 +10,21 @@ local LockState = {
+ 	target = nil :: BasePart?,
+ }
+ 
++-- Dummies are tagged OZ_Combatant. The Colossus is tagged OZ_Boss instead: the server strips its
++-- OZ_Combatant tag because BossAnimator poses it, so both tags have to be searched.
++local ENEMY_TAGS = { "OZ_Combatant", "OZ_Boss" }
++
+ -- Living non-player combatants: the dummies and the Colossus.
+ function LockState.enemies(): { Model }
+-	local list = {}
+-	for _, instance in CollectionService:GetTagged("OZ_Combatant") do
+-		if instance:IsA("Model") and instance:IsDescendantOf(workspace) and not Players:GetPlayerFromCharacter(instance) then
+-			local humanoid = instance:FindFirstChildOfClass("Humanoid")
+-			if humanoid and humanoid.Health > 0 then
+-				table.insert(list, instance)
++	local list: { Model } = {}
++	for _, tag in ENEMY_TAGS do
++		for _, instance in CollectionService:GetTagged(tag) do
++			if instance:IsA("Model") and instance:IsDescendantOf(workspace) and not Players:GetPlayerFromCharacter(instance)
++				and not table.find(list, instance) then
++				local humanoid = instance:FindFirstChildOfClass("Humanoid")
++				if humanoid and humanoid.Health > 0 then
++					table.insert(list, instance)
++				end
+ 			end
+ 		end
+ 	end
+diff --git a/roblox-game/src/client/Controllers/TargetLockController.luau b/roblox-game/src/client/Controllers/TargetLockController.luau
+index 4fa598b..14d759c 100644
+--- a/roblox-game/src/client/Controllers/TargetLockController.luau
++++ b/roblox-game/src/client/Controllers/TargetLockController.luau
+@@ -22,7 +22,7 @@ local ACTION = "OzLockOn"
+ local GOLD = Color3.fromRGB(240, 204, 120)
+ local FLAT = Vector3.new(1, 0, 1)
+ 
+-type Candidate = { part: BasePart, model: Instance, title: string }
++type Candidate = { part: BasePart, model: Instance, title: string, acquire: number, breakAt: number }
+ 
+ local player = Players.LocalPlayer
+ local maid = Maid.new()
+@@ -53,24 +53,33 @@ local function candidates(): { Candidate }
+ 	for _, instance in CollectionService:GetTagged("OzLandmark") do
+ 		local model = instance.Parent
+ 		if instance:IsA("BasePart") and model and instance:IsDescendantOf(workspace) then
+-			table.insert(list, { part = instance, model = model, title = (instance:GetAttribute("OzTitle") :: string?) or model.Name })
++			table.insert(list, {
++				part = instance, model = model, title = (instance:GetAttribute("OzTitle") :: string?) or model.Name,
++				acquire = Config.Lock.acquire, breakAt = Config.Lock.breakAt,
++			})
+ 		end
+ 	end
+ 	for _, model in LockState.enemies() do
+ 		local root = model:FindFirstChild("HumanoidRootPart")
+ 		if root and root:IsA("BasePart") then
+-			table.insert(list, { part = root, model = model, title = model.Name })
++			local isBoss = CollectionService:HasTag(model, "OZ_Boss")
++			table.insert(list, {
++				part = root, model = model, title = model.Name,
++				acquire = if isBoss then Config.Lock.bossAcquire else Config.Lock.acquire,
++				breakAt = if isBoss then Config.Lock.bossBreakAt else Config.Lock.breakAt,
++			})
+ 		end
+ 	end
+ 	return list
+ end
+ 
+ -- Anything solid between the player and the target, other than the two of them, blocks sight.
+-local function raycast(from: Vector3, to: Vector3, ignore: { Instance }): RaycastResult?
++-- `anyPart` also hits non-collidable parts, which taps need: the Colossus' body is all CanCollide = false.
++local function raycast(from: Vector3, to: Vector3, ignore: { Instance }, anyPart: boolean?): RaycastResult?
+ 	local params = RaycastParams.new()
+ 	params.FilterType = Enum.RaycastFilterType.Exclude
+ 	params.FilterDescendantsInstances = ignore
+-	params.RespectCanCollide = true
++	params.RespectCanCollide = not anyPart
+ 	return workspace:Raycast(from, to - from, params)
+ end
+ 
+@@ -83,6 +92,10 @@ local function groundDistance(a: Vector3, b: Vector3): number
+ 	return ((a - b) * FLAT).Magnitude
+ end
+ 
++local function inCourt(position: Vector3): boolean
++	return groundDistance(position, Vector3.new(Config.Arena.x, 0, Config.Arena.z)) <= Config.Arena.radius
++end
++
+ local function diamond(parent: Instance, scale: number, thickness: number): Frame
+ 	local frame = Instance.new("Frame")
+ 	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+@@ -184,11 +197,20 @@ function TargetLockController.toggle()
+ 	end
+ 	local list = candidates()
+ 	local points = {}
++	local reach = 0
+ 	for i, candidate in list do
+ 		points[i] = candidate.part.Position * FLAT
++		reach = math.max(reach, candidate.acquire)
+ 	end
+-	local index = LockMath.nearest(root.Position * FLAT, points, Config.Lock.acquire, function(i)
+-		return visible(list[i], character, root)
++	-- Inside the court only what is in the court counts, so a nearer dummy outside cannot steal the lock.
++	local fighting = inCourt(root.Position)
++	local index = LockMath.nearest(root.Position * FLAT, points, reach, function(i)
++		local candidate = list[i]
++		if fighting and not inCourt(candidate.part.Position) then
++			return false
++		end
++		return groundDistance(root.Position, candidate.part.Position) <= candidate.acquire
++			and visible(candidate, character, root)
+ 	end)
+ 	if index then
+ 		lock(list[index])
+@@ -208,7 +230,7 @@ function TargetLockController.select(hit: Instance)
+ 			local locked = current
+ 			if locked and locked.part == candidate.part then
+ 				TargetLockController.release()
+-			elseif groundDistance(root.Position, candidate.part.Position) <= Config.Lock.acquire and visible(candidate, character, root) then
++			elseif groundDistance(root.Position, candidate.part.Position) <= candidate.acquire and visible(candidate, character, root) then
+ 				lock(candidate)
+ 			end
+ 			return
+@@ -229,7 +251,7 @@ local function render(dt: number)
+ 		TargetLockController.release()
+ 		return
+ 	end
+-	if groundDistance(root.Position, part.Position) > Config.Lock.breakAt then
++	if groundDistance(root.Position, part.Position) > candidate.breakAt then
+ 		TargetLockController.release()
+ 		return
+ 	end
+@@ -289,7 +311,7 @@ function TargetLockController.Start()
+ 			return
+ 		end
+ 		local ray = camera:ViewportPointToRay(position.X, position.Y)
+-		local result = raycast(ray.Origin, ray.Origin + ray.Direction * 400, { character })
++		local result = raycast(ray.Origin, ray.Origin + ray.Direction * 400, { character }, true)
+ 		if result then
+ 			TargetLockController.select(result.Instance)
+ 		end
+diff --git a/roblox-game/src/server/Services/TerrainBuilder.luau b/roblox-game/src/server/Services/TerrainBuilder.luau
+index 8f3aac5..5757125 100644
+--- a/roblox-game/src/server/Services/TerrainBuilder.luau
++++ b/roblox-game/src/server/Services/TerrainBuilder.luau
+@@ -18,7 +18,7 @@ local function writeChunk(x0: number, z0: number)
+ 	for i = 1, n do
+ 		heights[i] = table.create(n, 0)
+ 		for k = 1, n do
+-			heights[i][k] = DuneMath.height(x0 + (i - 0.5) * v, z0 + (k - 0.5) * v)
++			heights[i][k] = DuneMath.ground(x0 + (i - 0.5) * v, z0 + (k - 0.5) * v)
+ 		end
+ 	end
+ 	for i = 1, n do
+@@ -27,7 +27,7 @@ local function writeChunk(x0: number, z0: number)
+ 			local bottom = T.floor + (j - 1) * v
+ 			local mat: { Enum.Material }, occ: { number } = {}, {}
+ 			for k = 1, n do
+-				local fill = math.clamp((heights[i][k] - bottom) / v, 0, 1)
++				local fill = DuneMath.occupancy(heights[i][k], bottom)
+ 				mat[k] = if fill <= 0 then Enum.Material.Air elseif bottom < -8 then Enum.Material.Sandstone else Enum.Material.Sand
+ 				occ[k] = fill
+ 			end
+diff --git a/roblox-game/src/shared/Config/WorldConfig.luau b/roblox-game/src/shared/Config/WorldConfig.luau
+index af93fe2..8a9106f 100644
+--- a/roblox-game/src/shared/Config/WorldConfig.luau
++++ b/roblox-game/src/shared/Config/WorldConfig.luau
+@@ -4,7 +4,10 @@
+ local WorldConfig = {}
+ 
+ -- The desert covers [-half, half] on X and Z.
+-WorldConfig.Terrain = { half = 512, voxel = 4, floor = -16, ceiling = 40, height = 22, seed = 13.7 }
++-- `surfaceLift`: Roblox draws smooth terrain about this many studs ABOVE the filled part of a voxel
++-- column (a top cell filled to y = 0 renders at y = +2). The writer subtracts it.
++-- `courtSink`: how far the sand sits below y = 0 under the court floor, so it never pokes through.
++WorldConfig.Terrain = { half = 512, voxel = 4, floor = -16, ceiling = 40, height = 22, seed = 13.7, surfaceLift = 2, courtSink = 0.5 }
+ 
+ -- Where the Colossus' court sits (matches BossAIService: spawn + (0, 0, -124)).
+ WorldConfig.Arena = { x = 0, z = -124, radius = 58 }
+@@ -37,6 +40,9 @@ end
+ WorldConfig.Lock = {
+ 	acquire = 80, -- studs
+ 	breakAt = 100,
++	-- The court is 116 studs across and the Colossus waits at its far side, so it needs more reach.
++	bossAcquire = 120,
++	bossBreakAt = 135,
+ 	losGrace = 0.8, -- seconds of blocked sight before the lock breaks
+ }
+ 
+diff --git a/roblox-game/src/shared/World/DuneMath.luau b/roblox-game/src/shared/World/DuneMath.luau
+index 9cfa2fe..9fa2a27 100644
+--- a/roblox-game/src/shared/World/DuneMath.luau
++++ b/roblox-game/src/shared/World/DuneMath.luau
+@@ -33,6 +33,22 @@ function DuneMath.height(x: number, z: number): number
+ 	return math.max(0, h) * DuneMath.mask(x, z)
+ end
+ 
++-- Height the terrain surface should be drawn at: the dunes, dipped under the Colossus' court.
++function DuneMath.ground(x: number, z: number): number
++	local a = Config.Arena
++	if (x - a.x) ^ 2 + (z - a.z) ^ 2 < a.radius ^ 2 then
++		return DuneMath.height(x, z) - Config.Terrain.courtSink
++	end
++	return DuneMath.height(x, z)
++end
++
++-- Voxel occupancy for the cell whose underside is at `bottom`, so that the rendered surface lands
++-- on `height` rather than `surfaceLift` studs above it.
++function DuneMath.occupancy(height: number, bottom: number): number
++	local t = Config.Terrain
++	return math.clamp((height - t.surfaceLift - bottom) / t.voxel, 0, 1)
++end
++
+ -- 0 = calm, 1 = full sandstorm. Driven by server time so every client agrees.
+ DuneMath.StormPeriod = 150
+ function DuneMath.storm(time: number): number
+diff --git a/roblox-game/tests/sim/client.luau b/roblox-game/tests/sim/client.luau
+index 640ec19..0cd4b1f 100644
+--- a/roblox-game/tests/sim/client.luau
++++ b/roblox-game/tests/sim/client.luau
+@@ -78,7 +78,28 @@ local function count(remote, key2, value)
+ 	for _, e in SIM.log do if e.remote == remote and e.data[key2] == value then n += 1 end end
+ 	return n
+ end
+-check(count("BossStateSync", "type", "Telegraph") > 0, "telegraphs rendered")
++check(count("BossStateSync", "type", "Telegraph") > 0, "telegraphs sent")
++local rendered = workspace:FindFirstChild("OzTelegraphs")
++-- Returns how many indicator parts one zone builds, and the lowest of their centres.
++local function draw()
++	rendered:Destroy()
++	rendered.Parent = workspace
++	game:GetService("ReplicatedStorage").Events.BossStateSync.OnClientEvent:Fire({
++		type = "Telegraph", shape = "Arc", cframe = CFrame.new(0, 0.25, -124), radius = 18, angle = 150, duration = 1,
++	})
++	local total, lowest = 0, math.huge
++	for _, d in rendered:GetDescendants() do
++		if d:IsA("BasePart") then total += 1; lowest = math.min(lowest, d.CFrame.Position.Y) end
++	end
++	return total, lowest
++end
++local total, lowest = draw()
++check(total > 0 and lowest > 0.1, "telegraph parts sit above the court floor")
++local raycast = workspace.Raycast
++workspace.Raycast = function() return { Position = Vector3.new(0, 2, -124) } end
++total, lowest = draw()
++check(total > 0 and lowest > 2, "telegraph rides on top of raised ground")
++workspace.Raycast = raycast
+ local bh = boss:FindFirstChildOfClass("Humanoid")
+ bh.Health = 705
+ for _ = 1, 10 do
+diff --git a/roblox-game/tests/sim/engine.luau b/roblox-game/tests/sim/engine.luau
+index 99e0b7e..0f732ff 100644
+--- a/roblox-game/tests/sim/engine.luau
++++ b/roblox-game/tests/sim/engine.luau
+@@ -253,6 +253,7 @@ end
+ local tagged = {}
+ service("CollectionService").AddTag = function(_, o, tag) tagged[tag] = tagged[tag] or {}; tagged[tag][o] = true end
+ service("CollectionService").RemoveTag = function(_, o, tag) if tagged[tag] then tagged[tag][o] = nil end end
++service("CollectionService").HasTag = function(_, o, tag) return tagged[tag] ~= nil and tagged[tag][o] == true end
+ service("CollectionService").GetTagged = function(_, tag) local out = {}; for o in tagged[tag] or {} do table.insert(out, o) end return out end
+ local run = service("RunService")
+ run.PreSimulation, run.PostSimulation, run.RenderStepped = signal(), signal(), signal()
+diff --git a/roblox-game/tests/sim/exploration.luau b/roblox-game/tests/sim/exploration.luau
+index 3530593..ffd5339 100644
+--- a/roblox-game/tests/sim/exploration.luau
++++ b/roblox-game/tests/sim/exploration.luau
+@@ -164,6 +164,41 @@ check(lock.isLocked() and state.target.Name == "HumanoidRootPart", "enemies can
+ local dummy = state.target.Parent
+ dummy:FindFirstChildOfClass("Humanoid").Health = 0; run(0.1)
+ check(not lock.isLocked(), "lock drops when the enemy dies")
++
++-- the Colossus: tagged OZ_Boss only, and further from the court entrance than normal lock range
++local colossus = workspace:FindFirstChild("OZYMANDIAS")
++local aim = colossus.PrimaryPart
++check(Collection:HasTag(colossus, "OZ_Boss") and not Collection:HasTag(colossus, "OZ_Combatant"), "boss carries only its own tag")
++humanoid.SeatPart = true -- exempt from the server anti-teleport check while the test jumps around
++local function from(distance) char:PivotTo(CFrame.new(aim.Position.X, 3, aim.Position.Z + distance)); run(0.1) end
++char:PivotTo(CFrame.new(0, 3, -70)); run(0.1); press("OzLockOn")
++check(state.target == aim, "from the court entrance the boss beats a nearer dummy outside")
++press("OzLockOn")
++for _, m in Collection:GetTagged("OZ_Combatant") do
++	if m ~= char then Collection:RemoveTag(m, "OZ_Combatant") end -- dummies out of the way for the range checks
++end
++from(125); press("OzLockOn")
++check(not lock.isLocked(), "boss not lockable beyond 120 studs")
++from(100); press("OzLockOn"); run(0.2)
++check(lock.isLocked() and state.target == aim, "Q locks the boss")
++from(130); run(0.2)
++check(lock.isLocked(), "boss lock holds between 120 and 135")
++from(140); run(0.2)
++check(not lock.isLocked(), "boss lock breaks beyond 135")
++from(100)
++local limb = colossus:FindFirstChild("Torso")
++local tapCollideOnly
++workspace.Raycast = function(_, origin, direction, params)
++	if direction.Magnitude < 390 then return nil end
++	tapCollideOnly = params.RespectCanCollide
++	return { Instance = limb, Position = limb.Position }
++end
++UIS.TouchTapInWorld:Fire({ X = 10, Y = 10 }, false)
++check(state.target == aim and tapCollideOnly == false, "tapping a non-collidable boss limb locks it")
++workspace.Raycast = function() return nil end
++colossus:FindFirstChildOfClass("Humanoid").Health = 0; run(0.1)
++check(not lock.isLocked(), "lock drops when the boss dies")
++humanoid.SeatPart = nil
+ run(160) -- one full storm cycle
+ humanoid:TakeDamage(1000); run(0.5)
+ local shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
+@@ -199,6 +234,19 @@ for distance = 8, 100, 4 do
+ end
+ check(worst < 35, `player and target stay within the 70 degree view (worst {math.floor(worst)})`)
+ 
++-- Roblox renders a top cell at (underside + 2 + 4 * occupancy); the writer must compensate.
++local function rendered(height)
++	local top
++	for bottom = World.Terrain.floor, World.Terrain.ceiling - 4, 4 do
++		local fill = Dunes.occupancy(height, bottom)
++		if fill > 0 then top = bottom + 2 + 4 * fill end
++	end
++	return top
++end
++for _, height in { -0.5, 0, 1, 2.5, 7.3, 22 } do
++	assert(math.abs(rendered(height) - height) < 1e-6, "terrain renders at the wrong height for " .. height)
++end
++check(rendered(Dunes.ground(World.Arena.x, World.Arena.z)) < 0, "sand stays under the court floor and telegraphs")
+ local level, tallest = true, 0
+ for _, f in World.flats() do
+ 	for a = 0, 6.2, 0.3 do

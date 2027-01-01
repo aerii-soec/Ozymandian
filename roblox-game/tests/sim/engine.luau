@@ -253,6 +253,7 @@ end
 local tagged = {}
 service("CollectionService").AddTag = function(_, o, tag) tagged[tag] = tagged[tag] or {}; tagged[tag][o] = true end
 service("CollectionService").RemoveTag = function(_, o, tag) if tagged[tag] then tagged[tag][o] = nil end end
+service("CollectionService").HasTag = function(_, o, tag) return tagged[tag] ~= nil and tagged[tag][o] == true end
 service("CollectionService").GetTagged = function(_, tag) local out = {}; for o in tagged[tag] or {} do table.insert(out, o) end return out end
 local run = service("RunService")
 run.PreSimulation, run.PostSimulation, run.RenderStepped = signal(), signal(), signal()

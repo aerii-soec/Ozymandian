@@ -18,7 +18,7 @@ local function writeChunk(x0: number, z0: number)
 	for i = 1, n do
 		heights[i] = table.create(n, 0)
 		for k = 1, n do
-			heights[i][k] = DuneMath.height(x0 + (i - 0.5) * v, z0 + (k - 0.5) * v)
+			heights[i][k] = DuneMath.ground(x0 + (i - 0.5) * v, z0 + (k - 0.5) * v)
 		end
 	end
 	for i = 1, n do
@@ -27,7 +27,7 @@ local function writeChunk(x0: number, z0: number)
 			local bottom = T.floor + (j - 1) * v
 			local mat: { Enum.Material }, occ: { number } = {}, {}
 			for k = 1, n do
-				local fill = math.clamp((heights[i][k] - bottom) / v, 0, 1)
+				local fill = DuneMath.occupancy(heights[i][k], bottom)
 				mat[k] = if fill <= 0 then Enum.Material.Air elseif bottom < -8 then Enum.Material.Sandstone else Enum.Material.Sand
 				occ[k] = fill
 			end

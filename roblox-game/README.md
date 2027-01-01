@@ -19,8 +19,9 @@ A desert of Shelley's *Ozymandias*: exploration, target lock, a poem journal, an
 | Slide | C while sprinting | SLIDE | D-pad down |
 
 Near an enemy or inside the Colossus' court, jumping is off: Space rolls, and the touch HUD swaps JUMP
-for the combat buttons. Lock acquires within 80 studs, breaks past 100 or after 0.8 s out of sight,
-and also works on the dummies and the Colossus.
+for the combat buttons. Lock acquires within 80 studs and breaks past 100 (the Colossus: 120 and
+135), or after 0.8 s out of sight. It also works on the dummies. Inside the court, Q only considers targets in the
+court.
 
 ## Where things are
 ```

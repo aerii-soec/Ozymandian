@@ -78,7 +78,28 @@ local function count(remote, key2, value)
 	for _, e in SIM.log do if e.remote == remote and e.data[key2] == value then n += 1 end end
 	return n
 end
-check(count("BossStateSync", "type", "Telegraph") > 0, "telegraphs rendered")
+check(count("BossStateSync", "type", "Telegraph") > 0, "telegraphs sent")
+local rendered = workspace:FindFirstChild("OzTelegraphs")
+-- Returns how many indicator parts one zone builds, and the lowest of their centres.
+local function draw()
+	rendered:Destroy()
+	rendered.Parent = workspace
+	game:GetService("ReplicatedStorage").Events.BossStateSync.OnClientEvent:Fire({
+		type = "Telegraph", shape = "Arc", cframe = CFrame.new(0, 0.25, -124), radius = 18, angle = 150, duration = 1,
+	})
+	local total, lowest = 0, math.huge
+	for _, d in rendered:GetDescendants() do
+		if d:IsA("BasePart") then total += 1; lowest = math.min(lowest, d.CFrame.Position.Y) end
+	end
+	return total, lowest
+end
+local total, lowest = draw()
+check(total > 0 and lowest > 0.1, "telegraph parts sit above the court floor")
+local raycast = workspace.Raycast
+workspace.Raycast = function() return { Position = Vector3.new(0, 2, -124) } end
+total, lowest = draw()
+check(total > 0 and lowest > 2, "telegraph rides on top of raised ground")
+workspace.Raycast = raycast
 local bh = boss:FindFirstChildOfClass("Humanoid")
 bh.Health = 705
 for _ = 1, 10 do

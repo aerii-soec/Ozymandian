@@ -164,6 +164,41 @@ check(lock.isLocked() and state.target.Name == "HumanoidRootPart", "enemies can 
 local dummy = state.target.Parent
 dummy:FindFirstChildOfClass("Humanoid").Health = 0; run(0.1)
 check(not lock.isLocked(), "lock drops when the enemy dies")
+
+-- the Colossus: tagged OZ_Boss only, and further from the court entrance than normal lock range
+local colossus = workspace:FindFirstChild("OZYMANDIAS")
+local aim = colossus.PrimaryPart
+check(Collection:HasTag(colossus, "OZ_Boss") and not Collection:HasTag(colossus, "OZ_Combatant"), "boss carries only its own tag")
+humanoid.SeatPart = true -- exempt from the server anti-teleport check while the test jumps around
+local function from(distance) char:PivotTo(CFrame.new(aim.Position.X, 3, aim.Position.Z + distance)); run(0.1) end
+char:PivotTo(CFrame.new(0, 3, -70)); run(0.1); press("OzLockOn")
+check(state.target == aim, "from the court entrance the boss beats a nearer dummy outside")
+press("OzLockOn")
+for _, m in Collection:GetTagged("OZ_Combatant") do
+	if m ~= char then Collection:RemoveTag(m, "OZ_Combatant") end -- dummies out of the way for the range checks
+end
+from(125); press("OzLockOn")
+check(not lock.isLocked(), "boss not lockable beyond 120 studs")
+from(100); press("OzLockOn"); run(0.2)
+check(lock.isLocked() and state.target == aim, "Q locks the boss")
+from(130); run(0.2)
+check(lock.isLocked(), "boss lock holds between 120 and 135")
+from(140); run(0.2)
+check(not lock.isLocked(), "boss lock breaks beyond 135")
+from(100)
+local limb = colossus:FindFirstChild("Torso")
+local tapCollideOnly
+workspace.Raycast = function(_, origin, direction, params)
+	if direction.Magnitude < 390 then return nil end
+	tapCollideOnly = params.RespectCanCollide
+	return { Instance = limb, Position = limb.Position }
+end
+UIS.TouchTapInWorld:Fire({ X = 10, Y = 10 }, false)
+check(state.target == aim and tapCollideOnly == false, "tapping a non-collidable boss limb locks it")
+workspace.Raycast = function() return nil end
+colossus:FindFirstChildOfClass("Humanoid").Health = 0; run(0.1)
+check(not lock.isLocked(), "lock drops when the boss dies")
+humanoid.SeatPart = nil
 run(160) -- one full storm cycle
 humanoid:TakeDamage(1000); run(0.5)
 local shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
@@ -199,6 +234,19 @@ for distance = 8, 100, 4 do
 end
 check(worst < 35, `player and target stay within the 70 degree view (worst {math.floor(worst)})`)
 
+-- Roblox renders a top cell at (underside + 2 + 4 * occupancy); the writer must compensate.
+local function rendered(height)
+	local top
+	for bottom = World.Terrain.floor, World.Terrain.ceiling - 4, 4 do
+		local fill = Dunes.occupancy(height, bottom)
+		if fill > 0 then top = bottom + 2 + 4 * fill end
+	end
+	return top
+end
+for _, height in { -0.5, 0, 1, 2.5, 7.3, 22 } do
+	assert(math.abs(rendered(height) - height) < 1e-6, "terrain renders at the wrong height for " .. height)
+end
+check(rendered(Dunes.ground(World.Arena.x, World.Arena.z)) < 0, "sand stays under the court floor and telegraphs")
 local level, tallest = true, 0
 for _, f in World.flats() do
 	for a = 0, 6.2, 0.3 do

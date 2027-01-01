@@ -22,7 +22,7 @@ local ACTION = "OzLockOn"
 local GOLD = Color3.fromRGB(240, 204, 120)
 local FLAT = Vector3.new(1, 0, 1)
 
-type Candidate = { part: BasePart, model: Instance, title: string }
+type Candidate = { part: BasePart, model: Instance, title: string, acquire: number, breakAt: number }
 
 local player = Players.LocalPlayer
 local maid = Maid.new()
@@ -53,24 +53,33 @@ local function candidates(): { Candidate }
 	for _, instance in CollectionService:GetTagged("OzLandmark") do
 		local model = instance.Parent
 		if instance:IsA("BasePart") and model and instance:IsDescendantOf(workspace) then
-			table.insert(list, { part = instance, model = model, title = (instance:GetAttribute("OzTitle") :: string?) or model.Name })
+			table.insert(list, {
+				part = instance, model = model, title = (instance:GetAttribute("OzTitle") :: string?) or model.Name,
+				acquire = Config.Lock.acquire, breakAt = Config.Lock.breakAt,
+			})
 		end
 	end
 	for _, model in LockState.enemies() do
 		local root = model:FindFirstChild("HumanoidRootPart")
 		if root and root:IsA("BasePart") then
-			table.insert(list, { part = root, model = model, title = model.Name })
+			local isBoss = CollectionService:HasTag(model, "OZ_Boss")
+			table.insert(list, {
+				part = root, model = model, title = model.Name,
+				acquire = if isBoss then Config.Lock.bossAcquire else Config.Lock.acquire,
+				breakAt = if isBoss then Config.Lock.bossBreakAt else Config.Lock.breakAt,
+			})
 		end
 	end
 	return list
 end
 
 -- Anything solid between the player and the target, other than the two of them, blocks sight.
-local function raycast(from: Vector3, to: Vector3, ignore: { Instance }): RaycastResult?
+-- `anyPart` also hits non-collidable parts, which taps need: the Colossus' body is all CanCollide = false.
+local function raycast(from: Vector3, to: Vector3, ignore: { Instance }, anyPart: boolean?): RaycastResult?
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ignore
-	params.RespectCanCollide = true
+	params.RespectCanCollide = not anyPart
 	return workspace:Raycast(from, to - from, params)
 end
 
@@ -81,6 +90,10 @@ end
 -- Range is measured along the ground so that tall monuments are not penalised.
 local function groundDistance(a: Vector3, b: Vector3): number
 	return ((a - b) * FLAT).Magnitude
+end
+
+local function inCourt(position: Vector3): boolean
+	return groundDistance(position, Vector3.new(Config.Arena.x, 0, Config.Arena.z)) <= Config.Arena.radius
 end
 
 local function diamond(parent: Instance, scale: number, thickness: number): Frame
@@ -184,11 +197,20 @@ function TargetLockController.toggle()
 	end
 	local list = candidates()
 	local points = {}
+	local reach = 0
 	for i, candidate in list do
 		points[i] = candidate.part.Position * FLAT
+		reach = math.max(reach, candidate.acquire)
 	end
-	local index = LockMath.nearest(root.Position * FLAT, points, Config.Lock.acquire, function(i)
-		return visible(list[i], character, root)
+	-- Inside the court only what is in the court counts, so a nearer dummy outside cannot steal the lock.
+	local fighting = inCourt(root.Position)
+	local index = LockMath.nearest(root.Position * FLAT, points, reach, function(i)
+		local candidate = list[i]
+		if fighting and not inCourt(candidate.part.Position) then
+			return false
+		end
+		return groundDistance(root.Position, candidate.part.Position) <= candidate.acquire
+			and visible(candidate, character, root)
 	end)
 	if index then
 		lock(list[index])
@@ -208,7 +230,7 @@ function TargetLockController.select(hit: Instance)
 			local locked = current
 			if locked and locked.part == candidate.part then
 				TargetLockController.release()
-			elseif groundDistance(root.Position, candidate.part.Position) <= Config.Lock.acquire and visible(candidate, character, root) then
+			elseif groundDistance(root.Position, candidate.part.Position) <= candidate.acquire and visible(candidate, character, root) then
 				lock(candidate)
 			end
 			return
@@ -229,7 +251,7 @@ local function render(dt: number)
 		TargetLockController.release()
 		return
 	end
-	if groundDistance(root.Position, part.Position) > Config.Lock.breakAt then
+	if groundDistance(root.Position, part.Position) > candidate.breakAt then
 		TargetLockController.release()
 		return
 	end
@@ -289,7 +311,7 @@ function TargetLockController.Start()
 			return
 		end
 		local ray = camera:ViewportPointToRay(position.X, position.Y)
-		local result = raycast(ray.Origin, ray.Origin + ray.Direction * 400, { character })
+		local result = raycast(ray.Origin, ray.Origin + ray.Direction * 400, { character }, true)
 		if result then
 			TargetLockController.select(result.Instance)
 		end

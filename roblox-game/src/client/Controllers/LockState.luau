@@ -10,14 +10,21 @@ local LockState = {
 	target = nil :: BasePart?,
 }
 
+-- Dummies are tagged OZ_Combatant. The Colossus is tagged OZ_Boss instead: the server strips its
+-- OZ_Combatant tag because BossAnimator poses it, so both tags have to be searched.
+local ENEMY_TAGS = { "OZ_Combatant", "OZ_Boss" }
+
 -- Living non-player combatants: the dummies and the Colossus.
 function LockState.enemies(): { Model }
-	local list = {}
-	for _, instance in CollectionService:GetTagged("OZ_Combatant") do
-		if instance:IsA("Model") and instance:IsDescendantOf(workspace) and not Players:GetPlayerFromCharacter(instance) then
-			local humanoid = instance:FindFirstChildOfClass("Humanoid")
-			if humanoid and humanoid.Health > 0 then
-				table.insert(list, instance)
+	local list: { Model } = {}
+	for _, tag in ENEMY_TAGS do
+		for _, instance in CollectionService:GetTagged(tag) do
+			if instance:IsA("Model") and instance:IsDescendantOf(workspace) and not Players:GetPlayerFromCharacter(instance)
+				and not table.find(list, instance) then
+				local humanoid = instance:FindFirstChildOfClass("Humanoid")
+				if humanoid and humanoid.Health > 0 then
+					table.insert(list, instance)
+				end
 			end
 		end
 	end

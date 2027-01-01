@@ -33,6 +33,22 @@ function DuneMath.height(x: number, z: number): number
 	return math.max(0, h) * DuneMath.mask(x, z)
 end
 
+-- Height the terrain surface should be drawn at: the dunes, dipped under the Colossus' court.
+function DuneMath.ground(x: number, z: number): number
+	local a = Config.Arena
+	if (x - a.x) ^ 2 + (z - a.z) ^ 2 < a.radius ^ 2 then
+		return DuneMath.height(x, z) - Config.Terrain.courtSink
+	end
+	return DuneMath.height(x, z)
+end
+
+-- Voxel occupancy for the cell whose underside is at `bottom`, so that the rendered surface lands
+-- on `height` rather than `surfaceLift` studs above it.
+function DuneMath.occupancy(height: number, bottom: number): number
+	local t = Config.Terrain
+	return math.clamp((height - t.surfaceLift - bottom) / t.voxel, 0, 1)
+end
+
 -- 0 = calm, 1 = full sandstorm. Driven by server time so every client agrees.
 DuneMath.StormPeriod = 150
 function DuneMath.storm(time: number): number

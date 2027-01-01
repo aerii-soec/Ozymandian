@@ -154,6 +154,24 @@ local function outlinePoints(cf: CFrame, shape: string, radius: number, angle: n
 	return points
 end
 
+local TELEGRAPH_LIFT = 0.2 -- studs between the ground and the centre of an indicator
+
+-- Height of whatever is drawn under `position`: the court floor, or terrain if it rises above it.
+-- The server sends zones a quarter stud above the court, which is the fallback if nothing is hit.
+local function groundHeight(position: Vector3): number
+	local surfaces: { Instance } = { workspace.Terrain }
+	local arena = workspace:FindFirstChild("OzArena")
+	local floor = arena and arena:FindFirstChild("Floor")
+	if floor then
+		table.insert(surfaces, floor)
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = surfaces
+	local hit = workspace:Raycast(position + Vector3.new(0, 8, 0), Vector3.new(0, -24, 0), params)
+	return if hit then hit.Position.Y else position.Y - 0.25
+end
+
 local function telegraph(p: Bridge.BossPayload)
 	local cf, shape, radius = p.cframe, p.shape, p.radius
 	if not cf or not shape or not radius then
@@ -166,7 +184,7 @@ local function telegraph(p: Bridge.BossPayload)
 	holder.Parent = telegraphs
 	Debris:AddItem(holder, duration + 0.1)
 
-	local lifted = cf + Vector3.new(0, 0.08, 0)
+	local lifted = cf + Vector3.new(0, groundHeight(cf.Position) + TELEGRAPH_LIFT - cf.Position.Y, 0)
 	local angle, width = p.angle or 360, p.width or 0
 	local outline = outlinePoints(lifted, shape, radius, angle, width)
 	local origin = lifted.Position

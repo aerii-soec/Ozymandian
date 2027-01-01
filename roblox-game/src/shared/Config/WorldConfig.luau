@@ -4,7 +4,10 @@
 local WorldConfig = {}
 
 -- The desert covers [-half, half] on X and Z.
-WorldConfig.Terrain = { half = 512, voxel = 4, floor = -16, ceiling = 40, height = 22, seed = 13.7 }
+-- `surfaceLift`: Roblox draws smooth terrain about this many studs ABOVE the filled part of a voxel
+-- column (a top cell filled to y = 0 renders at y = +2). The writer subtracts it.
+-- `courtSink`: how far the sand sits below y = 0 under the court floor, so it never pokes through.
+WorldConfig.Terrain = { half = 512, voxel = 4, floor = -16, ceiling = 40, height = 22, seed = 13.7, surfaceLift = 2, courtSink = 0.5 }
 
 -- Where the Colossus' court sits (matches BossAIService: spawn + (0, 0, -124)).
 WorldConfig.Arena = { x = 0, z = -124, radius = 58 }
@@ -37,6 +40,9 @@ end
 WorldConfig.Lock = {
 	acquire = 80, -- studs
 	breakAt = 100,
+	-- The court is 116 studs across and the Colossus waits at its far side, so it needs more reach.
+	bossAcquire = 120,
+	bossBreakAt = 135,
 	losGrace = 0.8, -- seconds of blocked sight before the lock breaks
 }
 

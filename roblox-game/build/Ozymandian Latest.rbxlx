@@ -1346,7 +1346,10 @@ return Config
 local WorldConfig = {}
 
 -- The desert covers [-half, half] on X and Z.
-WorldConfig.Terrain = { half = 512, voxel = 4, floor = -16, ceiling = 40, height = 22, seed = 13.7 }
+-- `surfaceLift`: Roblox draws smooth terrain about this many studs ABOVE the filled part of a voxel
+-- column (a top cell filled to y = 0 renders at y = +2). The writer subtracts it.
+-- `courtSink`: how far the sand sits below y = 0 under the court floor, so it never pokes through.
+WorldConfig.Terrain = { half = 512, voxel = 4, floor = -16, ceiling = 40, height = 22, seed = 13.7, surfaceLift = 2, courtSink = 0.5 }
 
 -- Where the Colossus' court sits (matches BossAIService: spawn + (0, 0, -124)).
 WorldConfig.Arena = { x = 0, z = -124, radius = 58 }
@@ -1379,6 +1382,9 @@ end
 WorldConfig.Lock = {
 	acquire = 80, -- studs
 	breakAt = 100,
+	-- The court is 116 studs across and the Colossus waits at its far side, so it needs more reach.
+	bossAcquire = 120,
+	bossBreakAt = 135,
 	losGrace = 0.8, -- seconds of blocked sight before the lock breaks
 }
 
@@ -1755,6 +1761,22 @@ function DuneMath.height(x: number, z: number): number
 	local ripple = math.noise(x / 28, z / 28, t.seed + 23) * 1.2
 	local h = ridge * t.height * math.clamp(0.45 + swell * 0.6, 0.2, 1) + ripple
 	return math.max(0, h) * DuneMath.mask(x, z)
+end
+
+-- Height the terrain surface should be drawn at: the dunes, dipped under the Colossus' court.
+function DuneMath.ground(x: number, z: number): number
+	local a = Config.Arena
+	if (x - a.x) ^ 2 + (z - a.z) ^ 2 < a.radius ^ 2 then
+		return DuneMath.height(x, z) - Config.Terrain.courtSink
+	end
+	return DuneMath.height(x, z)
+end
+
+-- Voxel occupancy for the cell whose underside is at `bottom`, so that the rendered surface lands
+-- on `height` rather than `surfaceLift` studs above it.
+function DuneMath.occupancy(height: number, bottom: number): number
+	local t = Config.Terrain
+	return math.clamp((height - t.surfaceLift - bottom) / t.voxel, 0, 1)
 end
 
 -- 0 = calm, 1 = full sandstorm. Driven by server time so every client agrees.
@@ -3653,7 +3675,7 @@ local function writeChunk(x0: number, z0: number)
 	for i = 1, n do
 		heights[i] = table.create(n, 0)
 		for k = 1, n do
-			heights[i][k] = DuneMath.height(x0 + (i - 0.5) * v, z0 + (k - 0.5) * v)
+			heights[i][k] = DuneMath.ground(x0 + (i - 0.5) * v, z0 + (k - 0.5) * v)
 		end
 	end
 	for i = 1, n do
@@ -3662,7 +3684,7 @@ local function writeChunk(x0: number, z0: number)
 			local bottom = T.floor + (j - 1) * v
 			local mat: { Enum.Material }, occ: { number } = {}, {}
 			for k = 1, n do
-				local fill = math.clamp((heights[i][k] - bottom) / v, 0, 1)
+				local fill = DuneMath.occupancy(heights[i][k], bottom)
 				mat[k] = if fill <= 0 then Enum.Material.Air elseif bottom < -8 then Enum.Material.Sandstone else Enum.Material.Sand
 				occ[k] = fill
 			end
@@ -4835,6 +4857,24 @@ local function outlinePoints(cf: CFrame, shape: string, radius: number, angle: n
 	return points
 end
 
+local TELEGRAPH_LIFT = 0.2 -- studs between the ground and the centre of an indicator
+
+-- Height of whatever is drawn under `position`: the court floor, or terrain if it rises above it.
+-- The server sends zones a quarter stud above the court, which is the fallback if nothing is hit.
+local function groundHeight(position: Vector3): number
+	local surfaces: { Instance } = { workspace.Terrain }
+	local arena = workspace:FindFirstChild("OzArena")
+	local floor = arena and arena:FindFirstChild("Floor")
+	if floor then
+		table.insert(surfaces, floor)
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = surfaces
+	local hit = workspace:Raycast(position + Vector3.new(0, 8, 0), Vector3.new(0, -24, 0), params)
+	return if hit then hit.Position.Y else position.Y - 0.25
+end
+
 local function telegraph(p: Bridge.BossPayload)
 	local cf, shape, radius = p.cframe, p.shape, p.radius
 	if not cf or not shape or not radius then
@@ -4847,7 +4887,7 @@ local function telegraph(p: Bridge.BossPayload)
 	holder.Parent = telegraphs
 	Debris:AddItem(holder, duration + 0.1)
 
-	local lifted = cf + Vector3.new(0, 0.08, 0)
+	local lifted = cf + Vector3.new(0, groundHeight(cf.Position) + TELEGRAPH_LIFT - cf.Position.Y, 0)
 	local angle, width = p.angle or 360, p.width or 0
 	local outline = outlinePoints(lifted, shape, radius, angle, width)
 	local origin = lifted.Position
@@ -5694,14 +5734,21 @@ local LockState = {
 	target = nil :: BasePart?,
 }
 
+-- Dummies are tagged OZ_Combatant. The Colossus is tagged OZ_Boss instead: the server strips its
+-- OZ_Combatant tag because BossAnimator poses it, so both tags have to be searched.
+local ENEMY_TAGS = { "OZ_Combatant", "OZ_Boss" }
+
 -- Living non-player combatants: the dummies and the Colossus.
 function LockState.enemies(): { Model }
-	local list = {}
-	for _, instance in CollectionService:GetTagged("OZ_Combatant") do
-		if instance:IsA("Model") and instance:IsDescendantOf(workspace) and not Players:GetPlayerFromCharacter(instance) then
-			local humanoid = instance:FindFirstChildOfClass("Humanoid")
-			if humanoid and humanoid.Health > 0 then
-				table.insert(list, instance)
+	local list: { Model } = {}
+	for _, tag in ENEMY_TAGS do
+		for _, instance in CollectionService:GetTagged(tag) do
+			if instance:IsA("Model") and instance:IsDescendantOf(workspace) and not Players:GetPlayerFromCharacter(instance)
+				and not table.find(list, instance) then
+				local humanoid = instance:FindFirstChildOfClass("Humanoid")
+				if humanoid and humanoid.Health > 0 then
+					table.insert(list, instance)
+				end
 			end
 		end
 	end
@@ -6071,7 +6118,7 @@ local ACTION = "OzLockOn"
 local GOLD = Color3.fromRGB(240, 204, 120)
 local FLAT = Vector3.new(1, 0, 1)
 
-type Candidate = { part: BasePart, model: Instance, title: string }
+type Candidate = { part: BasePart, model: Instance, title: string, acquire: number, breakAt: number }
 
 local player = Players.LocalPlayer
 local maid = Maid.new()
@@ -6102,24 +6149,33 @@ local function candidates(): { Candidate }
 	for _, instance in CollectionService:GetTagged("OzLandmark") do
 		local model = instance.Parent
 		if instance:IsA("BasePart") and model and instance:IsDescendantOf(workspace) then
-			table.insert(list, { part = instance, model = model, title = (instance:GetAttribute("OzTitle") :: string?) or model.Name })
+			table.insert(list, {
+				part = instance, model = model, title = (instance:GetAttribute("OzTitle") :: string?) or model.Name,
+				acquire = Config.Lock.acquire, breakAt = Config.Lock.breakAt,
+			})
 		end
 	end
 	for _, model in LockState.enemies() do
 		local root = model:FindFirstChild("HumanoidRootPart")
 		if root and root:IsA("BasePart") then
-			table.insert(list, { part = root, model = model, title = model.Name })
+			local isBoss = CollectionService:HasTag(model, "OZ_Boss")
+			table.insert(list, {
+				part = root, model = model, title = model.Name,
+				acquire = if isBoss then Config.Lock.bossAcquire else Config.Lock.acquire,
+				breakAt = if isBoss then Config.Lock.bossBreakAt else Config.Lock.breakAt,
+			})
 		end
 	end
 	return list
 end
 
 -- Anything solid between the player and the target, other than the two of them, blocks sight.
-local function raycast(from: Vector3, to: Vector3, ignore: { Instance }): RaycastResult?
+-- `anyPart` also hits non-collidable parts, which taps need: the Colossus' body is all CanCollide = false.
+local function raycast(from: Vector3, to: Vector3, ignore: { Instance }, anyPart: boolean?): RaycastResult?
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ignore
-	params.RespectCanCollide = true
+	params.RespectCanCollide = not anyPart
 	return workspace:Raycast(from, to - from, params)
 end
 
@@ -6130,6 +6186,10 @@ end
 -- Range is measured along the ground so that tall monuments are not penalised.
 local function groundDistance(a: Vector3, b: Vector3): number
 	return ((a - b) * FLAT).Magnitude
+end
+
+local function inCourt(position: Vector3): boolean
+	return groundDistance(position, Vector3.new(Config.Arena.x, 0, Config.Arena.z)) <= Config.Arena.radius
 end
 
 local function diamond(parent: Instance, scale: number, thickness: number): Frame
@@ -6233,11 +6293,20 @@ function TargetLockController.toggle()
 	end
 	local list = candidates()
 	local points = {}
+	local reach = 0
 	for i, candidate in list do
 		points[i] = candidate.part.Position * FLAT
+		reach = math.max(reach, candidate.acquire)
 	end
-	local index = LockMath.nearest(root.Position * FLAT, points, Config.Lock.acquire, function(i)
-		return visible(list[i], character, root)
+	-- Inside the court only what is in the court counts, so a nearer dummy outside cannot steal the lock.
+	local fighting = inCourt(root.Position)
+	local index = LockMath.nearest(root.Position * FLAT, points, reach, function(i)
+		local candidate = list[i]
+		if fighting and not inCourt(candidate.part.Position) then
+			return false
+		end
+		return groundDistance(root.Position, candidate.part.Position) <= candidate.acquire
+			and visible(candidate, character, root)
 	end)
 	if index then
 		lock(list[index])
@@ -6257,7 +6326,7 @@ function TargetLockController.select(hit: Instance)
 			local locked = current
 			if locked and locked.part == candidate.part then
 				TargetLockController.release()
-			elseif groundDistance(root.Position, candidate.part.Position) <= Config.Lock.acquire and visible(candidate, character, root) then
+			elseif groundDistance(root.Position, candidate.part.Position) <= candidate.acquire and visible(candidate, character, root) then
 				lock(candidate)
 			end
 			return
@@ -6278,7 +6347,7 @@ local function render(dt: number)
 		TargetLockController.release()
 		return
 	end
-	if groundDistance(root.Position, part.Position) > Config.Lock.breakAt then
+	if groundDistance(root.Position, part.Position) > candidate.breakAt then
 		TargetLockController.release()
 		return
 	end
@@ -6338,7 +6407,7 @@ function TargetLockController.Start()
 			return
 		end
 		local ray = camera:ViewportPointToRay(position.X, position.Y)
-		local result = raycast(ray.Origin, ray.Origin + ray.Direction * 400, { character })
+		local result = raycast(ray.Origin, ray.Origin + ray.Direction * 400, { character }, true)
 		if result then
 			TargetLockController.select(result.Instance)
 		end
