@@ -1,0 +1,242 @@
+--!strict
+-- Touch HUD. Movement uses Roblox's DynamicThumbstick and swipe-to-look; these are the buttons.
+-- The JOURNAL button is shown on every device.
+local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage.Ozymandian.Shared
+local Layout = require(Shared.UI.TouchLayout)
+local SM = require(Shared.Combat.CharacterStateMachine)
+local Maid = require(Shared.Util.Maid)
+local CharacterController = require(script.Parent.CharacterController)
+local TargetLockController = require(script.Parent.TargetLockController)
+local DiscoveryController = require(script.Parent.DiscoveryController)
+local LockState = require(script.Parent.LockState)
+
+local IDLE = Color3.fromRGB(40, 32, 22)
+local ACTIVE = Color3.fromRGB(150, 104, 40)
+
+-- press/release intents for the combat buttons
+local COMBAT: { [string]: { down: SM.Intent, up: SM.Intent? } } = {
+	Attack = { down = "Light" },
+	Block = { down = "BlockStart", up = "BlockEnd" },
+	Heavy = { down = "HeavyStart", up = "HeavyRelease" },
+	Roll = { down = "Dodge" },
+	Slide = { down = "Slide" },
+}
+
+local player = Players.LocalPlayer
+local maid = Maid.new()
+local buttons: { [string]: TextButton } = {}
+local held: { [InputObject]: () -> () } = {}
+local prompt: ProximityPrompt? = nil
+local sprinting = false
+local haptic: Instance? = nil
+
+local MobileHUDController = {}
+
+local function buzz()
+	local effect = haptic
+	if effect then
+		pcall(function()
+			(effect :: any):Play()
+		end)
+	end
+end
+
+local function isPress(input: InputObject): boolean
+	return input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1
+end
+
+local function make(parent: Instance, text: string, size: UDim2, position: UDim2, round: boolean): TextButton
+	local b = Instance.new("TextButton")
+	b.AnchorPoint = Vector2.new(0.5, 0.5)
+	b.Size = size
+	b.Position = position
+	b.Text = text
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 13
+	b.TextColor3 = Color3.fromRGB(244, 226, 190)
+	b.BackgroundColor3 = IDLE
+	b.BackgroundTransparency = 0.25
+	b.AutoButtonColor = false
+	b.Parent = parent
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = if round then UDim.new(1, 0) else UDim.new(0, 8)
+	corner.Parent = b
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = Color3.fromRGB(168, 138, 84)
+	stroke.Thickness = 1.5
+	stroke.Parent = b
+	return b
+end
+
+-- `down` may return a function to run when that same finger lifts, even if it slid off the button.
+local function bind(b: TextButton, down: () -> (() -> ())?)
+	maid:Give(b.InputBegan:Connect(function(input)
+		if not isPress(input) or input.UserInputState ~= Enum.UserInputState.Begin then
+			return
+		end
+		buzz()
+		local up = down()
+		if up then
+			held[input] = up
+		end
+	end))
+end
+
+local function setSprint(on: boolean)
+	sprinting = on
+	CharacterController.send(if on then "SprintStart" else "SprintEnd")
+	if buttons.Sprint then
+		buttons.Sprint.BackgroundColor3 = if on then ACTIVE else IDLE
+	end
+end
+
+local function actions(id: string): () -> (() -> ())?
+	return function()
+		local combat = COMBAT[id]
+		if combat then
+			CharacterController.send(combat.down)
+			local up = combat.up
+			if up then
+				return function()
+					CharacterController.send(up)
+				end
+			end
+		elseif id == "Sprint" then
+			setSprint(not sprinting)
+		elseif id == "Lock" then
+			TargetLockController.toggle()
+		elseif id == "Jump" then
+			local l = CharacterController.get()
+			if l then
+				l.humanoid.Jump = true
+			end
+		elseif id == "Examine" then
+			local target = prompt
+			if target then
+				target:InputHoldBegin()
+				return function()
+					target:InputHoldEnd()
+				end
+			end
+		end
+		return nil
+	end
+end
+
+local function buildTouch(gui: ScreenGui)
+	-- zero-sized anchor in the bottom-right corner; its UIScale sizes the whole cluster
+	local cluster = Instance.new("Frame")
+	cluster.Position = UDim2.fromScale(1, 1)
+	cluster.Size = UDim2.new()
+	cluster.BackgroundTransparency = 1
+	cluster.Parent = gui
+	local scale = Instance.new("UIScale")
+	scale.Parent = cluster
+
+	for _, spot in Layout.Spots do
+		local b = make(cluster, spot.label, UDim2.fromOffset(spot.size, spot.size), UDim2.fromOffset(spot.x, spot.y), true)
+		b.Name = spot.id
+		b.Visible = not spot.combat and spot.id ~= "Examine"
+		buttons[spot.id] = b
+		bind(b, actions(spot.id))
+	end
+
+	local function resize()
+		local camera = workspace.CurrentCamera
+		if camera then
+			scale.Scale = Layout.scale(camera.ViewportSize.X, camera.ViewportSize.Y)
+		end
+	end
+	resize()
+	local camera = workspace.CurrentCamera
+	if camera then
+		maid:Give(camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize))
+	end
+end
+
+local function update()
+	local l = CharacterController.get()
+	local combat = l ~= nil and LockState.inCombatZone(l.root.Position)
+	for _, spot in Layout.Spots do
+		local b = buttons[spot.id]
+		if spot.combat then
+			b.Visible = combat
+		end
+	end
+	buttons.Jump.Visible = not combat
+	buttons.Examine.Visible = prompt ~= nil
+	buttons.Examine.Text = "HOLD TO\nEXAMINE"
+	buttons.Lock.BackgroundColor3 = if TargetLockController.isLocked() then ACTIVE else IDLE
+
+	-- we draw our own jump button, so hide the built-in one
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	local touchGui = playerGui and playerGui:FindFirstChild("TouchGui")
+	local frame = touchGui and touchGui:FindFirstChild("TouchControlFrame")
+	local jump = frame and frame:FindFirstChild("JumpButton")
+	if jump and jump:IsA("GuiObject") then
+		jump.Visible = false
+	end
+end
+
+function MobileHUDController.Init() end
+
+function MobileHUDController.Start()
+	local gui = maid:Give(Instance.new("ScreenGui"))
+	gui.Name = "OzTouch"
+	gui.ResetOnSpawn = false
+	-- keeps everything clear of notches, home indicators and the Roblox top bar
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	local touch = UserInputService.TouchEnabled
+	local book = make(gui, if touch then "JOURNAL" else "JOURNAL [J]", UDim2.fromOffset(104, 40), UDim2.new(1, -62, 0, 60), false)
+	maid:Give(book.Activated:Connect(function()
+		buzz()
+		DiscoveryController.toggle()
+	end))
+
+	if not touch then
+		return
+	end
+	pcall(function()
+		local effect = Instance.new("HapticEffect")
+		effect.Type = Enum.HapticEffectType.UIClick
+		effect.Parent = workspace
+		haptic = maid:Give(effect)
+	end)
+	buildTouch(gui)
+
+	maid:Give(UserInputService.InputEnded:Connect(function(input)
+		local up = held[input]
+		if up then
+			held[input] = nil
+			up()
+		end
+	end))
+	maid:Give(ProximityPromptService.PromptShown:Connect(function(shown)
+		prompt = shown
+	end))
+	maid:Give(ProximityPromptService.PromptHidden:Connect(function(hidden)
+		if prompt == hidden then
+			prompt = nil
+		end
+	end))
+	maid:Give(player.CharacterAdded:Connect(function()
+		sprinting = false
+		buttons.Sprint.BackgroundColor3 = IDLE
+	end))
+	maid:Give(RunService.Heartbeat:Connect(update))
+end
+
+function MobileHUDController.Destroy()
+	maid:Clean()
+end
+
+return MobileHUDController
