@@ -188,3 +188,11 @@ Full first-time runs, class balance, times, level at conclusion and performance 
 ### Skills used during implementation
 
 Read the 13 skills from AIbreakers-Phase-Skills.zip directly. Used repository-preflight, skill-discovery, autonomous-phase-executor, implementation-auditor, gameplay-implementation, cinematic-director, save-compatibility-guardian, asset-integrity, automated-test-engineer, git-checkpoint-manager, progress-and-recovery, roblox-studio-validation and soulslike-quality-gate. Used repository skills/roblox-advanced-animation and roblox-advanced-combat-vfx for pose timing, scoped cues and mobile budgets, plus local AIbreakers/skills guidance on cinematic direction, boss animation and creature animation. The earlier 19A claim that repository skills were absent was incorrect. No Studio skill session was connected during preflight.
+
+### 19B follow-up · Opening storyboard revision
+
+Source checkpoint fefa6c7 replaces the old opening with nine 3D scenes timed to the owner's 82-second reference. The final shots pose a temporary copy of the chosen character and hand the camera back to the Sepulchre. The red mantle is a cinematic costume. Existing slot eligibility, server timing and save data remain unchanged. See [shot checklist and missing assets](roblox-game/PHASE19_REVIEW.md#opening-storyboard-review).
+
+Applied cinematic-director and asset-integrity from the supplied phase skills, AIbreakers roblox-cinematic-director, roblox-rig-analyzer, roblox-motion-synthesis and roblox-animation-polish, plus repository roblox-advanced-animation and roblox-advanced-combat-vfx. This revision uses procedural art, subtitles and existing effects. No uploaded assets or Blender export.
+
+Rojo packaged roblox-game/build/Ozymandian Latest.rbxlx locally (exit 0). Automated tests and Studio playback **NOT RUN** at the owner's request. Camera framing, character fit, lighting restoration, skip and device performance remain unverified. 19K stays paused and 19L remains open. No publish or merge.

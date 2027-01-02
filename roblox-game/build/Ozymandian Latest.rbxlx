@@ -3339,16 +3339,48 @@ return {
 		{8,v(10,12,22),v(-5,8,14),v(0,4,0),"And somewhere, beneath all that ruin...\nso does he.","Whisper","Sunken Gardens of Aethelgard",true},
 		{4,v(-5,8,14),v(-7,10,24),v(0,5,0),nil,"Victory","CHAPTER I COMPLETE",true},
 	},
+	-- Opening rows keep the duration in position one. The camera rail and aim
+	-- move independently. Subtitle and sound markers are seconds from the cut.
 	Opening = {
-		{5,v(0,4,11),v(0,4,7),v(0,4,0), "There was an age when kings feared death.", "Chime"},
-		{11,v(-34,24,50),v(-9,12,25),v(0,7,-8),"But one king feared something greater.", "Whisper"},
-		{7,v(6,6,8),v(2,5,6),v(0,5,0),"To be forgotten.", "Murmur"},
-		{14,v(-6,4,8),v(5,12,20),v(0,6,-4),"He raised monuments taller than mountains. Bound the memories of his people to stone. And commanded eternity itself to kneel.", "Inscribe"},
-		{10,v(-4,4,17),v(3,11,20),v(0,19,-24),"The heavens answered.\nNot with salvation, but silence.", "Slam"},
-		{11,v(16,16,32),v(-16,17,31),v(0,7,-6),"Kingdoms fell. Names vanished. The dead forgot why they had lived.", "Whisper"},
-		{12,v(1,7,-4),v(1,1,-5),v(0,1,0),"Yet beneath the ruins of his ambition, something stirs.\nOne whose name the Covenant could not keep.", "Chime",nil,true},
-		{7,v(-3,1,-6),v(3,2,-7),v(0,1,0),"Rise, Unremembered.", "Discover","OZYMANDIAN",true},
-		{5,v(4,3,-7),v(0,4,9),v(0,1,0),"And behold what remains of eternity.", "Whisper",nil,true},
+		{5, set="bell", lens=42,
+			rail={v(-4,7,17),v(-3,7,15),v(-1,8.4,12),v(.6,9,11)},
+			aim={v(-.7,10,0),v(-.85,10.1,0)},
+			lines={{.5,"There was an age when kings feared death."}}, cues={{.15,"Chime",.53},{2.5,"Whisper",.54}}},
+		{11, set="capital", lens=48,
+			rail={v(-15,28,52),v(-11,34,43),v(-4,36,29),v(2,33,15)},
+			aim={v(0,22,-38),v(1,27,-62)},
+			lines={{2.7,"But one king feared something greater."}},cues={{.6,"Discover",.64},{6.8,"Chime",.75}}},
+		{7, set="balcony", lens=39,
+			rail={v(-4,2.4,13),v(-2.5,2.9,12),v(1.5,4.4,9),v(3,5,8.3)},
+			aim={v(0,5.6,0),v(0,6.6,0)},
+			lines={{2.45,"To be forgotten."}},cues={{1,"StoneDraw",.56}}},
+		{14, set="oath", lens=54,
+			rail={v(-3,3.2,25),v(-2,3.2,21),v(1.3,4,18),v(1,5,17)},
+			aim={v(0,7,-7),v(0,11,-8)},
+			lines={{.3,"He raised monuments taller than mountains."},{4.4,"Bound the memories of his people to stone."},{9.25,"And commanded eternity itself to kneel."}},
+			cues={{.4,"Murmur",.6},{3,"Inscribe",.67},{6.1,"Chime",.75},{10.5,"Windup",.53},{13.35,"SandRumble",.62}}},
+		{10, set="fracture", lens=59,
+			rail={v(-3,4,27),v(0,3,23),v(1,2,21),v(2,2.4,18)},
+			aim={v(0,12,-38),v(0,17,-42)},
+			lines={{.45,"The heavens answered."},{5.5,"Not with salvation, but silence."}},
+			cues={{.8,"GuardBreak",.66},{2,"StoneHit",.6},{3.62,"SentrySlam",.75},{4.43,"Crumble",.8}}},
+		{11, set="silence", lens=46,
+			rail={v(-10,6,26),v(-7,5,26),v(-1,3.5,22),v(1,3,19)},
+			aim={v(-9,8,-15),v(0,5,-6)},
+			lines={{.75,"Kingdoms fell. Names vanished."},{5.1,"The dead forgot why they had lived."}},cues={{6.2,"Whisper",.44}}},
+		{12, set="tomb", lens=48,
+			rail={v(-9,9,-12),v(-7,8,-8),v(-5,6,-5),v(-4.4,4.5,-4.9)},
+			aim={v(0,1.8,2),v(0,2.65,.23)},
+			lines={{.65,"Yet beneath the ruins of his ambition, something stirs."},{6.15,"One whose name the Covenant could not keep."}},
+			cues={{.5,"Inscribe",.59},{5.4,"Chime",.68},{8.76,"BodyThud",.47}}},
+		{7, set="name", lens=51,
+			rail={v(0,1.8,6.1),v(0,2.4,7.4),v(0,3,9.7),v(0,3.15,11)},
+			aim={v(0,4.2,-1),v(0,7.1,-6)},
+			lines={{.94,"Rise, Unremembered."}},cues={{.55,"Discover",.72},{2.4,"Title",.65}}},
+		{5, set="road", lens=55,
+			rail={v(0,2.6,7),v(0,3.5,8),v(0,5,10),v(0,5.6,10.5)},
+			aim={v(0,4.9,-4),v(0,4.6,-5)},
+			lines={{.16,"And behold what remains of eternity."}},cues={{.45,"Whisper",.64}}},
 	},
 }
 ]]></string>
@@ -26001,11 +26033,23 @@ local function render(dt: number)
 		elapsed += dt
 		local t = math.clamp(elapsed / shot.duration, 0, 1)
 		local eased = TweenService:GetValue(t, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-		if animate then animate(index,eased) end
 		local position = bezier(shot.p0, shot.p1, shot.p2, shot.p3, eased)
+		local aim = shot.lookFrom:Lerp(shot.lookTo, eased)
+		local fov = shot.fov
+		if animate then
+			-- Actors follow shot time independently of the eased camera rail.
+			local ok, eye, subject, lens = pcall(animate, index, eased, math.min(elapsed, shot.duration))
+			if not ok then
+				warn("Film presentation failed", index, eye)
+				finish()
+				return
+			elseif eye then
+				position, aim, fov = eye, subject, lens
+			end
+		end
 		camera.CameraType = Enum.CameraType.Scriptable
-		camera.CFrame = CFrame.lookAt(position, shot.lookFrom:Lerp(shot.lookTo, eased))
-		camera.FieldOfView = shot.fov
+		camera.CFrame = CFrame.lookAt(position, aim)
+		camera.FieldOfView = fov
 		if t >= 1 then
 			if index < #sequence.shots then
 				index += 1
@@ -27215,7 +27259,7 @@ return DesolationBossFX
             <Item class="ModuleScript" referent="177">
               <Properties>
                 <string name="Name">FilmStage</string>
-                <string name="Source"><![CDATA[-- Client-only miniatures. Placeholder royal effigy and city, no external IDs.
+                <string name="Source"><![CDATA[-- Private presentation for boss scenes and the chapter conclusion.
 local Films = require(game:GetService("ReplicatedStorage").Ozymandian.Shared.Data.Films)
 local Sound = require(script.Parent.SoundController)
 local v, cf, rgb = Vector3.new, CFrame.new, Color3.fromRGB
@@ -27223,9 +27267,10 @@ local gold, stone = rgb(242,181,77),rgb(173,112,71)
 local Stage = {}
 
 function Stage.make(folder,id,short,focus,maid)
+	if id=="Opening" then return require(script.Parent.Opening.Director).make(folder,Films.Opening,focus,maid) end
 	local rows = Films[id]
 	local lite=game:GetService("UserInputService").TouchEnabled
-	local origin = if id=="Opening" then v(0,1700,0) else focus
+	local origin = focus
 	local hero=game:GetService("Players").LocalPlayer.Character
 	local toward=hero and (hero:GetPivot().Position-focus)*v(1,0,1) or v(0,0,1)
 	local facing=if toward.Magnitude>1 then toward.Unit else v(0,0,1)
@@ -27245,47 +27290,6 @@ function Stage.make(folder,id,short,focus,maid)
 	grade.Name = "Covenant"
 	grade.Parent = workspace.CurrentCamera
 	local animation = function(i,t) end
-	if id=="Opening" then
-		local towers = {}
-		part("Plaza",v(130,1,120),v(0,-.5,0),stone)
-		for j=-4,4 do
-			for k=1,4 do
-				if math.abs(j)<2 and k<4 then continue end
-				local h = 6+(j*j+k*5)%11
-				local pos = v(j*7,h/2,19-k*10)
-				local shaft = part("Tomb",v(5,h,6),pos,stone)
-				local cornice = part("Sun lintel",v(6,1,7),pos+v(0,h/2,0),gold)
-				table.insert(towers,{shaft,cornice,pos,h})
-			end
-		end
-		part("Mantle",v(2.8,4,1.6),v(0,2,0),rgb(83,35,28))
-		part("Mask",v(1.5,1.7,1.5),v(0,4.8,0),gold)
-		for j=-2,2 do part("Crown",v(.31,1.5-.2*math.abs(j),.32),v(j*.45,6,.3),gold) end
-		local arm = part("Decree",v(.7,3,.8),v(0,0,0),gold)
-		local seal = part("Covenant",v(3,12,3),v(0,6,-8),rgb(46,43,45))
-		local ray = part("Inscription",v(.3,10,.2),v(0,6,-6.45),gold,true)
-		local shards = {}
-		for j=1,24 do shards[j]=part("Solar fragment",v(1.52,5,.7),v(0,20,-25),gold,true) end
-		local sand = part("Burial",v(100,12,90),v(0,-7,0),rgb(204,153,97))
-		animation = function(i,t)
-			local rise = math.clamp(i-4+t,0,1)
-			local crack = math.clamp(i-5+t,0,1)
-			grade.Brightness = if i==1 then -1+.15*t elseif i==2 then -.85*(1-t)^3 else -.16*crack
-			grade.Saturation = -.62*crack
-			arm.CFrame = cf(origin+v(-1.65,3.8,0))*CFrame.Angles(-rise*2.4,0,-.2)*cf(0,-1.3,0)
-			ray.Transparency = 1-rise+.7*crack
-			seal.CFrame = cf(origin+v(0,6,-8))*CFrame.Angles(0,0,.19*crack)
-			for j,s in shards do
-				s.CFrame = cf(origin+v(0,22,-25))*CFrame.Angles(0,0,j*math.pi/12)*cf(0,3+(j%4)*crack*1.6,0)*CFrame.Angles(crack*j*.07,0,0)
-			end
-			for j,p in towers do
-				local tilt=math.max(0,crack-j*.013)^2
-				local base=cf(origin+p[3]-v(0,tilt*p[4]*.45,0))*CFrame.Angles(0,0,tilt*math.sin(j))
-				p[1].CFrame,p[2].CFrame=base,base*cf(0,p[4]/2,0)
-			end
-			sand.Position = origin+v(0,-7+13*math.clamp(i-6+t,0,1),0)
-		end
-	end
 	if id:find("khem_ra") then
 		local intro=id=="khem_raIntro"
 		local phase=id=="khem_raPhase"
@@ -27367,24 +27371,6 @@ function Stage.make(folder,id,short,focus,maid)
 		animation=function(i,t)
 			pool.Position=focus+v(0,.3*math.sin(t*math.pi),0)
 			grade.TintColor=if i>=4 then rgb(188,246,237) else rgb(255,231,198)
-		end
-	end
-	if id=="Opening" and hero then
-		-- A personal shroud parts around the live, equipped player.
-		local wraps={}
-		for _,s in {-1,1} do
-			wraps[s]=part("Funeral linen",v(4,7,.13),focus-origin,rgb(166,126,84))
-		end
-		local city=animation
-		animation=function(i,t)
-			if i<=6 then city(i,t) return end
-			local open=math.min(1,i-7+t)
-			grade.Brightness=-.68*(1-open)
-			grade.Saturation=-.6*(1-open)
-			for side,b in wraps do
-				b.CFrame=cf(focus+v(side*(2+5*open),-open*2,-2))*CFrame.Angles(0,side*open*.58,side*open*.25)
-				b.Transparency=.15+.85*open
-			end
 		end
 	end
 	local shots = {}
@@ -29808,7 +29794,27 @@ local function enter(id: string)
 end
 
 local windMix=1
+local borrowingLight = false
 local function update(dt: number)
+	-- Do not carry the player's biome into the prologue's private sets.
+	if player:GetAttribute("OZ_MemoryStage") then
+		if not borrowingLight then
+			borrowingLight = true
+			incoming.emitter:Clear()
+			outgoing.emitter:Clear()
+			grade.Enabled, bloom.Enabled, rays.Enabled = false, false, false
+		end
+		incoming.emitter.Rate, outgoing.emitter.Rate = 0, 0
+		incoming.loop.Volume, outgoing.loop.Volume = 0, 0
+		windLoop.Volume = .04
+		depth.Enabled, blur.Size = false, 0
+		dirty = true
+		return
+	end
+	if borrowingLight then
+		borrowingLight = false
+		grade.Enabled, bloom.Enabled, rays.Enabled = true, true, true
+	end
 	local camera = workspace.CurrentCamera
 	local id = WeatherClient.regionId()
 	local position = if camera then camera.CFrame.Position else nil
@@ -30016,6 +30022,7 @@ end
 
 function BiomeClientController.Destroy()
 	janitor:Cleanup()
+	borrowingLight = false
 	regionId, weatherKey, alpha, dirty, dusk = "", "", 1, true, false
 	table.clear(lastCard)
 end
@@ -30424,7 +30431,1051 @@ return WeatherClientController
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="191">
+            <Item class="Folder" referent="191">
+              <Properties>
+                <string name="Name">Opening</string>
+              </Properties>
+              <Item class="ModuleScript" referent="192">
+                <Properties>
+                  <string name="Name">Actors</string>
+                  <string name="Source"><![CDATA[local v,C,R=Vector3.new,CFrame.new,CFrame.Angles
+local pi,sin=math.pi,math.sin
+local A={}
+local function ease(t)
+	t=math.clamp(t,0,1)
+	return t*t*(3-2*t)
+end
+
+-- The same funeral mask appears on the emperor and the toppled monument.
+function A.mask(s,base,k,stone)
+	local metal=if stone then Enum.Material.Sandstone else s.metal
+	local gold=if stone then s.sand else s.gold
+	local dark=if stone then s.rock else s.bronze
+	local pieces={}
+	local function lay(name,pos,size,color,angle,ball)
+		local rel=C(pos*k)*(angle or CFrame.identity)
+		local b=s:part(name,base*rel,size*k,color,metal,if ball then Enum.PartType.Ball else nil)
+		table.insert(pieces,{b,rel})
+	end
+	lay("Brow",v(0,.15,0),v(1.7,2.05,1.42),gold,nil,true)
+	lay("Chin",v(0,-.61,.19),v(1.21,1,.97),gold,nil,true)
+	lay("Bridge",v(0,.01,.76),v(.17,.61,.21),gold,R(.18,0,0))
+	lay("Nose",v(0,-.27,.84),v(.35,.16,.24),dark,nil,true)
+	lay("Mouth",v(0,-.55,.73),v(.62,.08,.1),s.ink,nil,true)
+	lay("Lower lip",v(0,-.64,.705),v(.55,.105,.11),gold,nil,true)
+	for _,side in {-1,1} do
+		lay("Hollow",v(side*.36,.18,.649),v(.58,.23,.15),s.ink,R(0,.38*side,.09*side),true)
+		lay("Kohl",v(side*.44,.36,.65),v(.72,.11,.15),dark,R(0,.48*side,.12*side))
+		lay("Cheek",v(side*.49,-.17,.54),v(.54,.43,.21),gold,R(.13,.56*side,-.3*side),true)
+		lay("Lappet",v(side*.83,-.38,-.1),v(.31,2.05,.92),dark,R(0,0,.17*side))
+		for j=1,4 do lay("Inlay",v(side*(.77+j*.055),.22-.33*j,.365),v(.32,.08,.08),gold) end
+	end
+	for j=0,11 do
+		local a=j*pi/6
+		local turn=R(0,a,0)
+		lay("Diadem",turn:VectorToWorldSpace(v(0,.83,.78)),v(.48,.35,.16),gold,turn)
+		if not stone then
+			local h=if j%2==0 then .93 else .51
+			lay("Point",turn:VectorToWorldSpace(v(0,1+h*.33,.84)),v(.22,h,.2),gold,turn*R(.22,0,pi/8))
+			lay("Onyx",turn:VectorToWorldSpace(v(0,.85,.9)),v(.19,.19,.1),s.ink,turn*R(0,0,pi/4))
+		end
+	end
+	return function(pose)
+		local world=s.base*base*pose
+		for _,p in pieces do p[1].CFrame=world*p[2] end
+	end
+end
+
+function A.king(s,base)
+	local function plate(name,offset,size,color,material)
+		return s:part(name,base*offset,size,color,material or s.metal)
+	end
+	local mask=A.mask(s,base*C(0,6.96,0),1,false)
+	plate("Vestment",C(0,3.12,0),v(3,5.7,1.65),s.ink,s.cloth)
+	for j=-3,3 do
+		plate("Pleat",C(j*.42,1.68,.86)*R(0,0,j*.021),v(.42,3,.17),if j==0 then s.gold else s.bronze)
+	end
+	for _,side in {-1,1} do
+		for j=0,4 do
+			plate("Pectoral",C(.72*side,5.42-.26*j,1)*R(0,0,.54*side),v(1.75,.16,.25),if j%2==0 then s.gold else s.bronze)
+		end
+		s:round("Mantle",base*C(side*1.49,5.72,-.25),v(2.27,1.21,2.34),s.red,s.cloth)
+		s:disc("Sun clasp",base*C(side*1.48,5.58,.99)*R(pi/2,0,0),.43,.19,s.gold,s.metal)
+	end
+	plate("Belt",C(0,3.23,0),v(3.28,.51,2.05),s.gold)
+	plate("Seal",C(0,3.23,1.12)*R(0,0,pi/4),v(.59,.59,.21),s.ink)
+	local arms,cape={},{}
+	for _,side in {-1,1} do
+		local pieces={}
+		for j=1,5 do
+			pieces[j]=plate("Lamellar",CFrame.identity,v(.88,.66,1.1),if j%2==1 then s.bronze else s.gold)
+		end
+		pieces[6]=plate("Hand",CFrame.identity,v(.63,.76,.69),s.bronze)
+		arms[side]=pieces
+	end
+	for j=-4,4 do
+		cape[j]={}
+		for k=1,5 do
+			cape[j][k]=plate("Wine silk",CFrame.identity,v(.72,1.33,.16),if math.abs(j)==4 then s.bronze elseif j%2==0 then s.red else Color3.fromRGB(78,12,19),s.cloth)
+		end
+	end
+	local root=s.base*base
+	return function(time,ritual)
+		local rise=if ritual then ease((time-2)/5) else 0
+		mask(R(-.13+.28*rise+.055*sin(time*.8),.27-.53*ease((time-1)/4),-.035))
+		for side,parts in arms do
+			local lift=if side<0 then rise else rise*.28
+			local joint=root*C(side*1.93,5.34,0)*R(-lift*1.96,0,side*(.11+.44*lift))
+			for j,p in parts do
+				if j==4 then joint*=R(-.25-.47*lift,0,0) end
+				p.CFrame=joint*C(0,-.27,0)
+				joint*=C(0,-.56,0)
+			end
+		end
+		for j,ribbon in cape do
+			local top=root*C(j*.48,5.76,-1.03)
+			for k,p in ribbon do
+				local fold=.07*k+.09*sin(time*2.15-k*.82+j*.5)
+				local frame=top*R(fold,.06*sin(k+j),j*.027+.08*sin(time*1.8-k*.53))
+				p.CFrame=frame*C(0,-.585,0)
+				top=C((frame*C(0,-1.17,0)).Position)*root.Rotation
+			end
+		end
+	end
+end
+
+function A.figure(s,at,k,robe,kneel)
+	local height=if kneel then 2.35 else 3.65
+	local torso=s:part("Robe",at*C(0,height*k/2,0),v(1.55,height,1.16)*k,robe,s.cloth)
+	local hood=s:round("Hood",at*C(0,(height+.47)*k,0),v(1.27,1.5,1.23)*k,s.rock,s.cloth)
+	local sleeves={}
+	for _,side in {-1,1} do
+		sleeves[side]=s:part("Sleeve",at,v(.47,1.83,.55)*k,robe,s.cloth)
+	end
+	local home=s.base*at
+	return function(bow,reach)
+		local body=home*R(-bow,0,0)
+		torso.CFrame=body*C(0,height*k/2,0)
+		hood.CFrame=body*C(0,(height+.47)*k,-.15*k)*R(-bow*.5,0,0)
+		for side,p in sleeves do
+			p.CFrame=body*C(.93*k*side,(height-.32)*k,0)*R(.27+reach*2.15,0,side*(.14+.25*reach))*C(0,-.77*k,0)
+		end
+	end
+end
+return A
+]]></string>
+                </Properties>
+              </Item>
+              <Item class="ModuleScript" referent="193">
+                <Properties>
+                  <string name="Name">Awakening</string>
+                  <string name="Source"><![CDATA[local Actors=require(script.Parent.Actors)
+local C,R,v=CFrame.new,CFrame.Angles,Vector3.new
+local sin,pi=math.sin,math.pi
+local Awakening={}
+local function smooth(u)
+	u=math.clamp(u,0,1)
+	return u*u*(3-2*u)
+end
+
+-- Pose a private copy. Follow the character's actual welds so a mantle, hat or
+-- weapon follows the same body segment. Never change the live character's joints.
+local function effigy(s,wearMantle)
+	local hero=game:GetService("Players").LocalPlayer.Character
+	if not hero then return end
+	local previous=hero.Archivable
+	hero.Archivable=true
+	local ok,copy=pcall(function() return hero:Clone() end)
+	hero.Archivable=previous
+	if not ok or not copy then return end
+	local root=copy:FindFirstChild("HumanoidRootPart")
+	local head=copy:FindFirstChild("Head")
+	if not root or not head then copy:Destroy() return end
+	local hum=copy:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.RequiresNeck=false
+		hum.BreakJointsOnDeath=false
+		hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
+		hum.EvaluateStateMachine=false
+	end
+	local parent,parts={},{}
+	local start=root.CFrame
+	local neck=start:PointToObjectSpace(head.Position)-v(0,head.Size.Y*.42,0)
+	local leg=copy:FindFirstChild("LeftUpperLeg") or copy:FindFirstChild("Left Leg")
+	local hip=if leg then start:PointToObjectSpace(leg.Position).Y+leg.Size.Y*.5 else -1
+	local bottom=0
+	for _,item in copy:GetDescendants() do
+		if item:IsA("BasePart") then
+			item.Anchored=true
+			item.CanTouch,item.CanQuery,item.CanCollide=false,false,false
+			item.LocalTransparencyModifier=0
+			local rest=start:ToObjectSpace(item.CFrame)
+			table.insert(parts,{item,rest})
+			if item.Parent==copy and (item.Name:find("Foot") or item.Name:find("Leg")) then
+				bottom=math.min(bottom,rest.Y-item.Size.Y/2)
+			end
+		elseif item:IsA("WeldConstraint") or item:IsA("JointInstance") then
+			if item.Part0 and item.Part1 and not item:IsA("Motor6D") then parent[item.Part1]=item.Part0 end
+			item:Destroy()
+		elseif item:IsA("LuaSourceContainer") or item:IsA("Constraint") or item:IsA("Sound") or item:IsA("BillboardGui")
+			or item:IsA("ParticleEmitter") or item:IsA("Trail") or item:IsA("Beam") or item:IsA("Animator")
+			or item:IsA("Highlight") or item:IsA("ForceField") then item:Destroy() end
+	end
+	for _,p in parts do
+		local limb=p[1]
+		for _=1,8 do
+			if not parent[limb] then break end
+			limb=parent[limb]
+		end
+		local n=limb.Name
+		p[3]=if limb==head then "neck" elseif n:find("Leg") or n:find("Foot") then "legs"
+			elseif n:find("Arm") or n:find("Hand") then (if n:find("Left") then "left" else "right") else "spine"
+	end
+	copy.Name="Unremembered"
+	copy.Parent=s.folder
+	-- The red burial mantle belongs only to the vision. Its hem trails the
+	-- shoulder motion, with the lower panels drifting further in the wind.
+	local cloak,clasps={},{}
+	local height=math.max(1.6,hip-bottom)
+	local shoulder=neck.Y-.12
+	local span=math.clamp((shoulder-hip+height-.21)/4,.54,1.08)
+	if wearMantle then
+		for side=-1,1,2 do
+			clasps[side]=s:part("Gilt clasp",CFrame.identity,v(.39,.39,.16),s.gold,s.metal)
+		end
+		for column=-3,3 do
+			local panels={}
+			for k=1,4 do
+				local h=if k==4 then span*(.55+.42*math.abs(sin(column*7+4))) else span
+				local color=if column%2==0 then s.red else Color3.fromRGB(76,14,21)
+				panels[k]={s:part("Burial mantle",CFrame.identity,v(.44,h+.08,.098),color,s.cloth),h}
+			end
+			cloak[column]=panels
+		end
+	end
+	return function(pelvis,spine,look,brace,t)
+		local upper=pelvis*R(spine,0,0)*C(0,-hip,0)
+		local offsets={
+			spine=upper,legs=pelvis*C(0,-hip,0),
+			neck=upper*C(neck)*R(look,.11*brace,0)*C(-neck),
+		}
+		for _,side in {-1,1} do
+			local joint=v(side*1.28,.66,0)
+			offsets[if side<0 then "left" else "right"]=upper*C(joint)*R(-brace*(if side<0 then .76 else .94),0,brace*side*.24)*C(-joint)
+		end
+		for _,p in parts do p[1].CFrame=s.base*offsets[p[3]]*p[2] end
+		if wearMantle then
+			local shoulders=s.base*upper*C(0,shoulder,.64)
+			for side,clasp in clasps do
+				clasp.CFrame=shoulders*C(side*.92,-.13,.14)*R(0,0,pi/4)
+			end
+			for j,panels in cloak do
+				local edge=(shoulders*C(.32*j,0,0)).Position
+				for k,panel in panels do
+					local wave=sin(2.65*t-k*.85+j*.44)
+					local joint=C(edge)*R(-.19-.044*k*wave,0,j*.03+.035*k*wave)
+					panel[1].CFrame=joint*C(0,-panel[2]/2,0)
+					edge=(joint*C(0,-panel[2],0)).Position
+				end
+			end
+		end
+	end,height
+end
+
+local function coffin(s,x,z,royal)
+	local a=C(x,0,z)
+	s:part("Casket",a*C(0,.48,0),v(5.7,.96,9.6),s.rock)
+	for _,side in {-1,1} do
+		s:part("Rim",a*C(2.61*side,1.32,0),v(.5,1.08,9.6),s.sand)
+		s:part("Inlaid bronze",a*C(2.62*side,1.88,0),v(.13,.07,9.6),s.gold,s.metal)
+		s:part("End",a*C(0,1.32,4.55*side),v(5.6,1.16,.52),s.rock)
+	end
+	if not royal then
+		s:round("Shroud",a*C(0,1.29,0),v(2.55,1.14,6.4),s.sand,s.cloth)
+		s:round("Mask",a*C(0,1.53,2.56),v(1.25,.94,1.3),s.bronze,s.metal)
+		for j=-2,2 do
+			s:part("Binding",a*C(0,1.81,j*.71),v(2.1,.08,.13),s.bronze,s.metal)
+		end
+	end
+end
+
+function Awakening.tomb(s)
+	s:part("Floor",C(0,-1,0),v(80,2,94),s.ink)
+	s:part("Crypt",C(0,10,25),v(74,28,2),s.ink)
+	for i=-2,2 do
+		for j=0,1 do coffin(s,i*8,j*13, i==0 and j==0) end
+		s:pillar(C(i*8,0,20),17,1.6)
+		s:light(v(i*8,2,16),s.fire,1.8,10)
+	end
+	local pose=effigy(s)
+	if not pose then
+		s:round("Shrouded traveller • fallback",C(0,1.56,0),v(2.8,1.2,6),s.salt,s.cloth)
+	end
+	local tablet=s:part("Erased name",C(0,1.54,-4.86),v(3,.58,.17),s.bronze,s.metal)
+	for j=-3,3 do
+		s:part("Chisel marks",C(j*.26,1.54,-4.96)*R(0,0,-.68),v(.034,.61,.04),s.ink)
+	end
+	local strands={}
+	for j=1,(s.lite and 9 or 21) do
+		strands[j]=s:round("Returning name",CFrame.identity,v(.064,.064,.11),s.fire,s.glow)
+	end
+	local light=s:light(v(0,3,1),s.fire,.2,10)
+	s:light(v(-6,7,-3),s.fire,1.5,15)
+	s:motes(v(0,2,0),v(6,1,9),s.fire,false,23,.095,.48)
+	return function(t)
+		local lift=smooth((t-8.2)/3.7)
+		local inhale=smooth((t-5.6)/1.9)
+		if pose then
+			pose(C(0,1.84,-.78)*R(pi/2,0,0),-lift*1.18-.05*inhale,-.24*inhale+.19*lift,.64*lift+.09*inhale)
+		end
+		light.Brightness=.38+2.8*inhale-1.6*lift
+		for j,b in strands do
+			local f=smooth((t-1-j%6*.51)/5)
+			local a=j*2.4+f*2
+			b.CFrame=s.base*C(math.cos(a)*(1-f)*4,2.51+sin(f*pi)*1.8,.65+sin(a)*(1-f)*5)
+			b.Transparency=math.abs(2*f-1)
+		end
+	end
+end
+
+local function standingHero(s)
+	local pose,height=effigy(s,true)
+	if pose then
+		return function(t,spine,look,brace)
+			pose(C(0,height,0),spine,look,brace,t)
+		end
+	end
+	-- A streamed-out character can still have a silhouette in the wide shots.
+	local standIn=Actors.figure(s,CFrame.identity,1,s.red,false)
+	return function(_,spine,_,brace) standIn(-spine,brace) end
+end
+
+local function colonnade(s,night)
+	for _,side in {-1,1} do
+		for j=0,4 do
+			local at=C(side*(10+j*.6),0,3-j*11)
+			s:pillar(at,if night then 26 else 19+j%2*5,1.94)
+			if not night then
+				local statue=at*C(-side*2,0,0)*R(0,-side*pi/2,0)
+				s:part("Plinth",statue*C(0,1.6,0),v(4.5,3.2,5),s.rock)
+				s:part("Processional guardian",statue*C(0,7,0),v(3.4,8,3.4),s.sand)
+				s:round("Visor",statue*C(0,12,0),v(3.2,4,3.2),s.sand)
+				s:disc("Crown",statue*C(0,13.1,0),1.9,.57,s.bronze)
+				s:disc("Staff",statue*C(1.6,7,1.9),.16,14,s.bronze)
+			end
+		end
+	end
+end
+
+function Awakening.name(s)
+	s:part("Vault",C(0,13,-34),v(92,70,2),s.ink)
+	s:part("Slate",C(0,-.5,0),v(86,1,88),s.ink,Enum.Material.Slate)
+	colonnade(s,true)
+	local pose=standingHero(s)
+	local gate=s:part("Name stone",C(0,12,-18),v(9,25,4),s.ink,Enum.Material.Slate)
+	local letters=s:glyphs(gate,s.cold,11)
+	for _,x in {-7,7} do
+		local m=s:part("Witness",C(x,9,-15)*R(0,0,x*.009),v(3,18,3),s.ink)
+		s:glyphs(m,s.cold,16,.38)
+		s:ribbon(v(x,.1,-13),v(x,24,-15),s.cold,.6,.08,.6)
+	end
+	for j=1,3 do s:disc("Halo",C(0,.05*j,-12),7-j,.11,s.cold,s.glow) end
+	local light=s:light(v(0,5,-9),s.cold,1,25)
+	s:light(v(-2,6,3),s.fire,.54,8)
+	s:motes(v(0,6,-8),v(22,14,11),s.cold,false,42,.11,1.65)
+	s:motes(v(0,2,-11),v(21,3,10),s.cold,true,5,5,.55)
+	return function(t)
+		local stand=smooth(t/2.8)
+		pose(t,-.41*(1-stand),-.28+.54*smooth(t/3),.25*(1-stand))
+		light.Brightness=.72+4*smooth(t/2.3)+.25*sin(t*2)
+		letters.TextTransparency=.9-.84*smooth(t/2)
+	end
+end
+
+function Awakening.road(s)
+	s:sky(v(8,53,-163),10)
+	s:part("Sun road",C(0,-.61,-30),v(125,1,141),s.sand)
+	for i=-2,2 do
+		for j=-1,12 do
+			s:part("Paving",C(i*3.15,-.12,-j*4),v(3.1,.25,3.93),if (i+j)%3==0 then s.salt else s.sand)
+		end
+	end
+	colonnade(s,false)
+	s:arch(C(0,0,-47),7,11,s.rock)
+	s:part("Portal",C(0,19,-47),v(28,3,6),s.sand)
+	local pose=standingHero(s)
+	s:motes(v(0,2,-10),v(21,4,20),s.salt,true,4,4,.52)
+	s:light(v(3,6,1),s.fire,1.26,13)
+	return function(t)
+		pose(t,.02*sin(t*2),.17*(1-smooth(t/2)),0)
+	end
+end
+return Awakening
+]]></string>
+                </Properties>
+              </Item>
+              <Item class="ModuleScript" referent="194">
+                <Properties>
+                  <string name="Name">Director</string>
+                  <string name="Source"><![CDATA[-- Private, disposable sets. CinematicController remains the only camera owner.
+local Players=game:GetService("Players")
+local Lighting=game:GetService("Lighting")
+local Set=require(script.Parent.Set)
+local Empire=require(script.Parent.Empire)
+local Ruin=require(script.Parent.Ruin)
+local Awakening=require(script.Parent.Awakening)
+local Sound=require(script.Parent.Parent.SoundController)
+local Director={}
+local v,rgb,uv=Vector3.new,Color3.fromRGB,UDim2.fromScale
+local builders={bell=Empire.bell,capital=Empire.capital,balcony=Empire.balcony,oath=Empire.oath,
+	fracture=Ruin.fracture,silence=Ruin.silence,tomb=Awakening.tomb,name=Awakening.name,road=Awakening.road}
+-- time of day, brightness, fill, tint, contrast, saturation
+local palette={
+	bell={19,.35,rgb(22,17,17),rgb(255,221,171),.26,-.12},
+	capital={16.8,3.3,rgb(110,76,63),rgb(255,224,184),.17,.12},
+	balcony={17,2.45,rgb(73,57,58),rgb(255,235,213),.23,.05},
+	oath={18.5,.63,rgb(58,39,37),rgb(255,225,183),.21,.07},
+	fracture={17.8,1.42,rgb(96,63,55),rgb(255,210,173),.28,-.14},
+	silence={16.55,2.54,rgb(132,105,90),rgb(255,225,205),.16,-.36},
+	tomb={19.7,.23,rgb(37,26,25),rgb(255,227,198),.22,-.12},
+	name={21.2,.19,rgb(12,33,41),rgb(183,244,255),.21,.09},
+	road={16.6,3,rgb(112,85,75),rgb(255,233,206),.12,-.09},
+}
+local function smooth(t)
+	t=math.clamp(t,0,1)
+	return t*t*(3-2*t)
+end
+
+local function captions(maid,player)
+	local gui=maid:Add(Instance.new("ScreenGui"))
+	gui.Name,gui.DisplayOrder,gui.ResetOnSpawn="OzPrologue",7,false
+	gui.IgnoreGuiInset=true
+	gui:SetAttribute("OZ_Story",true)
+	gui.Parent=player.PlayerGui
+	local fade=Instance.new("Frame")
+	fade.BorderSizePixel,fade.BackgroundColor3,fade.Size=0,Color3.new(),uv(1,1)
+	fade.Parent=gui
+	local function lettering(pos,size,limit)
+		local text=Instance.new("TextLabel")
+		text.BackgroundTransparency=1
+		text.AnchorPoint=Vector2.new(.5,.5)
+		text.Position,text.Size=pos,size
+		text.Text,text.Font,text.TextScaled,text.TextWrapped="",Enum.Font.Antique,true,true
+		text.TextColor3=rgb(255,245,221)
+		text.TextStrokeColor3=rgb(18,10,8)
+		text.TextStrokeTransparency=.24
+		text.ZIndex=3
+		text.Parent=gui
+		local constraint=Instance.new("UITextSizeConstraint")
+		constraint.MaxTextSize=limit
+		constraint.MinTextSize=9
+		constraint.Parent=text
+		return text
+	end
+	local subtitle=lettering(uv(.5,.811),uv(.76,.105),28)
+	local title=lettering(uv(.5,.735),uv(.72,.128),94)
+	title.Text="OZYMANDIAN"
+	title.TextWrapped=false
+	title.TextTransparency,title.TextStrokeTransparency=1,1
+	local gilding=Instance.new("UIGradient")
+	gilding.Rotation=90
+	gilding.Color=ColorSequence.new({
+		ColorSequenceKeypoint.new(0,rgb(242,165,63)),ColorSequenceKeypoint.new(.38,rgb(255,245,176)),
+		ColorSequenceKeypoint.new(.59,rgb(224,149,51)),ColorSequenceKeypoint.new(1,rgb(151,84,36))})
+	gilding.Parent=title
+	local rules={}
+	for _,side in {-1,1} do
+		for j=1,2 do
+			local rule=Instance.new("Frame")
+			rule.AnchorPoint=Vector2.new(.5,.5)
+			rule.Size=if j==1 then UDim2.new(.22,0,0,1) else UDim2.fromOffset(6,6)
+			rule.Position=uv(.5+side*(if j==1 then .144 else .017),.813)
+			rule.Rotation=if j==1 then 0 else 45
+			rule.BackgroundColor3,rule.BackgroundTransparency,rule.BorderSizePixel=Set.gold,1,0
+			rule.Parent=gui
+			table.insert(rules,rule)
+		end
+	end
+	return function(row,t,black)
+		fade.BackgroundTransparency=1-black
+		local name=row.set=="name"
+		subtitle.Position=if name then uv(.5,.248) else uv(.5,.811)
+		local copy,alpha="",0
+		for i,line in row.lines do
+			if t>=line[1] then
+				local following=row.lines[i+1]
+				local stop=if following then following[1] else row[1]-.12
+				copy=line[2]
+				alpha=smooth((t-line[1])/.48)*smooth((stop-t)/.48)
+			end
+		end
+		subtitle.Text=copy
+		subtitle.TextTransparency=1-alpha
+		subtitle.TextStrokeTransparency=1-.82*alpha
+		local reveal=if name then smooth((t-2.35)/1.24)*smooth((6.94-t)/.65) else 0
+		title.TextTransparency=1-reveal
+		title.TextStrokeTransparency=1-.75*reveal
+		title.Size=uv(.66+.055*reveal,.12+.008*reveal)
+		for _,rule in rules do rule.BackgroundTransparency=1-reveal end
+	end
+end
+
+function Director.make(folder,rows,focus,maid)
+	local player=Players.LocalPlayer
+	local origin=v(0,1650,0)
+	local draw=captions(maid,player)
+	local grade=maid:Add(Instance.new("ColorCorrectionEffect"))
+	grade.Name,grade.Parent="The Sundering",workspace.CurrentCamera
+	local bloom=maid:Add(Instance.new("BloomEffect"))
+	bloom.Size,bloom.Threshold,bloom.Intensity=32,1.25,.32
+	bloom.Parent=workspace.CurrentCamera
+	local oldLight={ClockTime=Lighting.ClockTime,Brightness=Lighting.Brightness,Ambient=Lighting.Ambient,OutdoorAmbient=Lighting.OutdoorAmbient,
+		ExposureCompensation=Lighting.ExposureCompensation}
+	local sky=Lighting:FindFirstChildOfClass("Sky")
+	local celestial=sky and sky.CelestialBodiesShown
+	local air=Lighting:FindFirstChildOfClass("Atmosphere")
+	local oldDensity=air and air.Density
+	local live=false
+	local function restore()
+		if live then return end
+		live=true
+		player:SetAttribute("OZ_MemoryStage",nil)
+		for key,value in oldLight do Lighting[key]=value end
+		if sky and sky.Parent then sky.CelestialBodiesShown=celestial end
+		if air and air.Parent then air.Density=oldDensity end
+		grade.Enabled,bloom.Enabled=false,false
+		folder:ClearAllChildren()
+	end
+	maid:Add(restore)
+	player:SetAttribute("OZ_MemoryStage",true)
+	if sky then sky.CelestialBodiesShown=false end
+	if air then air.Density=.14 end
+	Lighting.ExposureCompensation=0
+	local shots={}
+	for _,row in rows do
+		local r=row.rail
+		table.insert(shots,{duration=row[1],p0=origin+r[1],p1=origin+r[2],p2=origin+r[3],p3=origin+r[4],
+			lookFrom=origin+row.aim[1],lookTo=origin+row.aim[2],fov=row.lens})
+	end
+	local active,motion,cue=0,nil,1
+	local function animate(i,eased,t)
+		local row=rows[i]
+		if active~=i then
+			active,cue=i,1
+			folder:ClearAllChildren()
+			local p=palette[row.set]
+			Lighting.ClockTime,Lighting.Brightness=p[1],p[2]
+			Lighting.Ambient,Lighting.OutdoorAmbient=p[3],p[3]
+			grade.TintColor,grade.Contrast,grade.Saturation=p[4],p[5],p[6]
+			local set=Set.new(folder,origin,row.set)
+			motion=builders[row.set](set)
+		end
+		local black=1-smooth(t/(if i==1 then 1.35 else .36))*smooth((row[1]-t)/.39)
+		if row.set=="road" then
+			black=math.max(1-smooth(t/.43),1-smooth(math.abs(t-3.24)/.45))
+			if t>=3.24 then
+				restore()
+				draw(row,t,black)
+				local char=player.Character
+				local root=char and char:FindFirstChild("HumanoidRootPart")
+				local target=if root then root.Position else focus
+				local blend=smooth((t-3.24)/1.76)
+				return target+v(0,2.65+.85*blend,8+2*blend),target+v(0,1.35,-2+2*blend),55+15*blend
+			end
+		end
+		draw(row,t,black)
+		while row.cues[cue] and row.cues[cue][1]<=t do
+			local event=row.cues[cue]
+			Sound.play(event[2],nil,event[3])
+			cue+=1
+		end
+		motion(t)
+	end
+	return shots,animate
+end
+return Director
+]]></string>
+                </Properties>
+              </Item>
+              <Item class="ModuleScript" referent="195">
+                <Properties>
+                  <string name="Name">Empire</string>
+                  <string name="Source"><![CDATA[local Actors=require(script.Parent.Actors)
+local v,C,R=Vector3.new,CFrame.new,CFrame.Angles
+local sin,pi=math.sin,math.pi
+local Empire={}
+function Empire.bell(s)
+	s:part("Floor",C(0,-.5,0),v(75,1,70),s.ink)
+	s:part("Wall",C(0,10,-8),v(66,36,1),s.ink)
+	for j=-4,4 do
+		local panel=s:part("Kings list",C(j*3,9,-7.32),v(2.71,17,.42),s.rock)
+		s:glyphs(panel,s.gold,17,.32)
+	end
+	for _,x in {-9,10} do s:pillar(C(x,0,-4),24,1.75) end
+	local pivot=C(-1.6,14,0)
+	local shell={}
+	for _,spec in {{.48,.9},{.83,.75},{1.12,.3},{1.18,.4},{1.23,.65},{1.31,.91},{1.43,.45},{1.59,.38},{1.88,.29},{2.19,.19},{2.15,.15}} do
+		local r,h=spec[1],spec[2]
+		local y=if #shell==0 then 0 else shell[#shell].bottom
+		local rel=C(0,y-h*.5,0)
+		local b=s:disc("Cast bronze",pivot*rel,r,h,if h<.4 then s.gold else s.bronze,s.metal)
+		table.insert(shell,{part=b,rel=rel*R(0,0,pi/2),bottom=y-h})
+	end
+	local bead=s:round("Clapper",pivot,v(.63,.84,.63),s.bronze,s.metal)
+	for _,sign in {-1,1} do
+		for j=0,10 do
+			local frame=pivot*C(.38*j*sign,.86*j,0)*R(0,pi/2*(j%2),-sign*.4)
+			for _,d in {-1,1} do
+				s:part("Link",frame*C(.22*d,0,0),v(.14,1,.14),s.bronze,s.metal)
+				s:part("Link",frame*C(0,.49*d,0),v(.55,.16,.16),s.gold,s.metal)
+			end
+		end
+	end
+	for i=0,4 do
+		s:ribbon(v(8+i*.3,23,-3),v(-4+i,0,-3),s.fire,.17,2+i*.35,.84)
+	end
+	s:motes(v(0,10,1),v(17,13,7),s.fire,false,37,.16,.62)
+	s:light(v(5,13,-3),s.fire,4,18)
+	local glint=s:light(v(-4,8,4),s.fire,2,13)
+	return function(t)
+		local arc=.18*math.exp(-t*.35)*sin(t*2.9)
+		local bell=s.base*pivot*R(0,0,arc)
+		for _,p in shell do p.part.CFrame=bell*p.rel end
+		bead.CFrame=bell*R(0,0,.24*sin(t*2.9-.78))*C(0,-5.5,0)
+		glint.Brightness=1.8+.6*sin(t*2.9)
+	end
+end
+
+local function dome(s,x,y,z,r)
+	s:disc("Drum",C(x,y,z),r,r*.64,s.sand)
+	s:round("Copper dome",C(x,y+r*.27,z),v(r*2,r*1.78,r*2),s.gold,s.metal)
+	s:disc("Eave",C(x,y+r*.35,z),r*1.13,r*.08,s.bronze,s.metal)
+	s:disc("Needle",C(x,y+r*1.32,z),r*.043,r*.61,s.gold,s.metal)
+end
+
+local function skyline(s)
+	local rng=s.rng
+	s:part("City ground",C(0,-1,-31),v(390,2,285),s.sand)
+	for j=1,(s.lite and 66 or 116) do
+		local x=rng:NextNumber(11,130)*(j%2==0 and 1 or -1)
+		local z=rng:NextNumber(-138,22)
+		local h=rng:NextNumber(4,18)+math.max(-z-56,0)*.11
+		local w=rng:NextNumber(6,13)
+		local tone=if j%3==0 then s.sand else s.rock
+		s:part("Ward",C(x,h*.5,z),v(w,h,w),tone)
+		s:part("Terrace",C(x,h,z),v(w+.73,.66,w+.73),s.salt)
+		if j%7==0 then dome(s,x,h+1,z,w*.3)
+		elseif j%3==0 then
+			for k=-1,1 do s:part("Window",C(x+k*w*.28,h-2,z+w/2),v(1,2,.18),s.ink) end
+		end
+	end
+	for _,side in {-1,1} do
+		for j=1,4 do
+			local x=side*(14+j^2*3)
+			local h=36+j%3*8
+			s:part("Obelisk",C(x,h/2,-77+j*9),v(2.3,h,2.3),s.rock)
+			s:disc("Point",C(x,h+1,-77+j*9),.43,4,s.gold,s.metal)
+		end
+	end
+	for j=0,3 do s:part("Citadel",C(0,4+j*7,-78),v(72-13*j,8,41-6*j),s.sand) end
+	dome(s,0,32,-78,13)
+	for _,x in {-22,-13,13,22} do dome(s,x,23,-70,4) end
+	for j=-4,4 do s:pillar(C(j*3.6,14,-57),9,.84) end
+end
+
+function Empire.capital(s)
+	s:sky(v(54,52,-172),13)
+	skyline(s)
+	for j=-5,5 do
+		s:arch(C(13*j,0,-15-j*2.1)*R(0,.16,0),6.45,9,s.sand)
+	end
+	s:part("Aqueduct",C(0,16,-15)*R(0,.16,0),v(148,2.2,5),s.rock)
+	s:part("Sun road",C(0,.05,-23),v(15,.15,110),s.salt)
+	local procession={}
+	for j=1,(s.lite and 28 or 60) do
+		local x=s.rng:NextNumber(-6.5,6.5)
+		local z=s.rng:NextNumber(-46,20)
+		local b=s:round("Pilgrim",C(x,1,z),v(.74,2.4,.76),if j%4==0 then s.red else s.rock,s.cloth)
+		table.insert(procession,{b,x,z})
+	end
+	s:motes(v(-13,14,0),v(100,6,72),s.salt,true,9,10,1)
+	return function(t)
+		for j,p in procession do p[1].CFrame=s.base*C(p[2],1+.07*sin(j+t*4),p[3]-t*(.7+j%3*.08)) end
+	end
+end
+
+function Empire.balcony(s)
+	s:sky(v(-72,70,-168),16)
+	local king=Actors.king(s,C(0,0,0)*R(0,.34,0))
+	s:part("Balcony",C(0,-1.1,0),v(27,2.2,10),s.rock)
+	s:part("Parapet",C(0,1,3),v(24,2,.9),s.rock)
+	s:part("Cornice",C(0,2,3),v(24,.25,1.35),s.gold,s.metal)
+	local flags={}
+	for _,side in {-1,1} do
+		s:pillar(C(12*side,-15,-16),31,1.44)
+		s:part("Flagstaff",C(side*6,6,-3),v(.13,12,.13),s.gold,s.metal)
+		for j=1,6 do
+			local cloth=s:part("Imperial silk",CFrame.identity,v(2.8,1.2,.07),if j==5 then s.gold else s.red,s.cloth)
+			table.insert(flags,{cloth,side,j})
+		end
+	end
+	s:light(v(4,7,4),s.fire,2,11)
+	s:motes(v(0,4,-7),v(30,12,8),s.fire,false,9,.13,.93)
+	return function(t)
+		king(t,false)
+		for _,p in flags do
+			local j=p[3]
+			p[1].CFrame=s.base*C(p[2]*6+j*.13,12-j,.13*j*sin(t*2-j*.6)-3)*R(.31*sin(t*2-j*.55),0,.1)
+		end
+	end
+end
+
+function Empire.oath(s)
+	s:sky(nil)
+	s:part("Ritual floor",C(0,-.6,-10),v(160,1,170),s.rock)
+	for j=0,4 do s:disc("Dais",C(0,.22*j,-13),12-j*.9,.32,if j%2==0 then s.bronze else s.ink) end
+	local king=Actors.king(s,C(0,0,4)*R(0,pi,0))
+	local prayers,streams,writing={},{},{}
+	for j=1,5 do
+		local x,z=({-24,-14,0,14,24})[j],({-6,-24,-37,-24,-6})[j]
+		local a=C(x,0,z)*R(0,-x*.021,0)
+		local mon=s:part("Covenant",a*C(0,17,0),v(6,35,6),s.ink,Enum.Material.Slate)
+		table.insert(writing,s:glyphs(mon,s.fire,13))
+		s:disc("Socket",a,5,2,s.bronze)
+		table.insert(streams,s:ribbon(v(x,23,z+3),v(0,2,-13),s.fire,.08,.19,.14,12))
+	end
+	for _,side in {-1,1} do
+		for j=1,(s.lite and 9 or 18) do
+			local x=side*(5+(j%4)*3.2)
+			local z=13-math.ceil(j/4)*4.6
+			table.insert(prayers,Actors.figure(s,C(x,0,z)*R(0,side*.5,0),.86,if j%3==1 then s.salt else s.sand,true))
+			if j%3==1 then table.insert(streams,s:ribbon(v(x,2,z),v(side*14,18,-20),s.fire,.05,.11,.18,side*7)) end
+		end
+	end
+	for j=-3,3 do
+		table.insert(streams,s:ribbon(v(j*.8,1,-13),v(-j,45,-14),s.fire,.28,.08,.13,j*5))
+	end
+	local light=s:light(v(0,6,-11),s.fire,1,43)
+	s:light(v(1,6,8),s.fire,.95,12)
+	s:motes(v(0,4,-10),v(35,8,32),s.fire,false,59,.23,6)
+	return function(t)
+		king(t,true)
+		local power=math.clamp((t-3)/7,0,1)
+		light.Brightness=1+power*5
+		for j,move in prayers do move(.39+.28*sin(t*.9+j*.39),power*.54) end
+		for j,b in streams do
+			b.Enabled=t>1+j*.21
+			b.CurveSize0=sin(j+t*.72)*(4+power*9)
+			b.CurveSize1=-b.CurveSize0*.74
+		end
+		for j,label in writing do label.TextTransparency=.89-.82*math.clamp(power*2-j*.2,0,1) end
+	end
+end
+return Empire
+]]></string>
+                </Properties>
+              </Item>
+              <Item class="ModuleScript" referent="196">
+                <Properties>
+                  <string name="Name">Ruin</string>
+                  <string name="Source"><![CDATA[local Actors=require(script.Parent.Actors)
+local C,R,v=CFrame.new,CFrame.Angles,Vector3.new
+local sin,cos,pi=math.sin,math.cos,math.pi
+local Ruin={}
+function Ruin.fracture(s)
+	s:sky(nil)
+	s:part("Processional way",C(0,-.51,0),v(145,1,210),s.rock)
+	local origin=v(0,43,-85)
+	s:round("Corona",C(origin),v(35,35,1),s.fire,s.glow)
+	s:round("Black sun",C(origin+v(0,0,.65)),v(34,34,.48),Color3.fromRGB(88,43,29),Enum.Material.Slate)
+	local cracks,fall,crowd,stones={},{},{},{}
+	for arm=1,8 do
+		local a=arm*pi/4
+		local p=origin+v(0,0,1)
+		for j=1,6 do
+			local q=origin+v(cos(a)*j*2.91,sin(a)*j*2.91,1)+v(-sin(a),cos(a),0)*sin(arm*7+j*2)*1.35
+			local shard=s:span("Fault",p,q,if arm%2==0 then .37 else .2,s.fire,s.glow)
+			shard.Transparency=1
+			table.insert(cracks,{shard,arm*.34+j*.24})
+			if j==4 then
+				local branch=s:span("Fissure",p,p+v(cos(a+.47),sin(a+.47),0)*8,.16,s.fire,s.glow)
+				branch.Transparency=1
+				table.insert(cracks,{branch,arm*.34+1.65})
+			end
+			p=q
+		end
+	end
+	for _,side in {-1,1} do
+		for j=1,7 do
+			local x=side*(16+sin(j*7)*3)
+			local z=15-j*9
+			local h=15+cos(j*3)*4
+			local a=s:part("Falling pier",C(x,h/2,z),v(4,h,4),s.sand)
+			local b=s:part("Lintel",C(x,h,z),v(5,2,9),s.salt)
+			table.insert(fall,{a,b,x,z,h,side,2.5+j*.41})
+		end
+		for j=1,7 do
+			table.insert(crowd,Actors.figure(s,C(side*(3+j%3*3),0,17-4*j)*R(0,side*.3,0),1,s.ink,false))
+		end
+	end
+	for j=1,(s.lite and 30 or 68) do
+		local r=s.rng
+		local size=r:NextNumber(.23,2.8)
+		local block=s:part("Rubble",CFrame.identity,v(1,.55,1.2)*size,if j%6==0 then s.gold else s.rock)
+		table.insert(stones,{block,v(r:NextNumber(-22,22),-.5,r:NextNumber(-55,3)),r:NextNumber(2.4,5.6),r:NextNumber(7,19)})
+	end
+	s:arch(C(0,0,-47),8,7,s.ink)
+	local grit=s:motes(v(0,1,-18),v(45,4,34),s.fire,false,48,.25,8)
+	local haze=s:motes(v(0,1,-18),v(48,1,25),s.sand,true,8,9,3)
+	local light=s:light(v(0,12,-6),s.fire,.5,46)
+	return function(t)
+		light.Brightness=.5+3*math.max(0,1-math.abs(t-4)*.44)
+		haze.Enabled=t>3.6
+		grit.Enabled=t>2
+		for _,p in cracks do p[1].Transparency=1-math.clamp((t-p[2])*3,0,1) end
+		for _,p in fall do
+			local f=math.clamp((t-p[7])*.48,0,1)^2
+			local pivot=s.base*C(p[3],0,p[4])*R(0,0,p[6]*f*1.49)
+			p[1].CFrame=pivot*C(0,p[5]*.5,0)
+			p[2].CFrame=pivot*C(0,p[5]-f*4,0)*R(f,0,f)
+		end
+		for j,move in crowd do
+			local reach=math.clamp((t-j*.15)*.7,0,1)
+			move(-.23*reach+math.clamp(t-6-.07*j,0,1)*.9,reach)
+		end
+		for j,p in stones do
+			local u=math.max(0,t-p[3])
+			local height=math.max(0,p[4]*u-2.75*u*u)
+			p[1].CFrame=s.base*C(p[2]+v(sin(j)*u,height,u*1.3))*R(u,j*u*.4,0)
+		end
+	end
+end
+
+function Ruin.silence(s)
+	s:sky(v(84,52,-172),10)
+	s:part("Desert",C(0,-1.3,0),v(340,2,280),s.sand,Enum.Material.Sand)
+	for j=1,29 do
+		local x=s.rng:NextNumber(-65,65)
+		local z=s.rng:NextNumber(-77,-7)
+		s:round("Drift",C(x,-1,z)*R(.07,j,.05),v(28,5,15),if j%2==0 then s.sand else s.salt,Enum.Material.Sand)
+	end
+	Actors.mask(s,C(-13,8,-25)*R(.34,.37,-.42),12,true)
+	for j=1,6 do
+		s:pillar(C(11+j*4,0,-44+j*3)*R(0,0,.11*sin(j)),12+j%3*5,1.7)
+	end
+	s:arch(C(9,0,-35),6,8,s.rock)
+	s:part("Last needle",C(4,15,-61)*R(0,0,.03),v(3.1,34,3.1),s.rock)
+	local guard=Actors.figure(s,C(5,-.15,4)*R(0,pi-.45,0),1.3,s.ink,false)
+	s:disc("Helmet",C(5,5.47,4),.95,.4,s.bronze,s.metal)
+	s:disc("Helmet band",C(5,5.26,4),.94,.13,s.gold,s.metal)
+	s:disc("Pike",C(3.63,4,4.38),.09,9,s.bronze,s.metal)
+	s:part("Spear",C(3.63,8.44,4.38)*R(0,0,pi/4),v(.66,.66,.19),s.gold,s.metal)
+	local banner={}
+	for j=1,9 do
+		banner[j]=s:part("Last colours",CFrame.identity,v(.52,1.8-.13*j,.07),s.red,s.cloth)
+	end
+	s:motes(v(0,1,-7),v(46,3,25),s.sand,true,12,5,.7)
+	s:motes(v(0,3,7),v(23,7,13),s.salt,false,12,.1,.6)
+	return function(t)
+		guard(.08+.017*sin(t*1.6),.12)
+		for j,p in banner do
+			p.CFrame=s.base*C(3.64+j*.43,7-j*.07+.17*sin(t*3-j*.5),4.4+.37*sin(t*3-j*.7))*R(0,.44*cos(t*3-j*.7),0)
+		end
+	end
+end
+return Ruin
+]]></string>
+                </Properties>
+              </Item>
+              <Item class="ModuleScript" referent="197">
+                <Properties>
+                  <string name="Name">Set</string>
+                  <string name="Source"><![CDATA[-- All scenery belongs to the current cut. Coordinates are local to the stage.
+local Assets=require(game:GetService("ReplicatedStorage").Ozymandian.Shared.Config.AssetIds)
+local v,C,R=Vector3.new,CFrame.new,CFrame.Angles
+local rgb,pi=Color3.fromRGB,math.pi
+local Set={}
+Set.__index=Set
+Set.sand=rgb(186,130,79)
+Set.salt=rgb(240,203,150)
+Set.rock=rgb(100,63,46)
+Set.gold=rgb(222,158,61)
+Set.bronze=rgb(137,81,32)
+Set.ink=rgb(29,24,29)
+Set.fire=rgb(255,183,83)
+Set.cold=rgb(72,234,224)
+Set.red=rgb(105,18,24)
+Set.metal=Enum.Material.Metal
+Set.glow=Enum.Material.Neon
+Set.cloth=Enum.Material.Fabric
+
+function Set.new(parent,origin,name)
+	local folder=Instance.new("Folder")
+	folder.Name=name
+	folder.Parent=parent
+	return setmetatable({folder=folder,base=C(origin),rng=Random.new(1977),lite=game:GetService("UserInputService").TouchEnabled},Set)
+end
+
+function Set:part(name,frame,size,color,material,shape)
+	local b=Instance.new("Part")
+	b.Name=name
+	b.Anchored,b.CanCollide,b.CanQuery,b.CanTouch=true,false,false,false
+	b.Size,b.Color,b.Material=size,color,material or Enum.Material.Sandstone
+	if shape==Enum.PartType.Ball then
+		-- Nonuniform proportions are important for faces, dunes and the solar disc.
+		local mesh=Instance.new("SpecialMesh")
+		mesh.MeshType=Enum.MeshType.Sphere
+		mesh.Parent=b
+	elseif shape then
+		b.Shape=shape
+	end
+	b.CastShadow=material~=self.glow and size.Magnitude>1 and name~="Horizon"
+	b.CFrame=self.base*frame
+	b.Parent=self.folder
+	return b
+end
+
+function Set:round(name,frame,size,color,material)
+	return self:part(name,frame,size,color,material,Enum.PartType.Ball)
+end
+
+function Set:disc(name,frame,r,h,color,material)
+	return self:part(name,frame*R(0,0,pi/2),v(h,r*2,r*2),color,material,Enum.PartType.Cylinder)
+end
+
+function Set:span(name,a,b,width,color,material)
+	return self:part(name,CFrame.lookAt((a+b)/2,b),v(width,width,(a-b).Magnitude+.015),color,material)
+end
+
+function Set:light(pos,color,power,radius)
+	local pin=self:part("Light",C(pos),v(.1,.1,.1),color)
+	pin.Transparency=1
+	local light=Instance.new("PointLight")
+	light.Brightness,light.Range,light.Color=power,radius,color
+	light.Parent=pin
+	return light
+end
+
+function Set:motes(pos,size,color,smoke,rate,scale,velocity)
+	local pin=self:part("Air",C(pos),size,color)
+	pin.Transparency=1
+	local e=Instance.new("ParticleEmitter")
+	e.Texture=if smoke then Assets.Textures.Smoke else Assets.Textures.Spark
+	e.Color=ColorSequence.new(color)
+	e.LightEmission=if smoke then .09 else .84
+	e.LightInfluence=if smoke then .45 else 0
+	e.Lifetime=NumberRange.new(2.2,4.2)
+	e.Rotation=NumberRange.new(-160,160)
+	e.RotSpeed=NumberRange.new(-22,22)
+	e.SpreadAngle=Vector2.new(32,32)
+	e.Speed=NumberRange.new(velocity*.2,velocity)
+	e.Acceleration=v(if smoke then 1.7 else .32,.19,0)
+	e.Size=NumberSequence.new(scale,scale*(if smoke then 1.9 else .55))
+	e.Transparency=NumberSequence.new({
+		NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.21,if smoke then .78 else .14),
+		NumberSequenceKeypoint.new(.67,if smoke then .87 else .22),NumberSequenceKeypoint.new(1,1)})
+	e.Rate=rate*(self.lite and .48 or 1)
+	e.Parent=pin
+	e:Emit(math.ceil(e.Rate))
+	return e
+end
+
+-- Curved ribbons and shafts with a soft falloff across their length.
+function Set:ribbon(a,b,color,width,tip,opacity,bend)
+	local pin=self:part("Source",C(a),v(.1,.1,.1),color)
+	pin.Transparency=1
+	local start,stop=Instance.new("Attachment"),Instance.new("Attachment")
+	start.Parent,stop.Parent=pin,pin
+	stop.Position=b-a
+	local beam=Instance.new("Beam")
+	beam.Attachment0,beam.Attachment1=start,stop
+	beam.FaceCamera=true
+	beam.Segments=14
+	beam.Width0,beam.Width1=width,tip
+	beam.CurveSize0,beam.CurveSize1=bend or 0,bend or 0
+	beam.Color=ColorSequence.new(color)
+	beam.LightEmission=.95
+	beam.Transparency=NumberSequence.new(opacity,math.min(1,opacity+.17))
+	beam.Parent=pin
+	return beam
+end
+
+function Set:glyphs(part,color,lines,alpha)
+	-- Engraved register on the camera-facing (+Z) side.
+	local panel=Instance.new("SurfaceGui")
+	panel.Face=Enum.NormalId.Back
+	panel.CanvasSize=Vector2.new(160,lines*54)
+	panel.LightInfluence=.23
+	panel.Parent=part
+	local text=Instance.new("TextLabel")
+	text.Size=UDim2.fromScale(1,1)
+	text.TextColor3,text.BackgroundTransparency=color,1
+	text.TextTransparency=alpha or .12
+	text.Font=Enum.Font.Antique
+	text.TextSize=42
+	local runes={"III  ◇","∆  •  I","I  V  I","◈   II","X  /  V","II  +  I","•  ◇  •"}
+	local words={}
+	for j=1,lines do words[j]=runes[self.rng:NextInteger(1,#runes)] end
+	text.Text=table.concat(words,"\n")
+	text.Parent=panel
+	return text
+end
+
+function Set:pillar(at,h,r)
+	self:disc("Shaft",at*C(0,h/2,0),r,h,self.rock)
+	for _,y in {0.5,h-.65} do
+		self:disc("Lotus collar",at*C(0,y,0),r*1.28,1,self.sand)
+		self:disc("Fillet",at*C(0,y+.51,0),r*1.3,.12,self.gold,self.metal)
+	end
+	self:part("Abacus",at*C(0,h+.1,0),v(r*3,.6,r*3),self.sand)
+end
+
+function Set:arch(at,r,height,color)
+	for _,s in {-1,1} do
+		self:part("Pier",at*C(s*r,height/2,0),v(r*.36,height,r*.7),color)
+	end
+	for j=0,8 do
+		local a=(j+.5)*pi/9
+		self:part("Voussoir",at*C(0,height,0)*R(0,0,a)*C(r,0,0),v(r*.36,r*.36,r*.72),color)
+	end
+end
+
+function Set:sky(sun,radius)
+	-- A painted light gradient behind physically separate skyline layers.
+	local sky=self:part("Horizon",C(0,32,-215),v(790,408,1),self.rock)
+	local surface=Instance.new("SurfaceGui")
+	surface.Face=Enum.NormalId.Back
+	surface.CanvasSize=Vector2.new(1024,512)
+	surface.LightInfluence=0
+	surface.Parent=sky
+	local wall=Instance.new("Frame")
+	wall.BackgroundColor3=Color3.new(1,1,1)
+	wall.Size=UDim2.fromScale(1,1)
+	wall.BorderSizePixel=0
+	wall.Parent=surface
+	local gradient=Instance.new("UIGradient")
+	gradient.Rotation=90
+	gradient.Color=ColorSequence.new({
+		ColorSequenceKeypoint.new(0,rgb(37,29,45)),ColorSequenceKeypoint.new(.22,rgb(105,61,57)),
+		ColorSequenceKeypoint.new(.46,rgb(247,141,75)),ColorSequenceKeypoint.new(.57,rgb(255,213,143)),
+		ColorSequenceKeypoint.new(.8,rgb(107,58,45)),ColorSequenceKeypoint.new(1,rgb(57,44,45))})
+	gradient.Parent=wall
+	if sun then
+		self:round("Evening sun",C(sun),v(radius*2,radius*2,1),rgb(255,235,168),self.glow)
+		for i=1,4 do
+			local w=radius*(2+i*.85)
+			self:round("Solar haze",C(sun-v(0,0,i)),v(w,w,.3),self.fire,self.glow).Transparency=.85+i*.029
+		end
+	end
+	self:motes(v(0,35,-109),v(200,42,14),self.salt,true,9,19,1.3)
+end
+
+return Set
+]]></string>
+                </Properties>
+              </Item>
+            </Item>
+            <Item class="ModuleScript" referent="198">
               <Properties>
                 <string name="Name">ProfileController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -30507,7 +31558,7 @@ return ProfileController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="192">
+            <Item class="ModuleScript" referent="199">
               <Properties>
                 <string name="Name">ScopeController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -30577,7 +31628,7 @@ return Scope
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="193">
+            <Item class="ModuleScript" referent="200">
               <Properties>
                 <string name="Name">SoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -30697,7 +31748,7 @@ return SoundController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="194">
+            <Item class="ModuleScript" referent="201">
               <Properties>
                 <string name="Name">TargetLockController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -31036,11 +32087,11 @@ return TargetLockController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="195">
+            <Item class="Folder" referent="202">
               <Properties>
                 <string name="Name">UI</string>
               </Properties>
-              <Item class="ModuleScript" referent="196">
+              <Item class="ModuleScript" referent="203">
                 <Properties>
                   <string name="Name">ArchiveArt</string>
                   <string name="Source"><![CDATA[--!strict
@@ -31140,7 +32191,7 @@ return Art
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="197">
+              <Item class="ModuleScript" referent="204">
                 <Properties>
                   <string name="Name">BossHUDController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -31463,7 +32514,7 @@ return BossHUDController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="198">
+              <Item class="ModuleScript" referent="205">
                 <Properties>
                   <string name="Name">CharacterSelect</string>
                   <string name="Source"><![CDATA[--!strict
@@ -31822,7 +32873,7 @@ return Select
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="199">
+              <Item class="ModuleScript" referent="206">
                 <Properties>
                   <string name="Name">CompassController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -32109,7 +33160,7 @@ return CompassController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="200">
+              <Item class="ModuleScript" referent="207">
                 <Properties>
                   <string name="Name">CreditsRollUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -32253,7 +33304,7 @@ return CreditsRollUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="201">
+              <Item class="ModuleScript" referent="208">
                 <Properties>
                   <string name="Name">DialogueUIController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -32574,7 +33625,7 @@ return DialogueUIController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="202">
+              <Item class="ModuleScript" referent="209">
                 <Properties>
                   <string name="Name">FirstSteps</string>
                   <string name="Source"><![CDATA[--!strict
@@ -32729,7 +33780,7 @@ return FirstSteps
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="203">
+              <Item class="ModuleScript" referent="210">
                 <Properties>
                   <string name="Name">Gilt</string>
                   <string name="Source"><![CDATA[--!strict
@@ -32900,7 +33951,7 @@ return Gilt
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="204">
+              <Item class="ModuleScript" referent="211">
                 <Properties>
                   <string name="Name">HUDController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -33366,7 +34417,7 @@ return HudController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="205">
+              <Item class="ModuleScript" referent="212">
                 <Properties>
                   <string name="Name">HUDLayout</string>
                   <string name="Source"><![CDATA[--!strict
@@ -33421,7 +34472,7 @@ return HUDLayout
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="206">
+              <Item class="ModuleScript" referent="213">
                 <Properties>
                   <string name="Name">ItemInspectUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -33755,7 +34806,7 @@ return ItemInspectUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="207">
+              <Item class="ModuleScript" referent="214">
                 <Properties>
                   <string name="Name">MenuController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -34229,7 +35280,7 @@ return MenuController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="208">
+              <Item class="ModuleScript" referent="215">
                 <Properties>
                   <string name="Name">PartyPrompt</string>
                   <string name="Source"><![CDATA[--!strict
@@ -34326,7 +35377,7 @@ return Prompt
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="209">
+              <Item class="ModuleScript" referent="216">
                 <Properties>
                   <string name="Name">SkillPalette</string>
                   <string name="Source"><![CDATA[--!strict
@@ -34495,7 +35546,7 @@ return Palette
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="210">
+              <Item class="ModuleScript" referent="217">
                 <Properties>
                   <string name="Name">StoryKit</string>
                   <string name="Source"><![CDATA[--!strict
@@ -34637,7 +35688,7 @@ return StoryKit
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="211">
+              <Item class="ModuleScript" referent="218">
                 <Properties>
                   <string name="Name">WorldMapController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -35148,7 +36199,7 @@ return WorldMapController
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="212">
+            <Item class="ModuleScript" referent="219">
               <Properties>
                 <string name="Name">VFXSoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -35836,7 +36887,7 @@ return VFXSoundController
               </Properties>
             </Item>
           </Item>
-          <Item class="LocalScript" referent="213">
+          <Item class="LocalScript" referent="220">
             <Properties>
               <string name="Name">Main</string>
               <string name="Source"><![CDATA[--!strict
@@ -35912,7 +36963,7 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="214">
+  <Item class="Workspace" referent="221">
     <Properties>
       <string name="Name">Workspace</string>
       <BinaryString name="AttributesSerialize">AgAAABUAAABPWl9PcGVuVW5idWlsdFJlZ2lvbnMDABMAAABPWl9VbmxvY2tBbGxSZWdpb25zAwA=</BinaryString>
@@ -35921,7 +36972,7 @@ end)
       <int name="StreamingMinRadius">192</int>
       <int name="StreamingTargetRadius">640</int>
     </Properties>
-    <Item class="SpawnLocation" referent="215">
+    <Item class="SpawnLocation" referent="222">
       <Properties>
         <string name="Name">SpawnLocation</string>
         <bool name="Anchored">true</bool>

@@ -10,6 +10,24 @@ At camp, the Traveller's erased maps and the Maiden's fever ledger tell differen
 
 Each introductory and phase scene uses its own Seen flag. A new viewer in the locked group selects full playback. Returning groups get 2.5 seconds with a three-second server deadline. Skipping closes the local presentation. The server keeps participants anchored and combat blocked until the last acknowledgement, departure or timeout. Defeats can be skipped while the server completes the existing dissolve and reward path. Only personal victories count. After both victories ring the lock bell at X -450, Z -9. The Maiden projects the Gardens locally. The border stays sealed. ChapterCompleted changes the bell, journal and conversations. No forced reset.
 
+## Opening storyboard review
+
+The nine panels supplied by the owner guide the framing and timing. Shot labels and timecodes are review notes. Only narration and the awakening title appear in the film. The client builds one temporary 3D set at a time. The timing data is in [Films](src/shared/Data/Films.luau) and the [director](src/client/Controllers/Opening/Director.luau) coordinates scenery, actors, lighting and transitions.
+
+All checks below are **NOT RUN**. Use an unused slot in an isolated copy. Keep existing characters intact.
+
+| Time | What to look for in Studio |
+|---|---|
+| 0:00–0:05 | The swinging bronze bell reads against lit inscriptions and airborne gold dust. |
+| 0:05–0:16 | The procession passes under the aqueduct. The dome and sun stay visible during the push toward the capital. |
+| 0:16–0:23 | The low camera clears the balcony. The crown, mask, red mantle and fluttering banners frame the king. |
+| 0:23–0:37 | Witnesses bow, the king raises his arm and the five Monoliths light up as the three lines change. |
+| 0:37–0:47 | The sun fractures before the pillars collapse. Check for a hitch on entry and rubble crossing the camera. |
+| 0:47–0:58 | The toppled head repeats the mask from the balcony. A single guard holds the banner. |
+| 0:58–1:10 | The selected character breathes and rises in the center casket. Check weapons, hair, shoulders and the rim for clipping. |
+| 1:10–1:17 | The red mantle moves against the turquoise light. “Rise, Unremembered.” appears above the gold title. |
+| 1:17–1:22 | The avenue fades into the playable Sepulchre just after 1:20. Confirm the camera, biome and HUD return after either completion or a skip. |
+
 ## Manual review once testing resumes
 
 1. Start from an empty account. Create each class across disposable accounts. Record menu-to-motion time, appearance and starter gear. Watch all nine shots, then repeat with Space, touch Skip and gamepad B on separate slots. Check letterbox, subtitle wrapping, camera subject, field of view, controls, jumping and HUD after each exit. Verify no local scenery or color grade remains.
@@ -24,10 +42,11 @@ Each introductory and phase scene uses its own Seen flag. A new viewer in the lo
 
 | Asset | Current fallback and replacement point | Review |
 |---|---|---|
-| Imperial city, king, sun, linen and Gardens | Local procedural miniatures in client/Controllers/FilmStage. The Maiden can fall back to a veil if her model is unavailable. | Replace placeholder art and check close-ups, scale and pop-in. |
+| Opening environments, emperor, ruins, witnesses and cloth | Stylized procedural stand-ins in client/Controllers/Opening. An unavailable avatar falls back to a shroud or robed silhouette. | Authored meshes, textures and cloth detail remain open. Check framing, light, glyphs and set creation cost on phones. |
+| Gardens and Maiden | Local projection and a fallback veil in client/Controllers/FilmStage. | Review art, scale and pop-in. |
 | Narrator, witnesses, boss lines | Subtitles, existing sound cues and NPC murmurs. Films and NPCDatabase supply dialogue. | Supply authorized recordings and time against lines on all inputs. |
 | District, danger, boss and chapter score | Empty ChapterSound.score and existing boss music slots. Wind and registry effects supply ambience. | Supply approved audio IDs, check permissions, transitions and mix. |
-| Actor and creature performances | Existing voxel rig poses, procedural gestures, royal effigy and a live character reveal. | Full-body awakening, joint contacts, collapse, restraint break, camera framing and transitions need art review. |
+| Actor and creature performances | Procedural poses, segmented cloth, a temporary character copy and a live character reveal. | Full-body awakening, joint contacts, collapse, restraint break, camera framing and transitions need art review. |
 | Prior asset report 203785492 | Historical 18R type mismatch. No new ID assigned. | Check current Studio Output before attributing it to this place. |
 
 ## Evidence limits
