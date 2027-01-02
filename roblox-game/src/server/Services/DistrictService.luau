@@ -57,6 +57,19 @@ function DistrictService.Start()
 	require(script.Parent.Desolation.DistrictArt)(root)
 	require(script.Parent.Desolation.Waystations)(root)
 	require(script.Parent.Desolation.Sepulchre)(root,janitor)
+	local bell=K.part(root,"Lock bell",CFrame.new(-450,2,-9),v(2,3,2),K.gold,true)
+	janitor:Add(Interact.register(bell,{id="Canal:Bell",title="Inner Empire Canal",kind="Lore",action="Ring the bell",range=8,handler=function(p)
+		local d=Data.peek(p)
+		if not d then return end
+		local b=d.Progression.bossesDefeated
+		if d.ChapterCompleted then
+			Bridge.world(p,{kind="Dialogue",title="The Maiden",text="The water is rising by a finger each day. Stay awhile. There are still names to find."})
+		elseif b.khem_ra and b.ankh_vor then
+			require(script.Parent.Scenes).begin({p},"Canal",30,bell.Position)
+		else
+			Bridge.notify(p,{kind="Denied",message="The watch and the storm still bind the lock."})
+		end
+	end}))
 	local Schema=require(script.Parent.Parent.Data.ProfileSchema)
 	for index,row in require(Shared.Data.Echoes) do
 		local name,amount=row[1],row[2]

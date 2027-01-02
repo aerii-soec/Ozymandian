@@ -33,6 +33,11 @@ function Scenes.ack(p, token)
 	if not Data.update(p,function(d)
 		d.Quest.flags["Seen:"..group.id] = true
 		if group.id == "Opening" then d.IntroCompleted = true end
+		if group.id == "Canal" then
+			local b=d.Progression.bossesDefeated
+			if not b.khem_ra or not b.ankh_vor then return false end
+			d.ChapterCompleted=true
+		end
 		return true
 	end) then return false end
 	seat.done = true

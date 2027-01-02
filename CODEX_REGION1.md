@@ -168,3 +168,7 @@ Implemented. AccountSchema now distinguishes new Journey19 slots from old false 
 ### 19H · Animate the bound storm and defer hazards to combat resume
 
 19G aeb9b39. AnkhVor, BossBase, Films, FilmStage and DistrictArt add wreckage, 34s emergence, 10s transition and release. World18r 378 including 70% floor and vortex deferral. Studio NOT RUN for composition, natural combat and audio. Next 19I.
+
+### 19I · Conclude Chapter I at the dry lock for eligible slots
+
+19H 7f85219. DistrictService, Scenes, Films and FilmStage check both victories, project the Maiden and a client-only garden, and retain exploration with the border closed. Release 77. World18r initially failed at Threshold rest, then two runs of 385 passed. Investigate fixture isolation in K. Studio NOT RUN for the reveal and persistence. Next 19J.

@@ -147,6 +147,13 @@ local function use(p,key,offset)
 	check(Interact.trigger(p,key),"use "..key)
 	SIM.time+=.28 -- advance the prompt cooldown without ticking enemy attacks during placement checks
 end
+use(lead,"Canal:Bell",Vector3.new(0,0,2))
+check(not lead:GetAttribute("OZ_Film") and not Data.peek(lead).ChapterCompleted,"one victory insufficient")
+use(solo,"Canal:Bell",Vector3.new(0,0,2))
+check(solo:GetAttribute("OZ_Film"):find("Canal/full"),"personal conclusion")
+skip(solo)
+use(solo,"Canal:Bell",Vector3.new(0,0,2))
+check(Data.peek(solo).ChapterCompleted and not solo:GetAttribute("OZ_Film") and not LOADSHARED("Config/ReleaseContent").region("Region2_Aethelgard"),"chapter persists without travel")
 local start=Data.peek(lead).Essence
 for _,row in LOADSHARED("Data/Echoes") do
 	local key="Echo:"..row[1]

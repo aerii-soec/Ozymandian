@@ -119,6 +119,38 @@ function Stage.make(folder,id,short,focus,maid)
 			end
 		end
 	end
+	if id=="Canal" then
+		local npcFolder=workspace:FindFirstChild("OzNPCs")
+		local speaker=npcFolder and npcFolder:FindFirstChild("Maiden_3")
+		if speaker and speaker.PrimaryPart then
+			local echo=speaker:Clone()
+			for _,b in echo:GetDescendants() do
+				if b:IsA("BasePart") then b.CanCollide=false b.CanQuery=false b.LocalTransparencyModifier=.16
+				elseif b:IsA("BillboardGui") then b:Destroy() end
+			end
+			echo:PivotTo(cf(origin)*CFrame.Angles(0,math.pi,0))
+			echo.Parent=folder
+		else
+			part("Maiden • placeholder veil",v(1.8,4,1.5),v(0,0,0),rgb(214,202,160))
+		end
+		focus=v(0,1600,0)
+		local delta=focus-origin
+		local pool=part("Reflection",v(90,1,100),delta,rgb(47,120,112))
+		pool.Material=Enum.Material.Glass
+		for j=-4,4 do
+			local p=delta+v(j*6,0,-j*j)
+			part("Sunken terrace",v(5,5,7),p,stone)
+			part("Trunk",v(.9,10,.9),p+v(0,4,0),stone)
+			for k=1,5 do
+				local leaf=part("Fan palm",v(1,.4,7),p,rgb(58,116+5*j,74))
+				leaf.CFrame=cf(origin+p+v(0,9,0))*CFrame.Angles(.18,k*1.256,0)*cf(0,0,3)
+			end
+		end
+		animation=function(i,t)
+			pool.Position=focus+v(0,.3*math.sin(t*math.pi),0)
+			grade.TintColor=if i>=4 then rgb(188,246,237) else rgb(255,231,198)
+		end
+	end
 	local shots = {}
 	for i,row in rows do
 		if short and i>1 then break end

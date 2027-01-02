@@ -23,6 +23,13 @@ return {
 		{5,v(-9,4,29),v(0,7,37),v(0,12,0),"I will not abandon it now.","Roar","BOUNDLESS WRATH"},
 	},
 	khem_raDefeat={{4,v(-15,10,27),v(4,6,31),v(0,8,0),"My king... is the watch finally ended?","Chime"}},
+	Canal={
+		{6,v(6,3,8),v(2,2,6),v(0,1,0),"The Maiden  •  You have silenced the suffering of this land.","Chime"},
+		{5,v(2,2,6),v(5,3,4),v(0,1,0),"But the stone still remembers.","Whisper"},
+		{7,v(13,9,8),v(1,17,4),v(-24,9,9),"Beyond these gates, the king's promise endures.","Inscribe"},
+		{8,v(10,12,22),v(-5,8,14),v(0,4,0),"And somewhere, beneath all that ruin...\nso does he.","Whisper","Sunken Gardens of Aethelgard",true},
+		{4,v(-5,8,14),v(-7,10,24),v(0,5,0),nil,"Victory","CHAPTER I COMPLETE",true},
+	},
 	Opening = {
 		{5,v(0,4,11),v(0,4,7),v(0,4,0), "There was an age when kings feared death.", "Chime"},
 		{11,v(-34,24,50),v(-9,12,25),v(0,7,-8),"But one king feared something greater.", "Whisper"},
