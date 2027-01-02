@@ -493,6 +493,44 @@ end
 local groundY = require(script.Parent.Desolation.Walkable)
 
 -- One figure per NPC per spot; each client shows only the spot that is current for its player.
+local Witnesses = require(Shared.Data.Witnesses)
+function QuestService.witness(p,id,origin)
+	local w,d = Witnesses[id],DataService.peek(p)
+	if not w or not d then return end
+	if NPCs.Profiles[id] and d.Quest.flags[NPCs.Profiles[id].hostileFlag] then QuestService.talk(p,id) return end
+	local key="Witness:"..id
+	local flags,b=d.Quest.flags,d.Progression.bossesDefeated
+	local function showLine(text,choices,handler)
+		QuestService.prompt(p,{speaker=id,title=w.role,text=text,voice="",pitch=1,focus=origin,
+			choices=choices or {{id="bye",text="Leave",locked=false}}},handler or function() end)
+	end
+	local options={}
+	local function option(key,text) table.insert(options,{id=key,text=text,locked=false}) end
+	if not flags[key] then option("ask","What did you lose?")
+	elseif flags[key..":found"] and not flags[key..":paid"] then option("give","Show the "..w.relic)
+	else option("past","Before the Sundering…") end
+	if b.khem_ra then option("watch","The watch has ended.") end
+	if b.ankh_vor then option("storm","The storm has passed.") end
+	if id~="Traveller" then option("trade","Other matters") end
+	option("leave","Leave")
+	local greeting=if d.ChapterCompleted then w.last elseif not flags[key] then w.meet elseif flags[key..":paid"] then w.answer else w.relic.." · "..w.site
+	showLine(greeting,options,function(choice)
+		if choice=="trade" then QuestService.talk(p,id)
+		elseif choice=="ask" then
+			QuestService.setFlag(p,key)
+			showLine(w.secret.."  Seek the "..w.relic.." — "..w.site..".")
+		elseif choice=="give" then
+			if DataService.update(p,function(slot)
+				local f=slot.Quest.flags
+				if not f[key] or not f[key..":found"] or f[key..":paid"] then return false end
+				f[key..":paid"]=true
+				ProfileSchema.addEssence(slot,900)
+				return true
+			end) then showLine(w.answer.."  +900 Essence") end
+		elseif choice~="leave" then showLine(if choice=="watch" then w.k elseif choice=="storm" then w.a else w.secret) end
+	end)
+end
+
 local function buildNpc(folder: Folder, profile: DialogueTypes.NPCProfile, index: number)
 	local spot = profile.spots[index]
 	local y = groundY(spot.x, spot.z)
@@ -541,7 +579,7 @@ local function buildNpc(folder: Folder, profile: DialogueTypes.NPCProfile, index
 		handler = function(player)
 			local data = DataService.peek(player)
 			if data and QuestService.spot(data, profile.id) == index then
-				QuestService.talk(player, profile.id)
+				QuestService.witness(player,profile.id,robe.Position)
 			end
 		end,
 	}))
@@ -580,6 +618,14 @@ function QuestService.Start()
 	folder.Name = "OzNPCs"
 	folder.Parent = workspace
 	janitor:Add(folder)
+	for id,w in Witnesses do
+		local key="Witness:"..id..":found"
+		local relic=part(folder,w.relic,Vector3.new(2,1,1.4),CFrame.new(w.x,(w.y or groundY(w.x,w.z))+1,w.z),Color3.fromRGB(211,167,83),Enum.Material.Metal)
+		janitor:Add(InteractionService.register(relic,{id=key,kind="Lore",title=w.relic,action="Inspect",range=7,handler=function(p)
+			QuestService.setFlag(p,key)
+			Bridge.world(p,{kind="Dialogue",title=w.relic,text=w.find.."  Return to "..id.."."})
+		end}))
+	end
 	for _, id in NPCs.Order do
 		local profile = NPCs.Profiles[id]
 		for index = 1, #profile.spots do

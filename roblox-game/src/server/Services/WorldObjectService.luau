@@ -241,7 +241,7 @@ local function buildTraveller(folder: Folder)
 	end)
 	model.Parent = folder
 	janitor:Add(InteractionService.register(robe, {
-		id = "Talk:Traveller", kind = "Dialogue", action = "Talk", title = "The Traveller", range = 9, handler = speak,
+		id = "Talk:Traveller", kind = "Dialogue", action = "Talk", title = "The Traveller", range = 9, handler = function(p) require(script.Parent.QuestService).witness(p,"Traveller",robe.Position) end,
 	}))
 end
 

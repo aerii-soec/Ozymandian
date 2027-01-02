@@ -148,3 +148,7 @@ Implemented. AccountSchema now distinguishes new Journey19 slots from old false 
 ### 19C · Connect the Sepulchre to Threshold
 
 19B ed80fdc. DuneMath, DistrictService, Sepulchre, CharacterService, QuestService and FirstSteps now use the unoccupied southern pocket for a new-slot tomb with optional rewards and combat. Characters 18, world18r 324, release 77. Updated the rest fixture after it correctly failed from the new spawn. Studio NOT RUN for navigation, teaching and 15–25 minute pacing. Next 19D.
+
+### 19D · Give five witnesses personal histories and recoverable evidence
+
+19C 1f949a1. Witnesses, WorldObjectService and QuestService add optional conversations to existing actors and retain original quests via Other matters. Characters 44, release 77, world18r 324. Studio NOT RUN for framing, readability and personal stage visibility. Next 19E.
