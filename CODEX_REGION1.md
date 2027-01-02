@@ -176,3 +176,15 @@ Implemented. AccountSchema now distinguishes new Journey19 slots from old false 
 ### 19J · Direct district ambience, NPC gestures and scalable film effects
 
 19I 6f6e084. ChapterSound, AtmosphereController, DialogueUIController and FilmStage add district mixes, procedural looks, live shroud and lower touch effect counts. Characters 50 and compile. Partial art/audio. Score slots intentionally silent, no new IDs. Studio NOT RUN for visual or audio quality. Next 19K.
+
+### 19K · PARTIAL, testing paused by owner
+
+19J da0ccf7. Rojo packaged c8562aa from roblox-game via `rojo build default.project.json -o "build/Ozymandian Latest.rbxlx"` (exit 0). One temporary Studio copy opened. Studio Play, device, multiplayer and persistence validation NOT RUN. No live save testing. Partial mock work in tests/sim/engine.luau. Latest client, bosses and narrative runs failed at a missing mock UI signal in Gilt.button. Other baseline failures and intermittent Threshold rest require investigation. Resume only when testing is requested again. See [manual review and asset list](roblox-game/PHASE19_REVIEW.md).
+
+### 19L · NOT STARTED
+
+Full first-time runs, class balance, times, level at conclusion and performance NOT RUN. Code checkpoints B–J are local. Presentation uses placeholders and release acceptance is open.
+
+### Skills used during implementation
+
+Read the 13 skills from AIbreakers-Phase-Skills.zip directly. Used repository-preflight, skill-discovery, autonomous-phase-executor, implementation-auditor, gameplay-implementation, cinematic-director, save-compatibility-guardian, asset-integrity, automated-test-engineer, git-checkpoint-manager, progress-and-recovery, roblox-studio-validation and soulslike-quality-gate. Used repository skills/roblox-advanced-animation and roblox-advanced-combat-vfx for pose timing, scoped cues and mobile budgets, plus local AIbreakers/skills guidance on cinematic direction, boss animation and creature animation. The earlier 19A claim that repository skills were absent was incorrect. No Studio skill session was connected during preflight.

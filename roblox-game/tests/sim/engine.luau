@@ -91,6 +91,7 @@ UDim = { new = function() return {} end }
 NumberSequence = { new = function() return {} end }
 NumberSequenceKeypoint = { new = function() return {} end }
 NumberRange = { new = function() return {} end }
+ColorSequenceKeypoint = {new=function(t,c) return {Time=t,Value=c} end}
 ColorSequence = { new = function() return {} end }
 OverlapParams = { new = function() return {} end }
 RaycastParams = { new = function() return {} end }
@@ -239,6 +240,7 @@ function Methods.LoadAnimation() local t = Instance.new("AnimationTrack"); t.Len
 
 Instance = { new = function(class)
 	local o = setmetatable({ props = { ClassName = class, Name = class }, children = {}, attributes = {} }, Meta)
+	if class=="ScreenGui" or class=="Frame" or class=="ScrollingFrame" then o.AbsoluteSize=Vector2.new(844,390) end
 	if PARTS[class] then o.CFrame = CFrame.identity; o.Size = Vector3.one; o.CanQuery = true; o.CanCollide = true; o.Transparency = 0; o.Color = Color3.new(); o.Material = Enum.Material.Plastic end
 	if class == "Humanoid" then o.Health = 100; o.MaxHealth = 100; o.WalkSpeed = 16; o.HipHeight = 2; o.Died = signal() end
 	o.Destroying = signal()
@@ -331,7 +333,7 @@ service("TweenService").GetValue = function(_, t) return t end
 service("Debris").AddItem = function(_, o, life) task.delay(life, function() o:Destroy() end) end
 service("ContentProvider").PreloadAsync = function() end
 workspace.Blockcast = function() return nil end
-workspace.CurrentCamera = {
+workspace.CurrentCamera = {children={}, CameraType=Enum.CameraType.Custom,
 	CFrame = CFrame.identity, FieldOfView = 70, ViewportSize = { X = 844, Y = 390 },
 	GetPropertyChangedSignal = function() return signal() end,
 	ViewportPointToRay = function() return { Origin = Vector3.zero, Direction = Vector3.new(0, 0, -1) } end,
