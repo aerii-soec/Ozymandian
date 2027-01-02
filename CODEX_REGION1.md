@@ -156,3 +156,7 @@ Implemented. AccountSchema now distinguishes new Journey19 slots from old false 
 ### 19E · Replace the spear-to-boss guide with a branching journey journal
 
 19D d6320d2. FirstSteps and DiscoveryController share Journey hints for exploration, reverse order and witness returns. Characters 48, release 77, source compiled. No level gates. Studio NOT RUN for scroll focus, player comprehension or actual arrival levels. Next 19F.
+
+### 19F · Link paired environmental records across eight districts
+
+19E cbbe9e1. Echoes, DistrictService and Journey add 16 inspectable halves with unique text, paired rewards and journal entries. World18r 356, characters 48. Studio NOT RUN for accessibility or reward pacing. Next 19G.

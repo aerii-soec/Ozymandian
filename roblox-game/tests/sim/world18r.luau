@@ -116,6 +116,13 @@ local function use(p,key,offset)
 	check(Interact.trigger(p,key),"use "..key)
 	SIM.time+=.28 -- advance the prompt cooldown without ticking enemy attacks during placement checks
 end
+local start=Data.peek(lead).Essence
+for _,row in LOADSHARED("Data/Echoes") do
+	local key="Echo:"..row[1]
+	for _,n in {2,1,2} do use(lead,key..n,Vector3.new(0,0,2)) end
+	start+=row[2]
+	check(Data.peek(lead).Essence==start and not Data.peek(solo).Quest.flags[key],"personal seal "..key)
+end
 for i=1,8 do
 	local id="Winch:"..i
 	local sign=if Interact.part(id).Position.Z<0 then -1 else 1

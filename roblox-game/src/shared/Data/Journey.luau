@@ -30,6 +30,12 @@ function Journey.notes(d)
 			table.insert(lines,id.." • "..status)
 		end
 	end
+	for _,row in require(script.Parent.Echoes) do
+		local key="Echo:"..row[1]
+		local f=d.Quest.flags
+		if f[key] then table.insert(lines,row[1].." • "..row[3][3].." "..row[4][3])
+		elseif f[key.."1"] or f[key.."2"] then table.insert(lines,row[1].." • Find the matching seal") end
+	end
 	return title,table.concat(lines,"\n")
 end
 return Journey

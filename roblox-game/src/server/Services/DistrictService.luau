@@ -57,6 +57,39 @@ function DistrictService.Start()
 	require(script.Parent.Desolation.DistrictArt)(root)
 	require(script.Parent.Desolation.Waystations)(root)
 	require(script.Parent.Desolation.Sepulchre)(root,janitor)
+	local Schema=require(script.Parent.Parent.Data.ProfileSchema)
+	for index,row in require(Shared.Data.Echoes) do
+		local name,amount=row[1],row[2]
+		for half=1,2 do
+			local site=row[2+half]
+			local key="Echo:"..name
+			local marker=K.group(root,name.." fragment")
+			local base=CFrame.new(at(site[1],site[2],0))
+			local plaque=K.part(marker,"Half seal",base*CFrame.new(0,1.4,0),v(2.4,2.8,1),K.iron,true)
+			for n=1,index do
+				K.part(marker,"Tally",base*CFrame.new(-1+n*.23,1.5,.52),v(.09,1+.1*(n%3),.08),K.gold,true)
+			end
+			K.lamp(marker,base*CFrame.new(0,2.9,0),half==2)
+			janitor:Add(Interact.register(plaque,{id=key..half,title=name.." • "..half,action="Read",kind="Lore",range=7,handler=function(p)
+				local paired=false
+				local fresh=Data.update(p,function(d)
+					local f=d.Quest.flags
+					if f[key..half] then return false end
+					f[key..half]=true
+					if f[key..(3-half)] and not f[key] then
+						f[key],paired=true,true
+						Schema.addEssence(d,amount)
+					end
+					return true
+				end)
+				local nextSite=row[5-half]
+				local hint=if nextSite[1]>site[1] then "east" else "west"
+				local d=Data.peek(p)
+				local finish=if fresh and paired then "  +"..amount.." Essence" elseif d and d.Quest.flags[key] then "" else "  Another seal lies "..hint.."."
+				Bridge.world(p,{kind="Dialogue",title=name,text=site[3]..finish})
+			end}))
+		end
+	end
 	reward(1,"Watch captain's key",v(243,18,25),"gate_halberd")
 	reward(2,"Salt archive",v(-96,-9,354),"rite_of_embers")
 	reward(3,"Sealed scripture",v(-110,-9,310),"mirror_scripture")
