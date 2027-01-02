@@ -18,7 +18,8 @@ for folder in ("Services", "AI"):
 for f in sorted((src / "server" / "Security").glob("*.luau")):
     register(f, "Server/Security/" + f.stem)
 register(src / "server" / "Main.server.luau", "Server/Main")
-register(src / "server" / "Data" / "ProfileSchema.luau", "Server/Data/ProfileSchema")
+for f in sorted((src / "server" / "Data").glob("*.luau")):
+    register(f, "Server/Data/" + f.stem)
 register(here / "fake_profileservice.luau", "Server/Vendor/ProfileService")
 register(src / "StanzaData.luau", "Stanzas/StanzaData")
 for f in sorted((src / "client" / "Controllers").rglob("*.luau")):
@@ -72,7 +73,19 @@ function SELECT_SLOT(player)
     assert(result.ok,result.error)
 end
 ''')
-out.append((here / (sys.argv[2] if len(sys.argv) > 2 else "scenario.luau")).read_text())
+scenario = here / (sys.argv[2] if len(sys.argv) > 2 else "scenario.luau")
+if scenario.name == "world18r.luau":
+    import csv, json
+    manifest = src.parent.parent / "09- Production and Roadmap/Region 1 Launch/World Rebuild/Location Manifest.json"
+    rows = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    with manifest.with_suffix(".csv").open(encoding="utf-8-sig", newline="") as f:
+        assert list(csv.DictReader(f)) == [{k: str(v) for k, v in row.items()} for row in rows]
+    out.append("local manifest = {\n")
+    for row in rows:
+        fields = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in row.items())
+        out.append("{" + fields + "},\n")
+    out.append("}\n")
+out.append(scenario.read_text())
 
 if __import__("os").environ.get("KEEP"): (pathlib.Path("/tmp/sim_bundle.luau")).write_text("".join(out))
 luau = sys.argv[1] if len(sys.argv) > 1 else shutil.which("luau")

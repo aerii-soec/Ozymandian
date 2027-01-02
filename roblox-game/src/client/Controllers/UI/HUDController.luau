@@ -335,6 +335,19 @@ function HudController.Init()
 	essenceLabel.TextXAlignment = Enum.TextXAlignment.Right
 
 	local equipment = panel("Equipment", isTouch)
+	local function layout()
+		local touch=UserInputService.TouchEnabled
+		HUDLayout.position(essence,"Essence",touch)
+		HUDLayout.position(vitals,"Vitals",touch)
+		HUDLayout.position(equipment,"Equipment",touch)
+		-- On compact touch screens the action cluster already labels the equipped actions.
+		local camera=workspace.CurrentCamera
+		equipment.Visible=not touch or (camera~=nil and camera.ViewportSize.Y>=550)
+	end
+	layout()
+	janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(layout))
+	local camera=workspace.CurrentCamera
+	if camera then janitor:Add(camera:GetPropertyChangedSignal("ViewportSize"):Connect(layout)) end
 	local art, guard = slot(equipment, "Art", 71, 0), slot(equipment, "Secondary", 0, 62)
 	local strike, heal = slot(equipment, "Primary", 142, 62), slot(equipment, "Consumable", 71, 124)
 	local function labels()
@@ -392,6 +405,7 @@ function HudController.Start()
 	local camera = workspace.CurrentCamera
 	if camera then
 		janitor:Add(camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize))
+		janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(resize))
 	end
 	-- The first snapshot may have been sent before this connection existed.
 	janitor:Add(task.spawn(function()

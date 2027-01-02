@@ -18,6 +18,11 @@ local LockState = require(script.Parent.LockState)
 local InteractionController = require(script.Parent.InteractionController)
 local MenuController = require(script.Parent.UI.MenuController)
 
+local SHORT_ACTIONS: { [string]: string } = {
+	["Gather at fog"] = "READY",
+	["Raise gate"] = "OPEN",
+	["Recover relic"] = "LOOT",
+}
 local IDLE = Color3.fromRGB(40, 32, 22)
 local ACTIVE = Color3.fromRGB(150, 104, 40)
 
@@ -62,6 +67,7 @@ local function make(parent: Instance, text: string, size: UDim2, position: UDim2
 	b.Text = text
 	b.Font = Enum.Font.GothamBold
 	b.TextSize = 13
+	b.TextWrapped = true
 	b.TextColor3 = Color3.fromRGB(244, 226, 190)
 	b.BackgroundColor3 = IDLE
 	b.BackgroundTransparency = 0.25
@@ -130,7 +136,7 @@ local function actions(id: string): () -> (() -> ())?
 	end
 end
 
-local function buildTouch(gui: ScreenGui)
+local function buildTouch(gui: ScreenGui): Frame
 	-- zero-sized anchor in the bottom-right corner; its UIScale sizes the whole cluster
 	local cluster = Instance.new("Frame")
 	cluster.Position = UDim2.fromScale(1, 1)
@@ -159,6 +165,7 @@ local function buildTouch(gui: ScreenGui)
 	if camera then
 		janitor:Add(camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize))
 	end
+	return cluster
 end
 
 local function update()
@@ -176,7 +183,7 @@ local function update()
 		and player:GetAttribute("OZ_Unlock_airDash") then "DASH" else "ROLL"
 	local verb = InteractionController.current()
 	buttons.Examine.Visible = verb ~= nil
-	buttons.Examine.Text = if verb then string.upper(verb) else ""
+	buttons.Examine.Text = if verb then SHORT_ACTIONS[verb] or string.upper(verb) else ""
 	buttons.Lock.BackgroundColor3 = if LockOnController.isLocked() then ACTIVE else IDLE
 
 	-- we draw our own jump button, so hide the built-in one
@@ -212,17 +219,26 @@ function MobileHUDController.Start()
 		InventoryController.toggle()
 	end))
 
-	if not touch then
-		return
+	local cluster:Frame?=nil
+	local function sync()
+		local active=UserInputService.TouchEnabled
+		book.Text=if active then "JOURNAL" else "JOURNAL [J]"
+		gear.Text=if active then "GEAR" else "GEAR [I]"
+		book.Size=UDim2.fromOffset(if active then 76 else 104,40)
+		gear.Size=UDim2.fromOffset(if active then 60 else 104,40)
+		book.Position=if active then UDim2.fromOffset(112,66) else UDim2.new(1,-62,0,82)
+		gear.Position=if active then UDim2.fromOffset(38,66) else UDim2.new(1,-174,0,82)
+		if active and not cluster then cluster=buildTouch(gui) end
+		if cluster then cluster.Visible=active end
 	end
+	sync()
+	janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(sync))
 	pcall(function()
 		local effect = Instance.new("HapticEffect")
 		effect.Type = Enum.HapticEffectType.UIClick
 		effect.Parent = workspace
 		haptic = janitor:Add(effect)
 	end)
-	buildTouch(gui)
-
 	janitor:Add(UserInputService.InputEnded:Connect(function(input)
 		local up = held[input]
 		if up then
@@ -232,9 +248,11 @@ function MobileHUDController.Start()
 	end))
 	janitor:Add(player.CharacterAdded:Connect(function()
 		sprinting = false
-		buttons.Sprint.BackgroundColor3 = IDLE
+		if buttons.Sprint then buttons.Sprint.BackgroundColor3 = IDLE end
 	end))
-	janitor:Add(RunService.Heartbeat:Connect(update))
+	janitor:Add(RunService.Heartbeat:Connect(function()
+		if cluster and cluster.Visible then update() end
+	end))
 end
 
 function MobileHUDController.Destroy()

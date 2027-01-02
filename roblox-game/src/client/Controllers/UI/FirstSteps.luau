@@ -74,7 +74,11 @@ local function nextStep(data: Types.ProfileData): (string, string, Vector3?)
 	elseif data.Progression.bossesDefeated.ankh_vor then
 		return "The Gates of Dust", "Defeat Khem-Ra to learn the air dash", gate
 	end
-	if not seen["Monolith:Threshold"] and not seen["Monolith:CourtGate"] and not seen["Monolith:Pilgrim"] then
+	local kindled=false
+	for _,site in Progression.Monoliths do
+		if Release.monolith(site.id) and seen["Monolith:"..site.id] then kindled=true break end
+	end
+	if not kindled then
 		return "Kindle the Threshold", "Follow ★ and hold " .. instruction("E", "REST", "X"), shrine
 	end
 	if not seen.Pedestal and not seen["Loot:spear"] and (player:GetAttribute("OzStanzas") or 0) == 0 then
@@ -124,7 +128,7 @@ local function update()
 	title.Text, hint.Text = heading, detail
 	local width = camera.ViewportSize.X
 	card.Size = UDim2.fromOffset(math.clamp(width * 0.34, 202, 320), 54)
-	card.Position = UDim2.new(0.5, 0, 0, if width < 1020 then 86 else 49)
+	card.Position = UDim2.new(0.5, 0, 0, if width < 1020 then 92 else 49)
 	gui.Enabled = true
 end
 

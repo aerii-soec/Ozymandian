@@ -59,6 +59,8 @@ function LockState.enemies(): { Model }
 end
 
 function LockState.inCombatZone(position: Vector3): boolean
+	-- Private arenas are outside the public coordinates. Keep ranged controls visible while streaming in.
+	if Players.LocalPlayer:GetAttribute("OZ_Encounter") then return true end
 	local flat = Vector3.new(position.X - Config.Arena.x, 0, position.Z - Config.Arena.z)
 	if Release.legacyCourt and flat.Magnitude <= Config.Arena.radius + Config.CombatZone.courtMargin then
 		return true

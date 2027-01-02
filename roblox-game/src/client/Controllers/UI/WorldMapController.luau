@@ -1,6 +1,5 @@
 --!strict
--- The parchment world map (N, gamepad Select, or the MAP button): five art plates laid out as they
--- lie in the world, fog over undiscovered regions, beacons, and fast travel between monoliths.
+-- Region 1 parchment. Projection and beacon inversion share the release extent.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -9,6 +8,9 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Regions = require(Shared.Data.RegionDatabase)
+local Release = require(Shared.Config.ReleaseContent)
+local Routes = require(Shared.World.WastesRoutes)
+local extent = require(Shared.Config.WorldConfig).Terrain.half
 local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local SpatialMath = require(Shared.World.SpatialMath)
@@ -42,8 +44,8 @@ local WorldMapController = {}
 
 -- World (x, z) to map scale, north (-Z) up.
 function WorldMapController.project(x: number, z: number): (number, number)
-	local span = Regions.Extent * 2
-	return (x + Regions.Extent) / span, (z + Regions.Extent) / span
+	local span = extent * 2
+	return (x + extent) / span, (z + extent) / span
 end
 
 local function frame(parent: Instance, x: number, y: number, w: number, h: number, color: Color3, rotation: number?): Frame
@@ -92,13 +94,26 @@ end
 -- The five plates are drawn from shapes, so they need no uploaded images.
 local art: { [string]: (Frame) -> () } = {
 	Region1_Desolation = function(plate)
-		for i = 0, 5 do
-			local x, y = 0.15 + (i * 0.37) % 0.75, 0.22 + i * 0.12
-			local dune = frame(plate, x, y, 0.34, 0.035, Color3.fromRGB(150, 106, 58), if i % 2 == 0 then -7 else 5)
-			round(dune, 0.5)
+		for _,route in Routes.lines do
+			for i=2,#route-2,2 do
+				local x,z,dx,dz=route[i],route[i+1],route[i+2]-route[i],route[i+3]-route[i+1]
+				local u,w=WorldMapController.project(x+dx/2,z+dz/2)
+				local path=frame(plate,u,w,(math.sqrt(dx*dx+dz*dz)+3)/(extent*2),route[1]/1650,
+					Color3.fromRGB(120,78,52),math.deg(math.atan2(dz,dx)))
+				path.BackgroundTransparency=if route[1]<7 then 0.64 else 0.28
+			end
 		end
-		frame(plate, 0.34, 0.46, 0.035, 0.18, INK, -6)
-		frame(plate, 0.41, 0.47, 0.035, 0.15, INK, 4)
+		for _,point in {{-210,-99,"Colossi"},{-365,142,"Bones"},{-430,-64,"Canal"},{0,-277,"Court"},
+			{262,-22,"Gates"},{34,87,"Camp"},{-75,325,"Sanctum"},{220,293,"Glass"}} do
+			local u,w=WorldMapController.project(point[1] :: number,point[2] :: number)
+			text(plate,point[3] :: string,u,w,0.16,0.042,INK)
+		end
+		for _,arena in require(Shared.Config.WorldConfig).BossArenas do
+			local u,w=WorldMapController.project(arena.x,arena.z)
+			local ring=frame(plate,u,w,arena.radius/extent,arena.radius/extent,Color3.fromRGB(150,77,48))
+			ring.BackgroundTransparency=0.68
+			round(ring,0.5)
+		end
 	end,
 	Region2_Gardens = function(plate)
 		for i = 0, 11 do
@@ -168,7 +183,7 @@ local function pin(x: number, z: number, glyph: string, caption: string, color: 
 	note.Size = UDim2.fromOffset(150, 14)
 	note.BackgroundTransparency = 1
 	note.Font = Enum.Font.Garamond
-	note.Text = caption
+	note.Text = if UserInputService.TouchEnabled then "" else caption
 	note.TextSize = 12
 	note.TextColor3 = Color3.fromRGB(244, 232, 206)
 	note.TextStrokeTransparency = 0.25
@@ -182,6 +197,7 @@ end
 function WorldMapController.refresh()
 	markers:Cleanup()
 	for _, region in Regions.List do
+		if not Release.region(region.id) then continue end
 		local fog = fogs[region.id]
 		local known = Compass.discovered(region.id)
 		if known and not unveiled[region.id] then
@@ -206,7 +222,7 @@ function WorldMapController.refresh()
 		if poi.kind == "Monolith" then
 			pin(poi.x, poi.z, "◆", poi.title, Color3.fromRGB(255, 190, 80), function()
 				destination = poi.id
-				promptText.Text = `Travel to {poi.title}?\nThe world will reset as you rest.`
+				promptText.Text = `Travel to {poi.title}?\nYou will rest on arrival.`
 				prompt.Visible = true
 			end)
 		elseif poi.kind == "Beacon" then
@@ -303,8 +319,12 @@ function WorldMapController.Init()
 	gui = janitor:Add(Instance.new("ScreenGui"))
 	gui.Name = "OzWorldMap"
 	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 5
+	gui.DisplayOrder = 10
 	gui.Enabled = false
+
+	local backdrop = frame(gui, 0.5, 0.5, 1, 1, INK)
+	backdrop.BackgroundTransparency = 0.16
+	backdrop.Active = true
 
 	local sheet = Instance.new("Frame")
 	sheet.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -325,6 +345,7 @@ function WorldMapController.Init()
 	table.clear(fogs)
 	table.clear(unveiled)
 	for _, region in Regions.List do
+		if not Release.region(region.id) then continue end
 		local u0, v0 = WorldMapController.project(region.minX, region.minZ)
 		local u1, v1 = WorldMapController.project(region.maxX, region.maxZ)
 		local plate = frame(map, (u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0, PLATE_COLOR[region.id])
@@ -334,15 +355,14 @@ function WorldMapController.Init()
 		edge.Thickness = 2
 		edge.Parent = plate
 		art[region.id](plate)
-		text(plate, region.displayName, 0.5, 0.09, 0.9, 0.13,
-			if region.id == "Region1_Desolation" or region.id == "Region3_Forges" then INK else Color3.fromRGB(240, 222, 180))
+		text(plate, region.displayName, 0.5, 0.05, 0.55, 0.05, INK)
 		local fog = frame(plate, 0.5, 0.5, 1, 1, FOG)
 		fog.ZIndex = 4
 		text(fog, "UNCHARTED", 0.5, 0.5, 0.8, 0.12, INK).ZIndex = 5
 		fogs[region.id] = fog
 	end
 	text(sheet, "N\n▲", 0.9, 0.13, 0.08, 0.1, INK)
-	text(sheet, "Click a monolith to travel. Click open ground to set a beacon.", 0.18, 0.86, 0.26, 0.1, INK)
+	text(sheet, "Select a monolith to travel or a trail to mark it.", 0.18, 0.86, 0.26, 0.1, INK)
 
 	arrow = text(map, "▲", 0.5, 0.5, 0.035, 0.035, Color3.fromRGB(255, 255, 255))
 	arrow.TextStrokeTransparency = 0
@@ -372,14 +392,17 @@ function WorldMapController.Init()
 		local size = map.AbsoluteSize
 		local u = (point.X - map.AbsolutePosition.X) / size.X
 		local v = (point.Y - map.AbsolutePosition.Y) / size.Y
-		local x, z = (u * 2 - 1) * Regions.Extent, (v * 2 - 1) * Regions.Extent
-		if Regions.at(x, z) then
+		local x, z = (u * 2 - 1) * extent, (v * 2 - 1) * extent
+		if Release.contains(x,z) then
 			Compass.addBeacon(x, z)
 			WorldMapController.refresh()
 		end
 	end))
 
 	prompt = frame(sheet, 0.5, 0.5, 0.5, 0.22, Color3.fromRGB(232, 214, 170))
+	local readable = Instance.new("UISizeConstraint")
+	readable.MinSize = Vector2.new(228, 156)
+	readable.Parent = prompt
 	prompt.ZIndex = 10
 	prompt.Active = true
 	prompt.Visible = false
@@ -405,10 +428,19 @@ function WorldMapController.Init()
 	hud.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	local open = button(hud, if touch then "MAP" else "MAP [N]", UDim2.new(1, -286, 0, 60), UDim2.fromOffset(104, 40))
 	janitor:Add(open.Activated:Connect(WorldMapController.toggle))
-	if touch then
-		local mark = button(hud, "MARK", UDim2.new(1, -62, 0, 108), UDim2.fromOffset(104, 40))
-		janitor:Add(mark.Activated:Connect(Compass.mark))
+	local mark = button(hud, "MARK", UDim2.fromOffset(252,66), UDim2.fromOffset(62,40))
+	janitor:Add(mark.Activated:Connect(Compass.mark))
+	local function layout()
+		mark.Visible=UserInputService.TouchEnabled
+		open.Text=if mark.Visible then "MAP" else "MAP [N]"
+		open.Position=if mark.Visible then UDim2.fromOffset(185,66) else UDim2.new(1,-286,0,82)
+		open.Size=UDim2.fromOffset(if mark.Visible then 58 else 104,40)
 	end
+	layout()
+	janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(layout))
+	local function visibility() hud.Enabled=not player:GetAttribute("OZ_Encounter") end
+	visibility()
+	janitor:Add(player:GetAttributeChangedSignal("OZ_Encounter"):Connect(visibility))
 	hud.Parent = player:WaitForChild("PlayerGui")
 end
 

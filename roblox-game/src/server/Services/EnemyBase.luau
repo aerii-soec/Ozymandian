@@ -1,6 +1,5 @@
 --!strict
--- A world enemy that can be reset: every monolith rest rebuilds all of them at home with no aggro.
--- (The Colossus is a boss, not an EnemyBase, so resting never brings it back.)
+-- Public hostiles have individual respawn timers. Horn reserves wait off the field.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
@@ -26,6 +25,7 @@ export type Spec = {
 	persistentDeath: boolean?, -- a monolith rest does not bring it back once slain
 	noReset: boolean?, -- a rest never touches it; its owner resets it (story bosses)
 	respawn:number?,
+	reserveFor:string?,
 	corpseDelay: number?, -- seconds the body stays before it is removed
 	-- Overrides used by subclasses (see Server/AI/FieldBossBase).
 	builder: ((spec: Spec, home: CFrame) -> Model)?,
@@ -177,8 +177,17 @@ function EnemyBase.new(spec: Spec, groundY: number?): Enemy
 		nextAttack = 0, strikeAt = nil, strikeSeq = 0, janitor = Janitor.new(),
 	}
 	table.insert(enemies, enemy)
-	spawnInto(enemy)
+	if not spec.reserveFor then spawnInto(enemy) end
 	return enemy
+end
+
+-- Only a successfully completed horn action may call an unspent reserve.
+function EnemyBase.muster(squad:string,origin:Vector3,radius:number,params:RaycastParams)
+	for _,enemy in enemies do
+		if enemy.spec.reserveFor~=squad or enemy.model or enemy.slain or enemy.tier=="Dormant" then continue end
+		local delta=enemy.home.Position-origin
+		if delta.Magnitude<=radius and not workspace:Raycast(origin,delta,params) then spawnInto(enemy) end
+	end
 end
 
 -- Back home, full health, no aggro.
@@ -187,6 +196,7 @@ function EnemyBase.reset(enemy: Enemy)
 	enemy.model, enemy.combatant = nil, nil
 	enemy.respawnAt=nil
 	enemy.slain = false
+	if enemy.spec.reserveFor then return end
 	spawnInto(enemy)
 	if enemy.tier == "Dormant" then
 		suspend(enemy)
@@ -360,7 +370,7 @@ function EnemyBase.step()
 			if clear then EnemyBase.reset(enemy) else enemy.respawnAt=now+8 end
 		end
 		local tier = if enemy.target then "Active" else enemy.tier
-		if tier ~= "Dormant" and now >= enemy.nextThink then
+		if enemy.model and tier ~= "Dormant" and now >= enemy.nextThink then
 			-- a little slack, so a 60 Hz Heartbeat lands on every second frame rather than every third
 			enemy.nextThink = now + (if tier == "Active" then ACTIVE_STEP else AMBIENT_STEP) - 0.004
 			update(enemy, now)

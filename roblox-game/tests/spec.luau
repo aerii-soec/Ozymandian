@@ -255,7 +255,7 @@ check(not broken.DeathMarker.Exists, "corrupt marker discarded")
 local v2 = ProfileSchema.template() :: any
 v2.Version, v2.Quest, v2.Essence = 2, nil, 77
 ProfileSchema.sanitize(v2)
-check(v2.Version == 3 and v2.Essence == 77 and v2.Quest.cycle == 0 and next(v2.Quest.kills) == nil, "a version 2 save gains an empty quest log")
+check(v2.Version == ProfileSchema.Version and v2.Essence == 77 and v2.Quest.cycle == 0 and next(v2.Quest.kills) == nil, "a version 2 save gains an empty quest log")
 v2.Quest = { flags = { a = true, b = 5 }, counters = { n = -3 }, cycle = 99.5 }
 ProfileSchema.sanitize(v2)
 check(v2.Quest.flags.a == true and v2.Quest.flags.b == nil and v2.Quest.counters.n == 0 and v2.Quest.cycle == 99 and v2.Quest.deaths == 0, "a damaged quest log is repaired")
@@ -319,20 +319,20 @@ do
 	assert(a and b)
 	ProfileSchema.equip(data, a.uid)
 	ProfileSchema.equip(data, b.uid)
-	check(data.Equipment.Talisman1 == a.uid and data.Equipment.Talisman2 == b.uid, "two relic slots fill in order")
+	check(data.Equipment.Accessory1 == a.uid and data.Equipment.Accessory2 == b.uid, "two relic slots fill in order")
 	check(Formulas.derive(data).maxHealth == 148 and Formulas.derive(data).maxStamina == 120, "relics change derived stats")
 	check(not ProfileSchema.equip(data, a.uid), "one relic cannot be worn twice")
 	local worn, reason = ProfileSchema.deposit(data, a.uid)
 	check(not worn and reason == "Equipped", "equipped items cannot be stored")
-	ProfileSchema.unequip(data, "Talisman1")
+	ProfileSchema.unequip(data, "Accessory1")
 	check(ProfileSchema.deposit(data, a.uid) and #data.Storage == 1 and ProfileSchema.withdraw(data, a.uid) and #data.Storage == 0, "storage round trip")
 
 	local old = ProfileSchema.template() :: any
 	ProfileSchema.grantStarter(old)
 	old.Version, old.Storage, old.FlaskCharges = 1, nil, nil
-	old.Equipment.Armor, old.Equipment.Chest = old.Equipment.Chest, nil
+	old.Equipment.Armor, old.Equipment.Body = old.Equipment.Body, nil
 	ProfileSchema.sanitize(old)
-	check(old.Equipment.Chest ~= nil and old.Equipment.Armor == nil and old.FlaskCharges == 3, "version 1 saves migrate")
+	check(old.Equipment.Body ~= nil and old.Equipment.Armor == nil and old.FlaskCharges == 3, "version 1 saves migrate")
 end
 
 do

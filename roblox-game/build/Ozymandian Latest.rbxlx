@@ -1870,7 +1870,8 @@ Districts.Camps={Vector3.new(29,0,21),Vector3.new(-206,0,-12),Vector3.new(-221,0
 	Vector3.new(180,0,-70),Vector3.new(194,0,252),Vector3.new(-16,0,279),Vector3.new(-440,0,-38)}
 function Districts.at(x:number,z:number):string
 	if x < -410 and math.abs(z)<105 then return "Inner Empire Canal" end
-	if z < -112 and x > -220 then return "Fallen Court" end
+	if (z< -112 and x> -220 and (x<110 or z< -165)) or (z< -40 and math.abs(x)<52) then return "Fallen Court" end
+	if z>=166 and x>78 and (x<154 or z>=211) then return "Glass Ravines" end
 	if x<-55 then
 		if z>=198 and x>=-166 then return "Buried Sanctum" end
 		return if z>24 then "Bone Dunes" else "Broken Colossi"
@@ -2244,32 +2245,16 @@ local sites: { Site } = {
 WorldConfig.Sites = sites
 
 -- Circles of level sand: { x, z, radius }. Dunes rise over `blend` studs outside them.
-WorldConfig.Blend = 50
+WorldConfig.Blend = 23
 function WorldConfig.flats(): { { number } }
 	local list = {
-		{ 0, 0, 48 },
-		{ WorldConfig.Arena.x, WorldConfig.Arena.z, WorldConfig.Arena.radius + 20 },
+		{0,0,41},{-20,-50,18},{-206,-12,19},{-221,128,20},{194,252,20},
+		{-16,279,21},{-440,-38,19},{180,-70,19},{0,-212,32},
+		{381,221,30},{349,327,30},{112,-359,26},{-82,-340,26},{211,-415,22},
+		{-173,-428,24},{-296,-148,26},{-312,216,30},{-402,203,18},{350,-60,18},
 	}
-	for _,pad in {{-206,-12,24},{-221,128,25},{194,252,25},{-16,279,28},{-440,-38,26},
-		{180,-70,25},{220,65,85},{-92,330,114},{166,331,62},{-305,213,55},{-335,-180,42}} do
-		table.insert(list,pad)
-	end
-	for _, site in sites do
-		table.insert(list, { site.x, site.z, 42 })
-	end
-	for _, arena in WorldConfig.BossArenas do
-		table.insert(list, { arena.x, arena.z, arena.radius + 16 })
-	end
-	-- The Sunken Throne and the three lesser boss courts.
-	table.insert(list, { 0, -212, 44 })
-	table.insert(list, { 120, 262, 34 })
-	table.insert(list, { -185, 188, 32 })
-	table.insert(list, { 222, -178, 32 })
-	-- Level ground around the four outer monoliths.
-	table.insert(list, { -640, 0, 40 })
-	table.insert(list, { 640, 0, 40 })
-	table.insert(list, { 0, 640, 40 })
-	table.insert(list, { 0, -640, 40 })
+	for _,site in sites do table.insert(list,{site.x,site.z,24}) end
+	for _,arena in WorldConfig.BossArenas do table.insert(list,{arena.x,arena.z,arena.radius+12}) end
 	return list
 end
 
@@ -2450,13 +2435,13 @@ local WIND = "rbxasset://sounds/action_falling.ogg"
 
 local biomes: { [string]: Biome } = {}
 
--- Blinding glare, heat distortion, low amber fog.
+-- Keep limestone trails and gold telegraphs distinct even in direct afternoon sun.
 biomes.Region1_Desolation = {
-	clockTime = 15.6, brightness = 3.2, exposure = 0.15, density = 0.3, offset = 0.1, glare = 1.2, haze = 1.9,
-	contrast = 0.1, saturation = -0.05, gradeBrightness = 0.03, bloom = 0.35, bloomThreshold = 1.6, sunRays = 0.16,
-	blur = 0, shimmer = 1, starCount = 1000, sunSize = 26,
-	ambient = { 120, 96, 66 }, outdoorAmbient = { 160, 128, 88 }, shiftTop = { 255, 210, 140 }, shiftBottom = { 90, 60, 30 },
-	atmosphere = { 226, 184, 122 }, decay = { 168, 106, 58 }, tint = { 255, 240, 214 },
+	clockTime = 15.1, brightness = 2, exposure = -0.37, density = 0.24, offset = 0.1, glare = 0.18, haze = 1.25,
+	contrast = 0.04, saturation = -0.12, gradeBrightness = 0, bloom = 0.08, bloomThreshold = 2, sunRays = 0.035,
+	blur = 0, shimmer = 0.28, starCount = 1000, sunSize = 26,
+	ambient = { 100, 91, 95 }, outdoorAmbient = { 132, 123, 116 }, shiftTop = { 29, 19, 10 }, shiftBottom = { 16, 10, 7 },
+	atmosphere = { 226, 184, 122 }, decay = { 168, 106, 58 }, tint = { 255, 248, 237 },
 	celestial = true, reverb = "NoReverb",
 	particles = { texture = "Spark", color = { 222, 188, 132 }, size = 0.18, rate = 22, speed = 16, drift = { 6, -0.4, 1.5 }, lifetime = 2, opacity = 0.7, glow = 0 },
 	ambience = { id = WIND, volume = 0.1, speed = 0.55 },
@@ -6751,44 +6736,69 @@ local Config = require(script.Parent.Parent.Config.WorldConfig)
 local DuneMath = {}
 
 local flats = Config.flats()
+local Routes = require(script.Parent.WastesRoutes)
 
 local function smooth(t: number): number
 	t = math.clamp(t, 0, 1)
 	return t * t * (3 - 2 * t)
 end
 
--- 0 on level ground, 1 in open desert.
-function DuneMath.mask(x: number, z: number): number
-	local m = 1
-	for _, f in flats do
-		local d = math.sqrt((x - f[1]) ^ 2 + (z - f[2]) ^ 2)
-		m = math.min(m, smooth((d - f[3]) / Config.Blend))
+local function mask(x:number,z:number,d:number):number
+	local reach=math.min(d,math.max(math.abs(x-218)-45,math.abs(z-62)-56),
+		math.max(math.abs(x+92)-55,math.abs(z-330)-100),
+		math.max(math.abs(x-142)-10,math.abs(z+227)-86),
+		math.max(math.abs(x-132)-56,math.abs(z-257)-6),
+		math.max(math.abs(x-184)-38,math.abs(z-324)-14),
+		math.max(math.abs(x)-48,math.abs(z+135)-64),
+		math.max(math.abs(x-142)-7,math.abs(z+70)-24))
+	if reach<=0 then return 0 end
+	for _,f in flats do
+		local a,b=math.abs(x-f[1]),math.abs(z-f[2])
+		if math.max(a,b)<f[3]+reach then
+			reach=math.min(reach,math.sqrt(a*a+b*b)-f[3])
+			if reach<=0 then return 0 end
+		end
 	end
-	return m
+	return smooth(reach/Config.Blend)
+end
+function DuneMath.mask(x:number,z:number):number
+	return mask(x,z,Routes.distance(x,z))
 end
 
-function DuneMath.height(x: number, z: number): number
-	local t = Config.Terrain
-	-- Long ridges running roughly across the wind, warped so they meander.
-	local warp = math.noise(x / 140, z / 140, t.seed) * 38
-	local ridge = 1 - math.abs(math.noise((x + warp) / 95, (z + warp * 0.5) / 190, t.seed + 5)) * 1.8
-	ridge = math.clamp(ridge, 0, 1) ^ 2
-	local swell = math.noise(x / 260, z / 260, t.seed + 11) + 0.5
-	local ripple = math.noise(x / 28, z / 28, t.seed + 23) * 1.2
-	local h = ridge * t.height * math.clamp(0.45 + swell * 0.6, 0.2, 1) + ripple
-	return math.max(0, h) * DuneMath.mask(x, z)
+-- Ochre mesas on the perimeter, stratified ravine walls and wind-scoured bowls.
+function DuneMath.height(x:number,z:number,distance:number?):number
+	local m=mask(x,z,distance or Routes.distance(x,z))
+	if m==0 then return 0 end
+	local warp=math.noise(x/123,z/142,13.7)*36
+	local ridge=1-math.min(1,math.abs(math.noise((x+warp)/76,z/122,18.7))*2)
+	local rock=math.noise(x/42,z/46,8)*4
+	local edge=smooth((math.max(math.abs(x),math.abs(z))-433)/58)
+	local base=4+ridge^2*13+rock
+	if (x>76 and z>170) or (x< -200 and z< -70) or z< -248 then
+		base=5+smooth((ridge-0.34)*3)*14+rock
+	end
+	return math.max(0,math.min(22,base)+edge*13)*m
 end
 
--- Height the terrain surface should be drawn at: the dunes, dipped under the Colossus' court.
-function DuneMath.ground(x: number, z: number): number
-	-- Descend through either mouth of the public sanctum. Keep the floor above voxel bedrock.
-	local trench=math.min((43-math.abs(x+92))/10,(91-math.abs(z-330))/35)
-	if trench>0 then return -11*math.min(1,trench) end
-	local a = Config.Arena
-	if (x - a.x) ^ 2 + (z - a.z) ^ 2 < a.radius ^ 2 then
-		return DuneMath.height(x, z) - Config.Terrain.courtSink
+function DuneMath.ground(x:number,z:number,distance:number?):number
+	local dx,dz=math.abs(x+92),math.abs(z-330)
+	if dx<43 and dz<91 then
+		return -11*math.min(1,(43-dx)/7,(91-dz)/36)
 	end
-	return DuneMath.height(x, z)
+	if x< -410 and math.abs(z)<15 then
+		return -6*smooth((-410-x)/27)*smooth((15-math.abs(z))/6)
+	end
+	return DuneMath.height(x,z,distance)
+end
+
+function DuneMath.surface(x:number,z:number):(number,Enum.Material)
+	local d=Routes.distance(x,z)
+	local h=DuneMath.ground(x,z,d)
+	if h< -2 then return h,Enum.Material.Slate end
+	if d+math.noise(x/13,z/13)*3<0 then return h,Enum.Material.Limestone end
+	if h>11 then return h,if x>75 and z>178 then Enum.Material.Slate else Enum.Material.Sandstone end
+	if z>240 and x<78 and x> -155 then return h,Enum.Material.Salt end
+	return h,Enum.Material.Sand
 end
 
 -- Voxel occupancy for the cell whose underside is at `bottom`, so that the rendered surface lands
@@ -6881,7 +6891,7 @@ local legs: Monument = {
 		leg(-1, 52),
 		leg(1, 44),
 		{
-			name = "Plinth", voxel = 3, size = { 14, 1, 10 }, at = { 0, -1.5, 1 }, tilt = { 0, 0, 0 }, palette = "dark",
+			name = "Plinth", voxel = 3, size = { 14, 1, 10 }, at = { 0, -2.85, 1 }, tilt = { 0, 0, 0 }, palette = "dark",
 			fill = function(x, _, z)
 				return hash(math.floor(x), 1, math.floor(z)) > 0.08 or math.abs(x) < 15
 			end,
@@ -7199,10 +7209,84 @@ return VoxelMesher
 ]]></string>
             </Properties>
           </Item>
+          <Item class="ModuleScript" referent="75">
+            <Properties>
+              <string name="Name">WastesRoutes</string>
+              <string name="Source"><![CDATA[--!strict
+-- Half-width followed by X/Z pairs, north is -Z. Used by both the voxel writer and the travel map.
+local Routes = {}
+Routes.lines = {
+	{9,0,0, 39,28, 75,56, 95,62, 118,58, 150,64, 182,62, 218,62, 218,110, 235,119, 250,125},
+	{8,0,0, 53,-26, 92,-54, 125,-70, 180,-70, 204,-48, 218,14, 218,62, 254,62, 308,68, 381,58, 401,144, 381,221, 349,327, 347,405},
+	{6,118,58, 151,-6, 180,-70, 205,-95, 285,-91, 350,-60, 409,-12, 462,0, 512,0},
+	{5,92,-54, 109,-91, 134,-108, 152,-128, 194,-114, 205,-95},
+	{8,0,0, -20,-50, 0,-82, 0,-124, 0,-166, 0,-199, 22,-220, 84,-223, 91,-268, 112,-359, 185,-369, 211,-415, 110,-469, 0,-490, 0,-512},
+	{6,-20,-50, -62,-102, -65,-190, -32,-234, 22,-220},
+	{6,92,-112, 62,-145, 84,-223, 159,-234, 164,-310, 112,-359},
+	{7,0,-490, -100,-465, -173,-428, -108,-363, -82,-340, -32,-234},
+	{6,-108,-363, -171,-263, -211,-137, -202,-120, -206,-12},
+	{5,-173,-428, -243,-349, -270,-226, -331,-185, -334,-148, -296,-148, -296,-116, -318,-68, -292,-23},
+	{8,0,0, -61,-7, -130,-6, -165,-40, -206,-12, -292,-23, -381,-36, -440,-38, -447,0, -476,0, -512,0},
+	{6,-165,-40, -147,-61, -211,-137, -257,-163, -296,-148, -383,-104, -440,-38},
+	{9,-440,-38, -447,19, -429,75, -423,148, -402,203, -363,216, -302,215, -266,190, -221,128, -236,85, -268,73},
+	{6,-206,-12, -244,7, -236,85, -172,43, -160,52, -115,73, -108,126, -96,148},
+	{8,0,0, -44,52, -91,65, -115,73, -172,116, -221,128, -144,166, -110,160, -66,217, -92,239, -92,275, -92,385, -92,421, -40,431, -5,467, 0,512},
+	{6,-144,166, -172,208, -244,273, -323,245, -302,215},
+	{7,-172,208, -159,277, -163,364, -92,421},
+	{8,0,0, 19,85, 30,196, 20,248, -16,279, -32,330, -40,431, 58,440, 136,405, 166,350, 151,327, 150,290, 194,252},
+	{7,-66,217, -16,279, 45,265, 96,289, 150,290},
+	{8,95,62, 105,94, 101,174, 149,223, 194,252, 228,205, 218,110},
+	{6,194,252, 251,254, 325,254, 381,221},
+	{7,251,254, 269,296, 319,315, 349,327, 316,360, 275,364, 222,393, 136,405},
+	{5,347,405, 316,360, 282,405, 222,393},
+	{5,166,350, 223,362, 275,364},
+	{5,-91,65, -54,112, -96,148, -10,179, 30,196},
+	{5,75,56, 87,88, 105,94, 150,64},
+	{5,-171,-263, -115,-235, -65,-190},
+	{6,-296,-116, -239,-80, -206,-12},
+	{5,319,315, 312,272, 325,254},
+	{5,150,290, 92,353, 136,405},
+	{5,-40,431, 8,389, -32,330},
+}
+-- Segment bins bound startup costs. The blend shoulder is included in each bin.
+local bins: {[number]:{{number}}} = {}
+local function key(x:number,z:number): number
+	return math.floor(x/64)*100+math.floor(z/64)
+end
+for _,line in Routes.lines do
+	for i=2,#line-2,2 do
+		local x,z,u,v=line[i],line[i+1],line[i+2],line[i+3]
+		local dx,dz=u-x,v-z
+		local segment={x,z,dx,dz,1/(dx*dx+dz*dz),line[1]}
+		for a=math.floor((math.min(x,u)-36)/64),math.floor((math.max(x,u)+36)/64) do
+			for b=math.floor((math.min(z,v)-36)/64),math.floor((math.max(z,v)+36)/64) do
+				local id=a*100+b
+				bins[id]=bins[id] or {}
+				table.insert(bins[id],segment)
+			end
+		end
+	end
+end
+function Routes.distance(x:number,z:number):number
+	local d=28
+	local list=bins[key(x,z)]
+	if list then
+		for _,s in list do
+			local a,b=x-s[1],z-s[2]
+			local t=math.clamp((a*s[3]+b*s[4])*s[5],0,1)
+			d=math.min(d,math.sqrt((a-t*s[3])^2+(b-t*s[4])^2)-s[6])
+		end
+	end
+	return d
+end
+return Routes
+]]></string>
+            </Properties>
+          </Item>
         </Item>
       </Item>
     </Item>
-    <Item class="ModuleScript" referent="75">
+    <Item class="ModuleScript" referent="76">
       <Properties>
         <string name="Name">StanzaData</string>
         <string name="Source"><![CDATA[--!strict
@@ -7244,23 +7328,23 @@ return StanzaData
       </Properties>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="76">
+  <Item class="ServerScriptService" referent="77">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="77">
+    <Item class="Folder" referent="78">
       <Properties>
         <string name="Name">Ozymandian</string>
       </Properties>
-      <Item class="Folder" referent="78">
+      <Item class="Folder" referent="79">
         <Properties>
           <string name="Name">Server</string>
         </Properties>
-        <Item class="Folder" referent="79">
+        <Item class="Folder" referent="80">
           <Properties>
             <string name="Name">AI</string>
           </Properties>
-          <Item class="ModuleScript" referent="80">
+          <Item class="ModuleScript" referent="81">
             <Properties>
               <string name="Name">BossBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -7835,7 +7919,7 @@ return BossBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="81">
+          <Item class="ModuleScript" referent="82">
             <Properties>
               <string name="Name">BossPhase</string>
               <string name="Source"><![CDATA[--!strict
@@ -7906,7 +7990,7 @@ return BossPhase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="82">
+          <Item class="ModuleScript" referent="83">
             <Properties>
               <string name="Name">BossTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -8010,11 +8094,11 @@ return nil
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="83">
+          <Item class="Folder" referent="84">
             <Properties>
               <string name="Name">Bosses</string>
             </Properties>
-            <Item class="ModuleScript" referent="84">
+            <Item class="ModuleScript" referent="85">
               <Properties>
                 <string name="Name">AnkhVor</string>
                 <string name="Source"><![CDATA[--!strict
@@ -8542,7 +8626,7 @@ return AnkhVor
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="85">
+            <Item class="ModuleScript" referent="86">
               <Properties>
                 <string name="Name">KhemRa</string>
                 <string name="Source"><![CDATA[--!strict
@@ -9003,12 +9087,12 @@ return KhemRa
               </Properties>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="86">
+          <Item class="ModuleScript" referent="87">
             <Properties>
               <string name="Name">EncounterDatabase</string>
               <string name="Source"><![CDATA[--!strict
--- Provisional anchors on the existing Region 1 heightmap. Squads stay within one streaming cell.
-export type Spawn={id:string,x:number,z:number,squad:string,slot:number,patrol:{Vector3},reserve:boolean}
+-- Stable per-member cells. Vault and catacomb patrols belong beneath the roof.
+export type Spawn={id:string,x:number,z:number,squad:string,slot:number,patrol:{Vector3},reserve:boolean,layer:string}
 local grid=require(game:GetService("ReplicatedStorage").Ozymandian.Shared.World.SpatialMath)
 local cells:{[string]:{Spawn}}={}
 local function group(name:string,x:number,z:number,ids:{string},reserve:number?)
@@ -9018,6 +9102,7 @@ local function group(name:string,x:number,z:number,ids:{string},reserve:number?)
 		local key=grid.key(grid.chunkOf(a,b))
 		cells[key]=cells[key] or {}
 		table.insert(cells[key],{id=id,x=a,z=b,squad=name,slot=i,reserve=i==reserve,
+			layer=if name=="vault" or name=="catacomb" then "Vault" else "Surface",
 			patrol={Vector3.zero,Vector3.new(12,0,6),Vector3.new(6,0,-11),Vector3.new(-9,0,-6)}})
 	end
 end
@@ -9050,7 +9135,7 @@ return cells
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="87">
+          <Item class="ModuleScript" referent="88">
             <Properties>
               <string name="Name">FieldBossBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -9544,7 +9629,7 @@ return FieldBossBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="88">
+          <Item class="ModuleScript" referent="89">
             <Properties>
               <string name="Name">HostileController</string>
               <string name="Source"><![CDATA[--!strict
@@ -9605,7 +9690,7 @@ local function reset(b:any)
 	b.path,b.blocked,b.shot,b.enemy.target=nil,nil,nil,nil
 	b.threat={}
 	b.lastSeen=0
-	b.c.root.CFrame=b.enemy.home+up*b.def.strategy.altitude
+	b.c.root.CFrame=b.enemy.home+up*b.perch
 	b.c.humanoid.Health=b.c.humanoid.MaxHealth
 	b.c.machine.poise=b.c.machine.maxPoise
 	table.clear(b.c.contributors)
@@ -9651,6 +9736,9 @@ local function signal(b:any,at:Vector3,duration:number,a:Hostiles.Attack?)
 end
 
 local function aid(b:any,now:number)
+	if b.move.shape=="Horn" then
+		Base.muster(b.squad,b.c.root.Position,b.move.range,b.params)
+	end
 	for _,other in squads[b.squad] do
 		if other==b or not other.c.model.Parent or other.c.humanoid.Health<=0 then continue end
 		local p=other.c.root.Position
@@ -9932,7 +10020,7 @@ end
 function Controller.spawn(site:any,height:number?,alias:string?,owner:Player?):Base.Enemy
 	local d=Hostiles[site.id]
 	local name=alias or d.name
-	return Base.new({name=name,position=Vector3.new(site.x,0,site.z),color=Color3.fromHex(d.color),
+	return Base.new({name=name,reserveFor=if site.reserve then site.squad else nil,position=Vector3.new(site.x,0,site.z),color=Color3.fromHex(d.color),
 		respawn=if owner then nil else 65+d.index*2,mobile=true,aggressive=true,autoRespawn=false,reward=if owner then 1200 elseif alias then 300 else d.essence,
 		damage=d.attacks[1].damage,poise=d.attacks[1].poise,maxHealth=d.health,
 		builder=function(_,home) return Rig.build(d,name,home) end,controller=tickEnemy,
@@ -9941,11 +10029,13 @@ function Controller.spawn(site:any,height:number?,alias:string?,owner:Player?):B
 		end,
 		onSpawn=function(e,c)
 			local squad=site.squad
+			c.model:SetAttribute("OZ_Spawn",squad..":"..site.slot)
+			c.model:SetAttribute("OZ_Layer",site.layer or "Surface")
 			local members=squads[squad] or {}
 			squads[squad]=members
 			local now=os.clock()
 			local _,first=next(members)
-			local b:any={def=d,enemy=e,c=c,squad=squad,group=if first then first.group else {},slot=site.slot,
+			local b:any={def=d,enemy=e,perch=if site.layer=="Vault" then math.min(d.strategy.altitude,3.5) else d.strategy.altitude,c=c,squad=squad,group=if first then first.group else {},slot=site.slot,
 				patrol=site.patrol or {Vector3.zero},waypoint=1,sign=if site.slot%2==0 then -1 else 1,
 				generation=0,retry=0,last=now,scan=now+0.06*site.slot,lastSeen=0,cycle=0,blinks=0,
 				volume=if d.index>=18 then Vector3.new(3.5,4.7,3) else Vector3.new(2,3.5,1.8),
@@ -9975,7 +10065,7 @@ return Controller
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="89">
+          <Item class="ModuleScript" referent="90">
             <Properties>
               <string name="Name">HostileNavigation</string>
               <string name="Source"><![CDATA[--!strict
@@ -9998,7 +10088,12 @@ function Nav.clear(b:any,a:Vector3,z:Vector3):boolean
 end
 
 function Nav.floor(b:any,p:Vector3):Vector3?
-	local hit=workspace:Raycast(p+up*4,-up*26,b.params)
+	-- Never begin a cast above the vault ceiling when the hidden stalker drops.
+	local start=p+up*4
+	if b.c.model:GetAttribute("OZ_Layer")=="Vault" and p.Y<0 then
+		start=Vector3.new(p.X,math.min(start.Y,-1),p.Z)
+	end
+	local hit=workspace:Raycast(start,-up*26,b.params)
 	if hit and hit.Normal.Y>0.58 then return hit.Position+up*3 end
 	return nil
 end
@@ -10070,7 +10165,7 @@ return Nav
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="90">
+          <Item class="ModuleScript" referent="91">
             <Properties>
               <string name="Name">HostileRig</string>
               <string name="Source"><![CDATA[--!strict
@@ -10221,7 +10316,7 @@ return Rig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="91">
+          <Item class="ModuleScript" referent="92">
             <Properties>
               <string name="Name">VoxelRig</string>
               <string name="Source"><![CDATA[--!strict
@@ -10471,11 +10566,11 @@ return VoxelRig
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="92">
+        <Item class="Folder" referent="93">
           <Properties>
             <string name="Name">Data</string>
           </Properties>
-          <Item class="ModuleScript" referent="93">
+          <Item class="ModuleScript" referent="94">
             <Properties>
               <string name="Name">AccountSchema</string>
               <string name="Source"><![CDATA[--!strict
@@ -10566,7 +10661,7 @@ return AccountSchema
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="94">
+          <Item class="ModuleScript" referent="95">
             <Properties>
               <string name="Name">ProfileSchema</string>
               <string name="Source"><![CDATA[--!strict
@@ -11017,7 +11112,7 @@ return ProfileSchema
             </Properties>
           </Item>
         </Item>
-        <Item class="Script" referent="95">
+        <Item class="Script" referent="96">
           <Properties>
             <string name="Name">Main</string>
             <token name="RunContext">0</token>
@@ -11115,11 +11210,11 @@ script.Destroying:Connect(teardown)
 ]]></string>
           </Properties>
         </Item>
-        <Item class="Folder" referent="96">
+        <Item class="Folder" referent="97">
           <Properties>
             <string name="Name">Security</string>
           </Properties>
-          <Item class="ModuleScript" referent="97">
+          <Item class="ModuleScript" referent="98">
             <Properties>
               <string name="Name">AntiExploitGuard</string>
               <string name="Source"><![CDATA[--!strict
@@ -11368,11 +11463,11 @@ return Guard
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="98">
+        <Item class="Folder" referent="99">
           <Properties>
             <string name="Name">Services</string>
           </Properties>
-          <Item class="ModuleScript" referent="99">
+          <Item class="ModuleScript" referent="100">
             <Properties>
               <string name="Name">ArenaBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -11482,7 +11577,7 @@ return ArenaBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="100">
+          <Item class="ModuleScript" referent="101">
             <Properties>
               <string name="Name">BossAIService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12078,7 +12173,7 @@ return BossAIService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="101">
+          <Item class="ModuleScript" referent="102">
             <Properties>
               <string name="Name">BossRig</string>
               <string name="Source"><![CDATA[--!strict
@@ -12210,7 +12305,7 @@ return BossRig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="102">
+          <Item class="ModuleScript" referent="103">
             <Properties>
               <string name="Name">CharacterService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12616,7 +12711,7 @@ return CharacterService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="103">
+          <Item class="ModuleScript" referent="104">
             <Properties>
               <string name="Name">CollisionService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12667,11 +12762,11 @@ return CollisionService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="104">
+          <Item class="Folder" referent="105">
             <Properties>
               <string name="Name">Combat</string>
             </Properties>
-            <Item class="ModuleScript" referent="105">
+            <Item class="ModuleScript" referent="106">
               <Properties>
                 <string name="Name">ArenaService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -12730,10 +12825,11 @@ local function gatePart(name: string, at: CFrame, color: Color3, material: Enum.
 end
 
 local function build(definition:Definition,scope:string?):any
-	local folder=Instance.new("Folder")
+	local folder=Instance.new("Model")
 	folder.Name=scope or definition.id
+	-- Deliver the floor and perimeter together on distant, same-server party warps.
+	folder.ModelStreamingMode=Enum.ModelStreamingMode.Atomic
 	folder:SetAttribute("OZ_Encounter",scope)
-	folder.Parent=workspace
 	local center, radius, entrance = definition.center, definition.radius, definition.entrance
 
 	local function rimAt(direction: Vector3, height: number): CFrame
@@ -12786,6 +12882,7 @@ local function build(definition:Definition,scope:string?):any
 		floor.Position=center-Vector3.yAxis*3
 		floor.Parent=folder
 	end
+	folder.Parent=workspace
 	return {definition=definition,arena=arena,folder=folder,gate=gate,participants=participants,scope=scope}
 end
 
@@ -12981,7 +13078,7 @@ return ArenaService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="106">
+            <Item class="ModuleScript" referent="107">
               <Properties>
                 <string name="Name">ArenaTypes</string>
                 <string name="Source"><![CDATA[--!strict
@@ -13009,11 +13106,11 @@ return nil
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="107">
+            <Item class="Folder" referent="108">
               <Properties>
                 <string name="Name">Arenas</string>
               </Properties>
-              <Item class="ModuleScript" referent="108">
+              <Item class="ModuleScript" referent="109">
                 <Properties>
                   <string name="Name">ArenaKit</string>
                   <string name="Source"><![CDATA[--!strict
@@ -13045,7 +13142,7 @@ return ArenaKit
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="109">
+              <Item class="ModuleScript" referent="110">
                 <Properties>
                   <string name="Name">BoneDunesArena</string>
                   <string name="Source"><![CDATA[--!strict
@@ -13164,7 +13261,7 @@ return definition
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="110">
+              <Item class="ModuleScript" referent="111">
                 <Properties>
                   <string name="Name">GatesOfDustArena</string>
                   <string name="Source"><![CDATA[--!strict
@@ -13296,7 +13393,7 @@ return definition
               </Item>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="111">
+          <Item class="ModuleScript" referent="112">
             <Properties>
               <string name="Name">CombatService</string>
               <string name="Source"><![CDATA[--!strict
@@ -14136,7 +14233,7 @@ return CombatService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="112">
+          <Item class="ModuleScript" referent="113">
             <Properties>
               <string name="Name">DataService</string>
               <string name="Source"><![CDATA[--!strict
@@ -14458,7 +14555,7 @@ return DataService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="113">
+          <Item class="ModuleScript" referent="114">
             <Properties>
               <string name="Name">DeathDropService</string>
               <string name="Source"><![CDATA[--!strict
@@ -14606,7 +14703,739 @@ return DeathDropService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="114">
+          <Item class="Folder" referent="115">
+            <Properties>
+              <string name="Name">Desolation</string>
+            </Properties>
+            <Item class="ModuleScript" referent="116">
+              <Properties>
+                <string name="Name">DistrictArt</string>
+                <string name="Source"><![CDATA[--!strict
+local Shared=game:GetService("ReplicatedStorage").Ozymandian.Shared
+local Districts=require(Shared.Config.Districts)
+local K=require(script.Parent.Masonry)
+local v,cf,rot=Vector3.new,CFrame.new,CFrame.Angles
+local pi=math.pi
+
+local function camp(root:Instance,i:number,center:Vector3)
+	local m=K.group(root,"Shelter "..i)
+	local c=cf(center)
+	-- A vent down the middle lets the cyan light from the shrine show through the sail.
+	for _,s in {-1,1} do
+		for _,z in {-8,8} do
+			local pole=c*cf(s*9,0,z)
+			K.disc(m,pole*cf(0,4.4,0),0.24,9.6,K.iron,true)
+			K.disc(m,pole*cf(0,9.3,0),0.42,0.86,K.gold,true)
+		end
+		local sail=c*cf(5.7*s,10.5,0)*rot(0,0,-0.39*s)
+		K.part(m,"Sail",sail,v(9.5,0.3,19),if i==5 or i==6 then K.teal else K.cloth,true,Enum.Material.Fabric)
+		for _,z in {-8.4,8.4} do K.part(m,"Selvedge",sail*cf(0,0,z),v(9.6,0.37,0.48),K.sun,true) end
+		K.part(m,"Valance",c*cf(s*10,7.92,0),v(0.2,1.9,19),K.cloth,true)
+		K.span(m,"Guy rope",center+v(s*10,8,8),center+v(s*13,0,12),0.13,0.13,K.salt,true)
+	end
+	K.part(m,"Woven rug",c*cf(0,0.13,0),v(15,0.16,14),K.cloth,true)
+	for _,s in {-1,1} do K.part(m,"Braid",c*cf(6*s,0.23,0),v(0.5,0.05,14),K.gold,true) end
+	for j=1,3 do
+		local urn=c*cf(6,0,-6+j*2)
+		K.disc(m,urn*cf(0,0.9,0),0.86,1.8,K.stone,true)
+		K.disc(m,urn*cf(0,1.94,0),0.6,0.38,K.dusk,true)
+	end
+	K.lamp(m,c*cf(-6,0.3,-5),false,14)
+end
+
+local function threshold(root:Instance)
+	local m=K.group(root,"The last cistern")
+	for i=0,15 do
+		local c=rot(0,i*pi/8,0)*cf(0,0,10)
+		K.part(m,"Compass paving",c*cf(0,0.12,0),v(3.86,0.28,2),if i%4==0 then K.gold else K.stone,true)
+		K.part(m,"Compass ray",c*cf(0,0.26,-2.4),v(0.28,0.12,3.2),K.salt,true)
+	end
+	K.disc(m,cf(0,0.35,0),6,0.64,K.dusk)
+	K.disc(m,cf(0,0.72,0),5,0.12,K.gold,true)
+	for _,s in {-1,1} do
+		local alcove=cf(s*34,0,-17)*rot(0,-s*pi/2,0)
+		K.arch(m,alcove,11,8,4)
+		K.part(m,"Niche",alcove*cf(0,4,-5),v(16,11,2),K.dusk)
+		K.part(m,"Counter",alcove*cf(0,1.7,-1),v(8,3.4,3),K.stone)
+		K.banner(m,alcove*cf(0,12,-3.75),6)
+		K.lamp(m,alcove*cf(3,3.5,-1))
+	end
+	local well=K.at(-29,15)
+	K.disc(m,well*cf(0,0.55,0),6,1.1,K.iron)
+	for i=0,11 do
+		K.part(m,"Cracked wellhead",well*rot(0,i*pi/6,0)*cf(0,1.3,5.5),v(2.72,2+i%3*0.24,1),K.sun)
+	end
+	K.span(m,"Broken yoke",well.Position+v(-5,2,0),well.Position+v(5,3,1),0.65,0.74,K.dusk,true)
+	for _,x in {-20,23} do
+		K.column(m,cf(x,0,-31),13,1.35)
+		K.banner(m,cf(x,12,-29),7)
+	end
+end
+
+local function quarry(root:Instance)
+	local m=K.group(root,"Under the hand")
+	-- Four hooked fingertips and a detached thumb frame the quarry's north-south footpath.
+	for i,x in {-316,-306,-286,-276,-267} do
+		local h=({12,19,23,17,9})[i]
+		local knuckle=v(x,h,-148)
+		local toe=v(x,1,-137)
+		K.span(m,"Phalanx",v(x,-4,-164),knuckle,8,10,K.stone)
+		K.span(m,"Crooked finger",knuckle,toe,8.2,9,K.sun)
+		K.span(m,"Nail",toe+v(0,1,3),toe+v(0,4,1),6,1,K.salt,true)
+		K.disc(m,cf(knuckle)*rot(0,0,pi/2),5,8.5,K.stone)
+	end
+	K.part(m,"Wrist",cf(-296,15,-157)*rot(-0.2,0,0.04),v(52,7,17),K.stone)
+	K.part(m,"Cuff",cf(-296,17,-162)*rot(-0.2,0,0.04),v(54,7,3),K.gold,true)
+	for _,s in {-1,1} do
+		for i=0,3 do
+			local c=K.at(-242-i*17,-15+s*19-i*2)
+			K.column(m,c,if i%3==0 then 12 else 5,1.8)
+		end
+	end
+	local kiln=K.at(-334,-148,pi/2)
+	K.arch(m,kiln*cf(0,0,-3),10,7,4)
+	K.part(m,"Kiln throat",kiln*cf(0,4,-8),v(15,12,4),K.iron)
+	for i=-2,2 do
+		K.part(m,"Kiln grate",kiln*cf(i*1.6,3,-5.9),v(0.35,5,0.3),K.fire,true)
+	end
+	K.lamp(m,kiln*cf(0,0.4,-4),false,17)
+	K.tower(m,K.at(-352,-164),18,10)
+	K.part(m,"Fallen architrave",K.at(-192,-116)*cf(0,2,0)*rot(0.14,0.41,0),v(4,4,14),K.stone)
+	K.banner(m,K.at(-196,-124)*cf(0,6,0),5)
+end
+
+local function bones(root:Instance)
+	local m=K.group(root,"The leviathan road")
+	for i=1,8 do
+		local x=-367+11*i
+		local h=19+8*math.sin(i*pi/9)
+		for _,s in {-1,1} do
+			local a=K.at(x,216+17*s).Position
+			local b=v(x,h*0.55,216+19*s)
+			local c=v(x-2,h*0.86,216+12*s)
+			local d=v(x-4,h,216+s*(if i==3 and s>0 then 10 else 3))
+			K.span(m,"Rib",a-v(0,3,0),b,3.6,4,K.salt)
+			K.span(m,"Elbow",b,c,3,3,K.salt,true)
+			K.span(m,"Tip",c,d,2.4,2,K.salt,true)
+		end
+		if i>2 and i<7 then
+			K.part(m,"Vertebra",cf(x-4,h,216)*rot(0,0,0.13),v(9.9,4.3,7.4),K.salt,true)
+		end
+	end
+	for i=1,6 do
+		local c=K.at(-280-10*i,265+math.sin(i)*6)
+		K.part(m,"Fossil fang",c*cf(0,3,0)*rot(-0.29,i,0.3),v(3,9+i%3,3),K.salt)
+	end
+	for _,s in {-1,1} do
+		K.lamp(m,cf(-302,0.5,215+s*5),true,14)
+		K.span(m,"Votive tusk",v(-244+s*7,-1,273),v(-244+s*4,9,273),2.5,2.5,K.salt)
+	end
+end
+
+local function glass(root:Instance)
+	local m=K.group(root,"The fractured meridian")
+	for i=1,14 do
+		local x=if i%2==1 then 118 else 209
+		-- Split the ridge at the landing so the cleaver and the player fit on the shelf.
+		local z=if i==8 then 315 else 235+i*11
+		local height=14+(i*17)%23
+		local t=K.at(x,z)
+		local slant=if i==8 then 0 else math.sin(i*3.4)*0.2
+		local core=t*rot(0,i,slant)
+		K.part(m,"Prism",core*cf(0,height/2-2,0),v(5,height+4,5),K.teal,false,Enum.Material.Marble)
+		K.part(m,"Facet",core*cf(2.5,height/2,0),v(0.32,height,0.65),K.light,true)
+		K.part(m,"Crystal crown",core*cf(0,height,0)*rot(0,0,pi/4),v(3.54,3.54,5),K.light,true)
+		K.part(m,"Shard",t*rot(-0.3,i+0.8,0.5)*cf(0,4,0),v(2.8,13,3),K.teal,true,Enum.Material.Glass)
+	end
+	for i=1,3 do
+		local s=cf(151+12*i,3*i,324)
+		K.part(m,"Sky step",s,v(8,1,8),K.teal)
+		K.part(m,"Glass lip",s*cf(0,0.5,0),v(7.6,0.08,0.44),K.light,true)
+	end
+	K.part(m,"Sun ledge",cf(209,10,324),v(9,2,9),K.iron)
+	-- Twin access slopes take the player across the basin, with a clear road below.
+	K.stair(m,v(80,0,257),v(113,12,257),9)
+	K.part(m,"Crystal viaduct",cf(133,11,257),v(40,2,9),K.dusk)
+	K.stair(m,v(153,12,257),v(184,0,257),9)
+	for _,x in {113,153} do K.column(m,cf(x,0,257),9.6,1.8) end
+	local o=K.at(166,350)
+	for i=0,7 do
+		local t=o*rot(0,i*pi/4,0)*cf(0,0,13)
+		K.column(m,t,12,1.1)
+		K.span(m,"Armillary",t.Position+v(0,12,0),o.Position+v(0,21,0),0.8,0.8,K.gold,true)
+		K.part(m,"Eaves",t*cf(0,12,0),v(11,1.3,2),K.gold,true)
+	end
+	local dome=K.part(m,"Celestial vault",o*cf(0,12.7,0),v(26,15,26),K.teal,true,Enum.Material.Glass)
+	dome.Shape=Enum.PartType.Ball
+	dome.Transparency=0.22
+	K.lamp(m,o*cf(0,21,0),true)
+	for i=0,9 do
+		local t=K.at(136,405)*rot(0,i*pi/5,0)*cf(0,0,9)
+		K.part(m,"Sunwell rim",t*cf(0,0.42,0),v(5.65,0.85,1.6),K.sun)
+		K.part(m,"Luminous script",t*cf(0,0.9,0),v(4.2,0.1,0.42),K.light,true)
+	end
+end
+
+local function court(root:Instance)
+	local m=K.group(root,"Audience of dust")
+	for _,s in {-1,1} do
+		local x=22*s
+		K.tower(m,cf(x,0,-137),24,11)
+		K.banner(m,cf(x,19,-131),11)
+		for i=0,3 do K.lamp(m,cf(s*10,0.7,-92-12*i)) end
+		K.stair(m,v(s*31,0,-201),v(s*31,9,-231),9)
+		K.part(m,"Balcony",cf(s*31,8,-242),v(15,2,22),K.dusk)
+		K.stair(m,v(s*31,0,-283),v(s*31,9,-253),9)
+		K.column(m,cf(s*7,0,-216),17,2)
+		K.part(m,"Armrest",cf(4*s,3,-212),v(2,6,8),K.dusk)
+	end
+	K.disc(m,cf(0,0.18,-124),16,0.38,K.dusk)
+	K.disc(m,cf(0,0.39,-124),14,0.12,K.gold,true)
+	K.disc(m,cf(0,0.5,-124),13,0.12,K.stone,true)
+	K.part(m,"Vacant seat",cf(0,2,-212),v(7,4,7),K.stone)
+	K.part(m,"Broken throne",cf(0,7,-215)*rot(0,0,-0.08),v(9,15,2),K.dusk)
+	K.disc(m,cf(0,11,-213.7)*rot(pi/2,0,0),3,0.4,K.gold,true)
+	for i=0,5 do
+		local c=K.at(-68-13*i,-310-13*i,0.45)
+		K.part(m,"Funerary stele",c*cf(0,3,0),v(4,8,2),K.stone)
+		K.part(m,"Blank cartouche",c*cf(0,4,1.1),v(2,4,0.35),K.iron,true)
+	end
+	for _,x in {172,198} do K.column(m,K.at(x,-370),16,2) end
+	K.arch(m,K.at(0,-449),24,15,6)
+end
+
+return function(root:Instance)
+	for i,p in Districts.Camps do camp(root,i,p) end
+	threshold(root)
+	quarry(root)
+	bones(root)
+	glass(root)
+	court(root)
+end
+]]></string>
+              </Properties>
+            </Item>
+            <Item class="ModuleScript" referent="117">
+              <Properties>
+                <string name="Name">Dungeons</string>
+                <string name="Source"><![CDATA[--!strict
+local K=require(script.Parent.Masonry)
+local v,cf,rot=Vector3.new,CFrame.new,CFrame.Angles
+local function fortress(root:Instance)
+	local m=K.group(root,"Gates fortress")
+	for _,s in {-1,1} do
+		local x=218+s*36
+		for _,z in {34,91} do
+			local bay=cf(x,0,z)
+			K.part(m,"Curtain wall",bay*cf(0,8,0),v(5,18,41),K.stone)
+			K.part(m,"Coping",bay*cf(0,16,0),v(6,1,41),K.sun,true)
+			for j=-2,2 do K.part(m,"Merlon",bay*cf(0,18,8*j),v(5,3,4),K.dusk) end
+			for _,j in {-10,10} do
+				K.part(m,"Buttress",bay*cf(3*s,6,j)*rot(0,0,s*0.12),v(3,16,5),K.dusk)
+			end
+		end
+		K.arch(m,cf(x,0,62)*rot(0,math.pi/2,0),15,11,5)
+		for _,z in {14,110} do
+			local c=cf(x,0,z)*rot(0,if z==14 then math.pi else 0,0)
+			K.tower(m,c,28,13)
+			K.banner(m,c*cf(0,23,6.9),13)
+		end
+		for _,z in {14,78} do
+			local c=cf(218+s*22,0,z)
+			K.part(m,"Ward",c*cf(0,6,0),v(21,14,5),K.stone)
+			K.part(m,"String course",c*cf(0,12.6,0),v(22,1,6),K.sun,true)
+			K.banner(m,c*rot(0,math.pi,0)*cf(0,11,2.7),7)
+		end
+		K.stair(m,v(218+28*s,0,63),v(218+28*s,16,28),8)
+		K.part(m,"Low rail",cf(218+s*21,17.1,60),v(5,2.2,1.6),K.sun)
+		for _,z in {30,58} do
+			K.column(m,cf(218+s*19,0,z),13.5,1.7)
+		end
+		K.lamp(m,cf(218+s*12,1,76),false,19)
+	end
+	for _,z in {14,78} do K.arch(m,cf(218,0,z),18,10,6) end
+	K.part(m,"Barracks roof",cf(218,15,45),v(46,2,33),K.stone)
+	K.part(m,"Upper crossing",cf(219,15,25),v(57,2,7),K.dusk)
+	K.part(m,"West landing",cf(188.25,15,25),v(4.5,2,7),K.dusk)
+	K.part(m,"East landing",cf(248.75,15,25),v(2.5,2,7),K.dusk)
+	K.part(m,"Parapet",cf(218,17,21.7),v(64,2,0.9),K.sun)
+	for i=-3,3 do
+		K.part(m,"Inlay",cf(218+7*i,16.04,25),v(0.23,0.08,6),K.gold,true)
+	end
+	for _,x in {200,236} do
+		K.lamp(m,cf(x,16.1,33))
+		K.part(m,"Collapsed rack",cf(x,1.3,43),v(3,3,9),K.dusk)
+		for i=-1,1 do K.part(m,"Shield",cf(x+1.5,1.7,43+2.8*i)*rot(0,0,0.18),v(0.4,3,2.2),K.gold,true) end
+	end
+	-- The broken south wall leaves an unobstructed view of the fog from the lower yard.
+	for _,x in {200,236} do
+		K.column(m,cf(x,0,110),9,2.2)
+		K.lamp(m,cf(x,10,110))
+	end
+end
+
+local function vault(root:Instance)
+	local m=K.group(root,"Archive of salt")
+	K.part(m,"Archive pavement",cf(-92,-11.5,330),v(66,1,110),K.dusk)
+	K.part(m,"Sun roof",cf(-92,2,330),v(86,5,99),K.stone)
+	for _,s in {-1,1} do
+		local z=330+s*55
+		local gate=cf(-92,-11,z)*rot(0,if s==1 then 0 else math.pi,0)
+		K.arch(m,gate,22,10,4)
+		for _,side in {-1,1} do
+			K.part(m,"Facade",gate*cf(side*24,7,-3),v(21,16,6),K.stone)
+			K.part(m,"Crown",gate*cf(side*24,15,-3),v(21,1,7),K.sun,true)
+			K.banner(m,gate*cf(side*16,13,0.25),8,K.teal)
+			K.lamp(m,gate*cf(side*9,1,1),false,25)
+		end
+		local x=-92+33*s
+		K.part(m,"Gallery",cf(x,-5,330),v(2,13,105),K.dusk)
+		for i=0,4 do
+			local wall=cf(x-s*1,-11,291+19*i)
+			K.part(m,"Flute",wall*cf(0,5,0),v(0.72,11,3),K.sun,true)
+			K.part(m,"Tally",wall*cf(-s*0.42,5,0),v(0.1,4,0.3),K.light,true)
+		end
+		for _,dz in {-33,33} do
+			K.column(m,cf(-92+s*33,4.5,330+dz),if s==1 then 6 else 10,1.9)
+		end
+	end
+	-- Offset the cases from the wall for a second passage behind the stacks on both sides.
+	for i=1,5 do
+		local s=if i%2==0 then -1 else 1
+		local x,z=-92+16*s,276+18*i
+		local c=cf(x,-11,if i==2 then z+2 else z)
+		K.part(m,"Reliquary",c*cf(0,5.2,0),v(15,10.4,2),K.stone)
+		for _,y in {1,4,7,9.8} do
+			K.part(m,"Shelf",c*cf(0,y,0),v(15.4,0.38,2.4),K.sun,true)
+		end
+		for j=-2,2 do
+			K.part(m,"Record",c*cf(j*2.7,5.5,0),v(1.9,2.52,2.09),if j==0 then K.gold else K.dusk,true)
+		end
+		K.lamp(m,c*cf(-s*7,7,1.6),true,28)
+		K.part(m,"Lamp bracket",c*cf(-s*7,6.64,1.4),v(2,0.32,2),K.gold,true)
+	end
+	for i=0,11 do
+		local c=cf(-92,4.5,330)*rot(0,i*math.pi/6,0)
+		K.part(m,"Meridian",c*cf(0,0.06,17),v(1.3,0.12,15),K.sun,true)
+		K.part(m,"Guide",cf(-92,-10.95,285+i*8),v(0.46,0.12,5),K.gold,true)
+	end
+	K.disc(m,cf(-92,4.56,330),9,0.15,K.gold,true)
+	K.disc(m,cf(-92,4.66,330),7.6,0.17,K.iron,true)
+	K.stair(m,v(-31,0,330),v(-49,4.5,330),11)
+	for _,z in {323,337} do K.lamp(m,cf(-49,4.6,z),true) end
+end
+return function(root:Instance)
+	fortress(root)
+	vault(root)
+end
+]]></string>
+              </Properties>
+            </Item>
+            <Item class="ModuleScript" referent="118">
+              <Properties>
+                <string name="Name">Horizon</string>
+                <string name="Source"><![CDATA[--!strict
+local K=require(script.Parent.Masonry)
+local v,cf,rot=Vector3.new,CFrame.new,CFrame.Angles
+local function escarpment(parent:Instance,origin:CFrame,seed:number)
+	local random=Random.new(seed)
+	for _,side in {-1,1} do
+		local m=K.group(parent,"Rift wall")
+		for j=1,17 do
+			local h=random:NextNumber(34,62)
+			local t=origin*cf(side*(13+j*29),0,random:NextNumber(0,7))*rot(0,random:NextNumber(-0.22,0.22),0)
+			K.part(m,"Scarp",t*cf(0,h/2-3,0),v(37,h+6,28),K.dusk)
+			K.part(m,"Cap rock",t*cf(0,h-2,0),v(38,5,30),K.stone,true)
+			K.part(m,"Talus",t*cf(1,9,14)*rot(-0.18,0.21*side,0.12),v(24,h*0.66,18),K.stone)
+		end
+		K.tower(m,origin*cf(side*23,0,9),39,13)
+		K.banner(m,origin*cf(side*23,32,15.65),14)
+	end
+	local m=K.group(parent,"Seal of exile")
+	for i=-3,3 do
+		K.part(m,"Grille",origin*cf(i*4,18,2.6),v(0.72,38,1.25),K.iron,true)
+	end
+	for _,y in {5,30,34} do K.part(m,"Lock brace",origin*cf(0,y,3),v(33,1.2,1.6),K.gold,true) end
+	K.part(m,"Seal",origin*cf(0,20,4)*rot(0,0,math.pi/4),v(10,10,2),K.dusk,true)
+	K.part(m,"Burning keyhole",origin*cf(0,20,5.1)*rot(0,0,math.pi/4),v(5,5,0.4),K.fire,true)
+end
+
+return function(root:Instance)
+	for i=0,3 do
+		local face=rot(0,i*math.pi/2,0)*cf(0,0,-512)
+		escarpment(root,face,i+135)
+		-- Physical stop behind the rock and gate lintels, including the four corners.
+		K.part(root,"Boundary",face*cf(0,65,0.5),v(1026,170,2),K.iron).Transparency=1
+	end
+	local court=K.group(root,"Road of the petitioners")
+	K.arch(court,cf(0,0,-166),22,14,6)
+	for _,s in {-1,1} do
+		for i=0,5 do
+			local p=cf(s*37,0,-95-i*18)
+			local h=if i==2 and s<0 then 7 else 23
+			K.column(court,p,h,2.6)
+			if i==0 or i==4 then K.banner(court,p*rot(0,-s*math.pi/2,0)*cf(0,h-1,3.4),10) end
+			if i==0 or i==4 then K.part(court,"Frieze",p*cf(0,h+1.5,-9),v(6.7,2,23),K.sun) end
+		end
+	end
+	local lock=K.group(root,"The dry lock")
+	for _,s in {-1,1} do
+		K.tower(lock,cf(-474,0,s*34)*rot(0,math.pi/2,0),35,17)
+		K.part(lock,"Quay",cf(-467,-3,s*15.5),v(88,6.5,3),K.stone)
+		K.part(lock,"Towing rail",cf(-478,0.4,s*15.5),v(60,0.4,1),K.gold,true)
+	end
+	K.arch(lock,cf(-476,-6,0)*rot(0,math.pi/2,0),27,20,7)
+	for i=-5,5 do K.part(lock,"Locked teeth",cf(-476,5,i*2.4),v(2,24,1.1),K.iron) end
+	for _,y in {-3,6,15} do K.part(lock,"Crossbolt",cf(-475,y,0),v(2.5,1,27),K.gold) end
+	-- A towpath crosses the trench before the lock.
+	K.part(lock,"Gangway",cf(-447,0,0),v(10,0.68,35),K.dusk)
+	for _,x in {-452,-442} do K.part(lock,"Bronze edge",cf(x,0.34,0),v(0.3,0.24,35),K.gold,true) end
+end
+]]></string>
+              </Properties>
+            </Item>
+            <Item class="ModuleScript" referent="119">
+              <Properties>
+                <string name="Name">Masonry</string>
+                <string name="Source"><![CDATA[--!strict
+-- Local frames let repeated bays follow the paths. Only the load-bearing shapes obstruct movement.
+local Dune=require(game:GetService("ReplicatedStorage").Ozymandian.Shared.World.DuneMath)
+local K={}
+local v,cf,rot=Vector3.new,CFrame.new,CFrame.Angles
+local rgb=Color3.fromRGB
+local mat=Enum.Material
+K.sun=rgb(214,166,109)
+K.stone=rgb(176,121,81)
+K.salt=rgb(235,211,170)
+K.dusk=rgb(109,69,57)
+K.iron=rgb(64,45,45)
+K.gold=rgb(207,139,55)
+K.cloth=rgb(154,48,32)
+K.teal=rgb(46,138,145)
+K.light=rgb(125,244,224)
+K.fire=rgb(255,183,77)
+
+function K.group(parent:Instance,name:string):Model
+	local model=Instance.new("Model")
+	model.Name=name
+	model.Parent=parent
+	return model
+end
+
+function K.at(x:number,z:number,angle:number?):CFrame
+	return cf(x,Dune.ground(x,z),z)*rot(0,angle or 0,0)
+end
+
+function K.part(m:Instance,name:string,c:CFrame,s:Vector3,color:Color3,decor:boolean?,material:Enum.Material?):Part
+	local p=Instance.new("Part")
+	p.Name=name
+	p.Anchored=true
+	p.CanTouch=false
+	p.CanCollide=not decor
+	p.CanQuery=not decor
+	p.CastShadow=not decor or s.X*s.Y*s.Z>32
+	p.Material=material or (if color==K.gold then mat.Metal elseif color==K.iron then mat.Slate
+		elseif color==K.cloth then mat.Fabric elseif color==K.light or color==K.fire then mat.Neon else mat.Sandstone)
+	p.Color=color
+	p.Size=s
+	p.CFrame=c
+	p.Parent=m
+	return p
+end
+
+function K.disc(m:Instance,c:CFrame,r:number,h:number,color:Color3,decor:boolean?):Part
+	local p=K.part(m,"Drum",c*rot(0,0,math.pi/2),v(h,2*r,2*r),color,decor)
+	p.Shape=Enum.PartType.Cylinder
+	return p
+end
+
+function K.span(m:Instance,name:string,a:Vector3,b:Vector3,width:number,depth:number,color:Color3,decor:boolean?):Part
+	local frame=CFrame.lookAt((a+b)/2,b)
+	return K.part(m,name,frame,v(width,depth,(a-b).Magnitude+0.08),color,decor)
+end
+
+function K.lamp(m:Instance,c:CFrame,cool:boolean?,radius:number?)
+	K.disc(m,c,1.04,0.55,K.iron,true)
+	local wick=K.disc(m,c*cf(0,0.52,0),0.65,0.64,if cool then K.light else K.fire,true)
+	if radius then
+		local l=Instance.new("PointLight")
+		l.Color=if cool then K.light else K.fire
+		l.Brightness=1.6
+		l.Range=radius
+		l.Shadows=false
+		l.Parent=wick
+	end
+end
+
+function K.banner(m:Instance,c:CFrame,h:number,color:Color3?)
+	K.part(m,"Bronze rod",c,v(4.8,0.26,0.34),K.gold,true)
+	K.part(m,"Standard",c*cf(0,-h/2,0),v(3.9,h,0.18),color or K.cloth,true,mat.Fabric)
+	K.part(m,"Gilt seam",c*cf(0,-h*0.5,0.11),v(0.23,h*0.87,0.12),K.gold,true)
+	K.part(m,"Eye of noon",c*cf(0,-h*0.35,0.15)*rot(0,0,math.pi/4),v(1.62,1.62,0.18),K.sun,true)
+	for _,s in {-1,1} do
+		K.part(m,"Split hem",c*cf(s*1.14,-h-0.45,0)*rot(0,0,s*0.18),v(1.65,1.46,0.16),color or K.cloth,true,mat.Fabric)
+	end
+end
+
+function K.column(m:Instance,c:CFrame,h:number,r:number)
+	K.part(m,"Foot",c,v(2.6*r,2.4,2.6*r),K.dusk)
+	K.disc(m,c*cf(0,h/2,0),r,h,K.sun)
+	K.disc(m,c*cf(0,1.55,0),1.14*r,0.7,K.stone,true)
+	K.disc(m,c*cf(0,h-1,0),1.09*r,0.56,K.gold,true)
+	K.part(m,"Abacus",c*cf(0,h,0),v(2.55*r,1.3,2.55*r),K.stone)
+end
+
+-- A segmented arch with a clear rectangular lower opening. Local +Z is the facade.
+function K.arch(m:Instance,c:CFrame,w:number,h:number,deep:number)
+	local r=w/2
+	local t=math.max(2,w*0.16)
+	for _,s in {-1,1} do
+		local side=c*cf(s*(r+t/2),0,0)
+		K.part(m,"Jamb",side*cf(0,h/2-1,0),v(t,h+2,deep),K.stone)
+		K.part(m,"Impost",side*cf(0,h,0),v(t+1,1,deep+1),K.sun,true)
+		K.part(m,"Bronze line",side*cf(0,h*0.52,0),v(0.28,h*0.78,deep+0.14),K.gold,true)
+	end
+	for i=-4,4 do
+		local a=i*math.pi/9
+		K.part(m,"Voussoir",c*cf(0,h,0)*rot(0,0,a)*cf(0,r+t/2,0),
+			v((r+t)*0.348,t,deep+if i==0 then 1 else 0),if i==0 then K.gold elseif i%2==0 then K.stone else K.sun)
+	end
+end
+
+function K.tower(m:Instance,c:CFrame,h:number,w:number)
+	K.part(m,"Battered footing",c*cf(0,1,0),v(w+2,6,w+2),K.dusk)
+	K.part(m,"Pylon",c*cf(0,h/2,0),v(w,h,w),K.stone)
+	for _,y in {4,h-4,h} do
+		K.part(m,"Course",c*cf(0,y,0),v(w+1.2,1.35,w+1.2),if y==h-4 then K.dusk else K.sun,true)
+	end
+	for i=0,3 do
+		local side=c*rot(0,i*math.pi/2,0)
+		K.part(m,"Arrow slit",side*cf(0,h*0.65,w/2),v(0.94,4,0.3),K.iron,true)
+		K.part(m,"Merlon",side*cf(w*0.37,h+1.5,w*0.37),v(w*0.26,3.6,w*0.26),K.sun)
+	end
+	K.lamp(m,c*cf(0,h+1,0))
+end
+
+function K.stair(m:Instance,a:Vector3,b:Vector3,width:number)
+	-- Smooth continuous tread collider. The visible nosings do not catch a rolling character.
+	local ramp=K.span(m,"Ramp",a,b,width,1,K.stone)
+	ramp.CFrame*=cf(0,-0.5,0)
+	local n=math.ceil(math.abs(b.Y-a.Y)/0.65)
+	local dir=(b-a)*v(1,0,1)
+	for i=1,n do
+		local p=a:Lerp(b,(i-0.5)/n)
+		K.part(m,"Tread",CFrame.lookAt(p,p+dir)*cf(0,-0.32,0),v(width+0.2,0.74,dir.Magnitude/n+0.03),
+			if i%4==0 then K.sun else K.stone,true)
+	end
+end
+return K
+]]></string>
+              </Properties>
+            </Item>
+            <Item class="ModuleScript" referent="120">
+              <Properties>
+                <string name="Name">Passages</string>
+                <string name="Source"><![CDATA[--!strict
+local Services=script.Parent.Parent
+local K=require(script.Parent.Masonry)
+local Data=require(Services.DataService)
+local Combat=require(Services.CombatService)
+local Interact=require(Services.InteractionService)
+local Bridge=require(game:GetService("ReplicatedStorage").Ozymandian.Shared.Network.NetworkBridge)
+local v,cf,rot=Vector3.new,CFrame.new,CFrame.Angles
+local gates={{-296,-116},{-115,73},{-172,208},{-40,431},{150,290},{319,315},{91,-268},{-171,-263}}
+
+return function(root:Instance,janitor:any)
+	local doors:{[string]:Model}={}
+	local function open(id:string)
+		local shutter=doors[id]
+		if not shutter then return end
+		doors[id]=nil
+		Interact.unregister(id)
+		shutter:Destroy()
+	end
+	for i,p in gates do
+		local x,z=p[1],p[2]
+		local sign=if z>0 then 1 else -1
+		local id="Winch:"..i
+		local m=K.group(root,id)
+		local origin=K.at(x,z)
+		K.arch(m,origin,13,10,5)
+		for _,s in {-1,1} do
+			local side=origin*cf(s*19,0,0)
+			K.part(m,"Retaining wall",side*cf(0,3,0),v(21,21,6),K.dusk)
+			K.part(m,"Cornice",side*cf(0,13.4,0),v(22,1.2,6.6),K.sun,true)
+			local t=K.at(x+s*31,z)
+			K.part(m,"Abutment",t*cf(0,2,0)*rot(0,s*0.28,s*0.09),v(9,25,10),K.stone)
+			K.lamp(m,side*cf(-s*8,14,0))
+		end
+		local shutter=K.group(m,"Portcullis")
+		doors[id]=shutter
+		local stop=K.part(shutter,"Grate",origin*cf(0,5,0),v(13,15,1.4),K.iron)
+		stop:AddTag("OZ_Wall")
+		for j=-3,3 do K.part(shutter,"Bar",origin*cf(j*1.85,6,0),v(0.4,12,1.8),K.gold,true) end
+		local lever=K.part(m,"Winch",origin*cf(7.6,3,sign*3),v(2.5,2.5,1.6),K.gold)
+		K.disc(m,lever.CFrame*cf(0,0,sign)*rot(math.pi/2,0,0),1.1,0.52,K.fire,true)
+		janitor:Add(Interact.register(lever,{id=id,kind="Door",action="Raise gate",title="Return passage",range=7,handler=function(player)
+			local c=Combat.combatantOf(player)
+			if not c or (c.root.Position.Z-z)*sign<1 or not doors[id] then return end
+			if Data.update(player,function(draft) draft.DiscoveredLocations[id]=true return true end) then
+				open(id)
+				Bridge.notify(player,{kind="Door",message="Return passage opened"})
+			end
+		end}))
+	end
+	-- A loaded discovery opens the physical shortcut for this server, just like Sunken Gate.
+	-- Crossing someone else's opened gate does not write their discovery to another slot.
+	janitor:Add(Data.onLoaded(function(player)
+		local data=Data.peek(player)
+		if data then for id in doors do if data.DiscoveredLocations[id] then open(id) end end end
+	end))
+end
+]]></string>
+              </Properties>
+            </Item>
+            <Item class="ModuleScript" referent="121">
+              <Properties>
+                <string name="Name">Walkable</string>
+                <string name="Source"><![CDATA[--!strict
+-- Stage actors, loot and ground spawns belong on the terrain even inside buildings.
+-- The playable roof and the floor beneath it are deliberately different surfaces.
+local Dune=require(game:GetService("ReplicatedStorage").Ozymandian.Shared.World.DuneMath)
+local terrain=RaycastParams.new()
+terrain.FilterType=Enum.RaycastFilterType.Include
+terrain.FilterDescendantsInstances={workspace.Terrain}
+return function(x:number,z:number,layer:string?):number
+	if layer=="Vault" then return -11 end
+	local hit=workspace:Raycast(Vector3.new(x,48,z),Vector3.new(0,-72,0),terrain)
+	return if hit and hit.Instance==workspace.Terrain then hit.Position.Y else Dune.ground(x,z)
+end
+]]></string>
+              </Properties>
+            </Item>
+            <Item class="ModuleScript" referent="122">
+              <Properties>
+                <string name="Name">Waystations</string>
+                <string name="Source"><![CDATA[--!strict
+-- Ruins on the old toll road. Small props never become cover or intercept an attack.
+local K=require(script.Parent.Masonry)
+local v,cf,rot=Vector3.new,CFrame.new,CFrame.Angles
+local pi=math.pi
+local function palm(m:Model,c:CFrame,scale:number)
+	local crown=c*cf(1.8*scale,13*scale,0)
+	K.span(m,"Date palm",c.Position-v(0,1,0),crown.Position,1.2*scale,1.2*scale,K.dusk,true).Material=Enum.Material.Wood
+	for j=0,7 do
+		local a=crown*rot(0,j*2.4,0)
+		local b=a*cf(0,(1+j%3)*scale,4*scale)
+		local t=a*cf(0,(j%3-2)*scale,(7+j%2)*scale)
+		local leaf=if j%2==0 then Color3.fromRGB(93,108,65) else Color3.fromRGB(114,119,67)
+		K.span(m,"Frond",a.Position,b.Position,1.8*scale,0.28,leaf,true).Material=Enum.Material.Grass
+		K.span(m,"Blade",b.Position,t.Position,1.3*scale,0.24,leaf,true).Material=Enum.Material.Grass
+	end
+end
+
+local function convoy(root:Instance)
+	local m=K.group(root,"Caravan without a driver")
+	local wagon=K.at(321,366,0.24)*rot(0,0,-0.23)
+	K.part(m,"Axle bed",wagon*cf(0,2,0),v(7,1.2,11),K.dusk)
+	for _,s in {-1,1} do
+		for _,t in {-1,1} do
+			local hub=wagon*cf(s*3.7,1.65,t*3.6)*rot(0,0,pi/2)
+			if s==1 and t==1 then hub=K.at(328,357)*cf(0,0.36,0) end
+			K.disc(m,hub,2.18,0.58,K.gold,true)
+			K.disc(m,hub,1.77,0.63,K.iron,true)
+			K.disc(m,hub,0.38,0.96,K.sun,true)
+		end
+		K.part(m,"Split rail",wagon*cf(s*3,3.6,0),v(0.5,2.6,11),K.stone,true,Enum.Material.WoodPlanks)
+		K.part(m,"Silk",wagon*cf(s*1.75,5,0)*rot(0,0,-s*0.44),v(4.2,0.27,10.6),K.cloth,true)
+		K.part(m,"Shaft",wagon*cf(s*2,1.55,-8)*rot(-0.2,0,0),v(0.4,0.4,10),K.dusk,true)
+	end
+	for _,p in {{312,364},{314,367},{309,368},{319,355}} do
+		local c=K.at(p[1],p[2],p[1])
+		K.part(m,"Broken cargo",c*cf(0,0.95,0),v(2.7,2,2),K.stone,true,Enum.Material.WoodPlanks)
+		K.part(m,"Binding",c*cf(0,0.95,0),v(0.35,2.1,2.1),K.gold,true)
+	end
+	local altar=K.at(275,364)
+	for j=0,5 do
+		local c=altar*rot(0,pi*j/3,0)*cf(0,0,7)
+		K.part(m,"Tide scale",c*cf(0,1.6,0),v(1.2,5,1.2),K.teal)
+		for i=0,2 do K.part(m,"Water mark",c*cf(0,i+1,0),v(1.3,0.14,1.3),K.salt,true) end
+	end
+	for _,s in {-1,1} do
+		local p=K.at(381+s*22,188)
+		K.column(m,p,15,1.7)
+		K.banner(m,p*cf(0,14,2),8,K.teal)
+	end
+end
+
+local function processional(root:Instance)
+	local m=K.group(root,"Toll of the dead")
+	for _,x in {172,198} do
+		for i=1,3 do
+			local p=K.at(x,-370+i*15)
+			K.column(m,p,if i==3 then 6 else 15,2)
+			if i<3 then K.banner(m,p*cf(0,14,2.6),9) end
+		end
+	end
+	local sentinel=K.at(-108,-370)
+	K.part(m,"Bell beam",sentinel*cf(0,12,0),v(18,1.5,3),K.dusk)
+	for _,s in {-1,1} do K.column(m,sentinel*cf(7*s,0,0),11,1.5) end
+	for i=0,3 do K.disc(m,sentinel*cf(0,10-i,0),1.7+i*0.48,1.12,K.gold,true) end
+	K.disc(m,sentinel*cf(0,6,0),0.57,1.6,K.iron,true)
+	-- The toll road is broken. Its surviving upper walk bypasses the sentries.
+	for i=0,3 do
+		local z=-200-i*18
+		K.arch(m,cf(142,0,z)*rot(0,pi/2,0),12,9,6)
+	end
+	K.part(m,"Aqueduct",cf(142,17,-227),v(9,2,74),K.sun)
+	K.stair(m,v(142,0,-146),v(142,18,-190),9)
+	K.stair(m,v(142,0,-308),v(142,18,-264),9)
+	for _,x in {138,146} do K.part(m,"Walkway lip",cf(x,18.9,-227),v(0.7,1.8,74),K.dusk) end
+end
+
+local function trails(root:Instance)
+	local m=K.group(root,"Caravan cairns")
+	for _,p in {{-42,10,1},{-35,22,0.74},{37,18,1.2},{-212,-24,0.81},{-227,139,0.82},{187,243,1.2},{-428,-46,0.73},{-30,272,1}} do
+		palm(m,K.at(p[1],p[2],p[2]),p[3])
+	end
+	for i,p in {{-76,53},{-119,-18},{-232,70},{-261,-10},{-405,141},{-190,190},{-106,235},{-79,423},{-23,423},{52,281},
+		{140,395},{216,239},{112,154},{65,66},{166,49},{183,-38},{330,-80},{331,268},{-60,-232},{65,-211},{-156,-401}} do
+		local c=K.at(p[1],p[2],i)
+		local h=if i%3==0 then 6 else 3.6
+		K.part(m,"Waystone",c*cf(0,h/2-0.5,0),v(2.4,h+1,2.4),K.dusk)
+		K.part(m,"Band",c*cf(0,h-0.8,0),v(2.5,0.48,2.5),K.sun,true)
+		K.lamp(m,c*cf(0,h,0),p[2]>180)
+	end
+	local ash=K.at(-202,-120)
+	for _,s in {-1,1} do
+		K.part(m,"Firepit",ash*cf(4*s,0.3,0),v(2,0.6,4),K.iron,true)
+		K.part(m,"Charred post",ash*cf(4*s,2.5,3)*rot(0,0,s*0.2),v(0.62,7,0.62),K.iron,true)
+	end
+	K.part(m,"Torn awning",ash*cf(0,3,5)*rot(0.8,0,0.12),v(11,0.2,7),K.cloth,true)
+	-- Wind-worn scree on the upper slopes only. A fixed seed keeps cover identical on reload.
+	local rand=Random.new(186)
+	for _=1,260 do
+		local x,z=rand:NextInteger(-470,470),rand:NextInteger(-470,470)
+		local a=K.at(x,z,rand:NextNumber(0,pi))
+		if a.Position.Y<9 then continue end
+		for j=1,3 do
+			local w=rand:NextNumber(1.5,4)
+			K.part(m,"Scree",a*cf(j*1.8-3,0,j-2)*rot(-0.26,j,0.34),v(w,0.84*w,1.2*w),
+				if j==1 then K.dusk else K.stone,true)
+		end
+	end
+end
+
+return function(root:Instance)
+	convoy(root)
+	processional(root)
+	trails(root)
+end
+]]></string>
+              </Properties>
+            </Item>
+          </Item>
+          <Item class="ModuleScript" referent="123">
             <Properties>
               <string name="Name">DiscoveryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -14695,13 +15524,14 @@ return DiscoveryService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="115">
+          <Item class="ModuleScript" referent="124">
             <Properties>
               <string name="Name">DistrictService</string>
               <string name="Source"><![CDATA[--!strict
 local Shared=game:GetService("ReplicatedStorage").Ozymandian.Shared
 local Map=require(Shared.Config.Districts)
-local Dune=require(Shared.World.DuneMath)
+local ground=require(script.Parent.Desolation.Walkable)
+local K=require(script.Parent.Desolation.Masonry)
 local Bridge=require(Shared.Network.NetworkBridge)
 local Janitor=require(Shared.Util.Janitor)
 local Combat=require(script.Parent.CombatService)
@@ -14712,38 +15542,11 @@ local janitor=Janitor.new()
 local DistrictService={}
 local root:Folder
 local v=Vector3.new
-local stone=Color3.fromRGB(171,126,79)
-local shade=Color3.fromRGB(97,68,52)
-local gold=Color3.fromRGB(227,170,71)
-local ivory=Color3.fromRGB(235,211,166)
-local glass=Color3.fromRGB(99,167,195)
-local function block(name:string,p:Vector3,size:Vector3,color:Color3,angle:CFrame?,decor:boolean?):Part
-	local part=Instance.new("Part")
-	part.Name=name
-	part.Size=size
-	part.Anchored=true
-	part.CanCollide=not decor
-	part.CanQuery=not decor
-	part.CanTouch=false
-	part.Color=color
-	part.Material=if color==gold then Enum.Material.Metal elseif color==glass then Enum.Material.Glass else Enum.Material.Sandstone
-	part.CFrame=CFrame.new(p)*(angle or CFrame.identity)
-	part.Parent=root
-	return part
-end
 local function at(x:number,z:number,y:number):Vector3
-	return v(x,Dune.ground(x,z)+y,z)
-end
-local function lintel(p:Vector3,width:number,yaw:number)
-	local turn=CFrame.Angles(0,yaw,0)
-	for _,side in {-1,1} do
-		block("Pier",p+turn.RightVector*(width/2+2)*side+v(0,7,0),v(4,16,5),stone,turn)
-	end
-	block("Arch",p+v(0,15,0),v(width+10,3,6),shade,turn)
-	block("Sun band",p+v(0,16.6,0),v(width+10,0.42,6),gold,turn,true)
+	return v(x,ground(x,z)+y,z)
 end
 local function reward(index:number,title:string,point:Vector3,item:string,tide:boolean?)
-	local gem=block(title,point,v(1.55,2.3,1.55),gold,CFrame.Angles(0.3,0.7,0.55),true)
+	local gem=K.part(root,title,CFrame.new(point)*CFrame.Angles(0.3,0.7,0.55),v(1.55,2.3,1.55),K.fire,true)
 	gem.Material=Enum.Material.Neon
 	local key="Loot:Route:"..index
 	local function expose()
@@ -14755,6 +15558,15 @@ local function reward(index:number,title:string,point:Vector3,item:string,tide:b
 				if tide and not workspace:GetAttribute("OZ_SandTide") then return end
 				local actor=Combat.combatantOf(player)
 				if not actor or (actor.root.Position-point).Magnitude>9 then return end
+				if index==16 then
+					local data=Data.peek(player)
+					if actor.root.Position.Y<11 or not data or not data.Progression.movementUnlocks.airDashUnlocked then
+						Bridge.notify(player,{kind="Denied",message="Reach the ledge with Sand-Strider."})
+						return
+					end
+				end
+				if index==1 and actor.root.Position.Y<16 then return end
+				if (index==2 or index==3) and actor.root.Position.Y> -4 then return end
 				if not Inventory.grantOnce(player,item,key) then Bridge.notify(player,{kind="Item",message="Already recovered"}) end
 			end})
 		end
@@ -14764,115 +15576,18 @@ local function reward(index:number,title:string,point:Vector3,item:string,tide:b
 	expose()
 end
 
-local function fortress()
-	-- Open southern court leads to the fog. A western breach bypasses the central squad.
-	for _,x in {182,254} do
-		for _,z in {34,91} do
-			block("Rampart",v(x,8,z),v(5,18,41),stone)
-			for j=-2,2 do block("Merlon",v(x,18,z+8*j),v(5,3,4),shade) end
-		end
-		lintel(v(x,0,62),14,math.pi/2)
-		for _,z in {14,110} do
-			block("Watchtower",v(x,13,z),v(13,28,13),shade)
-			block("Crown",v(x,27,z),v(16,2,16),gold)
-		end
-	end
-	for _,z in {14,78} do
-		lintel(v(218,0,z),18,0)
-		for _,x in {196,240} do block("Court wall",v(x,6,z),v(21,14,5),stone) end
-	end
-	block("Barracks roof",v(218,15,42),v(53,2,38),shade)
-	for i=0,19 do block("Parapet stair",v(190,i*0.8,63-i*2),v(7,1.6,2.2),stone) end
-	block("Upper crossing",v(219,16,25),v(57,1,7),gold)
-	reward(1,"Watch captain's key",v(243,18,25),"gate_halberd")
-end
-local function sanctum()
-	-- Voxel ramps descend at both ends. A walkable stone cap carries the upper shortcut.
-	for _,z in {275,385} do lintel(at(-92,z,0),22,0) end
-	block("Buried vault",v(-92,2,330),v(86,5,99),stone)
-	for _,x in {-125,-59} do
-		block("Gallery",v(x,-5,330),v(4,13,102),shade)
-		for z=291,369,19 do block("Fluted column",v(x+(if x==-125 then 6 else -6),-5,z),v(4,13,4),stone) end
-	end
-	for i=1,5 do
-		local x=if i%2==0 then -110 else -74
-		block("Reliquary",v(x,-6,276+i*18),v(26,11,3),shade)
-		local lamp=block("Salt lamp",v(x,-1.5,278+i*18),v(2,1,1),gold,nil,true)
-		lamp.Material=Enum.Material.Neon
-		local light=Instance.new("PointLight")
-		light.Color=ivory
-		light.Range=33
-		light.Brightness=2
-		light.Parent=lamp
-	end
-	for i=1,6 do block("Roof stair",v(-48+i*2,4.5-i*0.83,330),v(2.2,1.25,10),stone) end
-	reward(2,"Salt archive",v(-96,-9,354),"rite_of_embers")
-	reward(3,"Sealed scripture",v(-110,-9,310),"mirror_scripture")
-end
-local function landscape()
-	for _,p in Map.Camps do
-		for _,dx in {-9,9} do for _,dz in {-8,8} do
-			block("Tent pole",p+v(dx,4,dz),v(0.5,9,0.5),shade)
-		end end
-		block("Shade cloth",p+v(0,10,0),v(21,0.5,19),Color3.fromRGB(151,65,40),nil,true).Material=Enum.Material.Fabric
-	end
-	for i=1,8 do
-		for _,s in {-1,1} do
-			local p=at(-367+11*i,216+s*16,0)
-			block("Leviathan rib",p+v(0,9,0),v(3,24,3),ivory,CFrame.Angles(-s*0.41,0,0))
-			block("Rib tip",p+v(0,21,-s*9),v(2,12,2),ivory,CFrame.Angles(-s*0.92,0,0),true)
-		end
-	end
-	for i=1,14 do
-		local x=if i%2==1 then 118 else 209
-		local z=235+i*11
-		local height=18+(i*17)%29
-		block("Glass needle",at(x,z,height/2),v(9,height,9),glass,CFrame.Angles(0.1,i,0.13))
-	end
-	for i=0,5 do
-		for _,s in {-1,1} do
-			block("Court colonnade",at(s*37,-95-i*18,9),v(6,20+i%3*4,6),stone)
-		end
-	end
-	lintel(at(0,-166,0),20,0)
-	for i=0,4 do block("Giant knuckle",at(-316+i*10,-148,4+i),v(9,14+i*2,13),stone,CFrame.Angles(-0.42,0,0)) end
-	for _,z in {-34,34} do
-		block("Canal lock",at(-474,z,14),v(20,40,18),shade)
-	end
-	lintel(at(-476,0,0),29,math.pi/2)
-	for _,s in {-1,1} do
-		block("Boundary",v(s*511,35,0),v(2,100,1024),shade).Transparency=1
-		block("Boundary",v(0,35,s*511),v(1024,100,2),shade).Transparency=1
-	end
-end
-
--- A switch on the far side lowers each barrier for everyone in the public world.
-local function shortcut(i:number,x:number,z:number)
-	local base=at(x,z,0)
-	lintel(base,13,0)
-	local door=block("Portcullis",base+v(0,6,0),v(14,15,2),shade)
-	for _,s in {-1,1} do block("Ruin flank",base+v(16*s,5,0),v(14,13,6),stone) end
-	local sign=if z>0 then 1 else -1
-	local lever=block("Winch",base+v(6,3,sign*4),v(2,3,2),gold)
-	local id="Winch:"..i
-	janitor:Add(Interact.register(lever,{id=id,kind="Door",action="Lower barrier",title="Return passage",range=7,handler=function(p)
-		local c=Combat.combatantOf(p)
-		if not c or (c.root.Position.Z-z)*sign<1 then return end
-		door.CanCollide=false
-		door.Transparency=1
-		Interact.unregister(id)
-		Data.update(p,function(draft) draft.DiscoveredLocations[id]=true return true end)
-	end}))
-end
-
 function DistrictService.Start()
 	root=janitor:Add(Instance.new("Folder"))
 	root.Name="DesolationRoutes"
 	root.Parent=workspace
-	fortress()
-	sanctum()
-	landscape()
-	for i,p in {{-296,-116},{-115,73},{-172,208},{-40,431},{150,290},{319,315},{91,-268},{-171,-263}} do shortcut(i,p[1],p[2]) end
+	require(script.Parent.Desolation.Horizon)(root)
+	require(script.Parent.Desolation.Dungeons)(root)
+	require(script.Parent.Desolation.Passages)(root,janitor)
+	require(script.Parent.Desolation.DistrictArt)(root)
+	require(script.Parent.Desolation.Waystations)(root)
+	reward(1,"Watch captain's key",v(243,18,25),"gate_halberd")
+	reward(2,"Salt archive",v(-96,-9,354),"rite_of_embers")
+	reward(3,"Sealed scripture",v(-110,-9,310),"mirror_scripture")
 	local caches={
 		{"Obsidian kiln",-334,-148,"quarry_maul"},{"Fallen diadem",12,-175,"sovereign_khopesh"},
 		{"Glass observatory",166,350,"orrery_shard_staff"},{"Rib shrine",-302,215,"bonewind_bow"},
@@ -14882,8 +15597,6 @@ function DistrictService.Start()
 		{"Tide hollow",-244,273,"windstep_sigil"},{"Tide altar",275,364,"twin_sun_axe"},
 	} :: {any}
 	for i,p in caches do reward(i+3,p[1],at(p[2],p[3],2),p[4],i>=11) end
-	for i=1,3 do block("Sky step",v(151+12*i,3*i,324),v(8,1,8),glass) end
-	block("Sun ledge",v(209,10,324),v(9,2,9),stone)
 	reward(16,"Strider's ledge",v(209,13,324),"glass_cleaver")
 	local elapsed=0
 	local warned=""
@@ -14914,7 +15627,7 @@ return DistrictService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="116">
+          <Item class="ModuleScript" referent="125">
             <Properties>
               <string name="Name">DummyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -15013,7 +15726,7 @@ return DummyService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="117">
+          <Item class="ModuleScript" referent="126">
             <Properties>
               <string name="Name">EndingService</string>
               <string name="Source"><![CDATA[--!strict
@@ -15364,12 +16077,11 @@ return EndingService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="118">
+          <Item class="ModuleScript" referent="127">
             <Properties>
               <string name="Name">EnemyBase</string>
               <string name="Source"><![CDATA[--!strict
--- A world enemy that can be reset: every monolith rest rebuilds all of them at home with no aggro.
--- (The Colossus is a boss, not an EnemyBase, so resting never brings it back.)
+-- Public hostiles have individual respawn timers. Horn reserves wait off the field.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
@@ -15395,6 +16107,7 @@ export type Spec = {
 	persistentDeath: boolean?, -- a monolith rest does not bring it back once slain
 	noReset: boolean?, -- a rest never touches it; its owner resets it (story bosses)
 	respawn:number?,
+	reserveFor:string?,
 	corpseDelay: number?, -- seconds the body stays before it is removed
 	-- Overrides used by subclasses (see Server/AI/FieldBossBase).
 	builder: ((spec: Spec, home: CFrame) -> Model)?,
@@ -15546,8 +16259,17 @@ function EnemyBase.new(spec: Spec, groundY: number?): Enemy
 		nextAttack = 0, strikeAt = nil, strikeSeq = 0, janitor = Janitor.new(),
 	}
 	table.insert(enemies, enemy)
-	spawnInto(enemy)
+	if not spec.reserveFor then spawnInto(enemy) end
 	return enemy
+end
+
+-- Only a successfully completed horn action may call an unspent reserve.
+function EnemyBase.muster(squad:string,origin:Vector3,radius:number,params:RaycastParams)
+	for _,enemy in enemies do
+		if enemy.spec.reserveFor~=squad or enemy.model or enemy.slain or enemy.tier=="Dormant" then continue end
+		local delta=enemy.home.Position-origin
+		if delta.Magnitude<=radius and not workspace:Raycast(origin,delta,params) then spawnInto(enemy) end
+	end
 end
 
 -- Back home, full health, no aggro.
@@ -15556,6 +16278,7 @@ function EnemyBase.reset(enemy: Enemy)
 	enemy.model, enemy.combatant = nil, nil
 	enemy.respawnAt=nil
 	enemy.slain = false
+	if enemy.spec.reserveFor then return end
 	spawnInto(enemy)
 	if enemy.tier == "Dormant" then
 		suspend(enemy)
@@ -15729,7 +16452,7 @@ function EnemyBase.step()
 			if clear then EnemyBase.reset(enemy) else enemy.respawnAt=now+8 end
 		end
 		local tier = if enemy.target then "Active" else enemy.tier
-		if tier ~= "Dormant" and now >= enemy.nextThink then
+		if enemy.model and tier ~= "Dormant" and now >= enemy.nextThink then
 			-- a little slack, so a 60 Hz Heartbeat lands on every second frame rather than every third
 			enemy.nextThink = now + (if tier == "Active" then ACTIVE_STEP else AMBIENT_STEP) - 0.004
 			update(enemy, now)
@@ -15748,7 +16471,7 @@ return EnemyBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="119">
+          <Item class="ModuleScript" referent="128">
             <Properties>
               <string name="Name">EnemyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -15793,7 +16516,7 @@ return EnemyService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="120">
+          <Item class="ModuleScript" referent="129">
             <Properties>
               <string name="Name">InteractionService</string>
               <string name="Source"><![CDATA[--!strict
@@ -15916,7 +16639,7 @@ return InteractionService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="121">
+          <Item class="ModuleScript" referent="130">
             <Properties>
               <string name="Name">InventoryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16208,7 +16931,7 @@ return InventoryService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="122">
+          <Item class="ModuleScript" referent="131">
             <Properties>
               <string name="Name">LevelingService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16267,7 +16990,7 @@ return LevelingService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="123">
+          <Item class="ModuleScript" referent="132">
             <Properties>
               <string name="Name">LoreService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16311,9 +17034,9 @@ local function glyphs(model: Model, face: CFrame, width: number, rows: number)
 end
 
 -- Returns the part that carries the prompt.
+local groundY = require(script.Parent.Desolation.Walkable)
 local function build(folder: Folder, inscription: Inscriptions.Inscription): BasePart
-	local hit = workspace:Raycast(Vector3.new(inscription.x, 60, inscription.z), Vector3.new(0, -200, 0))
-	local y = if hit then hit.Position.Y else 0
+	local y = groundY(inscription.x,inscription.z)
 	local model = Instance.new("Model")
 	model.Name = "Inscription_" .. inscription.id
 	local base = CFrame.new(inscription.x, y, inscription.z)
@@ -16334,6 +17057,19 @@ local function build(folder: Folder, inscription: Inscriptions.Inscription): Bas
 		main = part(model, "Tablet", Vector3.new(3, 3.4, 0.7), base * CFrame.new(0, 1.4, 0) * CFrame.Angles(math.rad(-8), 0, 0),
 			STONE, Enum.Material.Limestone)
 		glyphs(model, main.CFrame * CFrame.new(0, 0, 0.4), 2.3, 6)
+	end
+	-- I06 shares a spawn. Keep its exact prompt coordinate and lay the tablet flush in the path.
+	if inscription.id=="pedestal" then
+		local baseFrame=main.CFrame
+		local floor=CFrame.new(inscription.x,y+0.17,inscription.z)*CFrame.Angles(-math.pi/2,0,0)
+		for _,p in model:GetChildren() do
+			if p:IsA("BasePart") then
+				p.CFrame=floor*baseFrame:ToObjectSpace(p.CFrame)
+				p.CanCollide=false
+				p.CanQuery=false
+				p.CanTouch=false
+			end
+		end
 	end
 	model.PrimaryPart = main
 	pcall(function()
@@ -16386,7 +17122,7 @@ return LoreService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="124">
+          <Item class="ModuleScript" referent="133">
             <Properties>
               <string name="Name">MasteryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16448,7 +17184,7 @@ return Service
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="125">
+          <Item class="ModuleScript" referent="134">
             <Properties>
               <string name="Name">MonolithService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16565,6 +17301,12 @@ function MonolithService.travel(player: Player, monolithId: string): Types.Reque
 	if not c or not data or c.humanoid.Health <= 0 or monolith.id ~= monolithId or not data.DiscoveredLocations[flag(monolithId)] then
 		return { ok = false, error = "Undiscovered" }
 	end
+	local origin=player:GetAttribute("OZ_Resting")
+	pcall(function() player:RequestStreamAroundAsync(Vector3.new(monolith.x,4,monolith.z+6),4) end)
+	if player:GetAttribute("OZ_Resting")~=origin or not resting[player] or DataService.peek(player)~=data
+		or CombatService.combatantOf(player)~=c or c.humanoid.Health<=0 or player:GetAttribute("OZ_Arena") then
+		return {ok=false,error="NotResting"}
+	end
 	MonolithService.leave(player)
 	Guard.allowTeleport(player)
 	c.model:PivotTo(CFrame.new(monolith.x, 4, monolith.z + 6))
@@ -16628,7 +17370,16 @@ local function build(folder: Folder, monolith: Progression.Monolith)
 	model.Name = monolith.id
 	local base = CFrame.new(monolith.x, 0, monolith.z)
 	local stone = Color3.fromRGB(56, 48, 44)
-	local glow = Color3.fromRGB(255, 190, 92)
+	local glow = Color3.fromRGB(108, 239, 225)
+	local kit=require(script.Parent.Desolation.Masonry)
+	kit.disc(model,base*CFrame.new(0,0.14,0),5,0.26,kit.dusk,true)
+	kit.disc(model,base*CFrame.new(0,0.29,0),4.1,0.1,kit.gold,true)
+	for _,y in {1.4,7.7} do
+		kit.part(model,"Collar",base*CFrame.new(0,y,0),Vector3.new(2.6,0.44,2.6),kit.gold,true)
+	end
+	local beam=kit.disc(model,base*CFrame.new(0,15,0),0.19,12,kit.light,true)
+	beam.Transparency=0.48
+	kit.part(model,"Beacon",base*CFrame.new(0,21,0)*CFrame.Angles(0,0,math.pi/4),Vector3.new(1.3,1.3,1.3),kit.light,true)
 
 	block(model, "Plinth", Vector3.new(5, 1, 5), base * CFrame.new(0, 0.5, 0), Enum.Material.Slate, stone)
 	local shaft = block(model, "Shaft", Vector3.new(2.2, 7, 2.2), base * CFrame.new(0, 4.5, 0), Enum.Material.Basalt, stone)
@@ -16716,7 +17467,7 @@ return MonolithService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="126">
+          <Item class="ModuleScript" referent="135">
             <Properties>
               <string name="Name">MonumentBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -16770,6 +17521,11 @@ local function buildPiece(model: Model, base: CFrame, piece: Shapes.Piece)
 		if not piece.fill(x, y, z) then
 			return nil
 		end
+		-- The brass patrol emerges from two worn channels beneath the toes.
+		if model.Name=="Legs" and piece.name=="Leg" and y<7 then
+			local p=frame:PointToWorldSpace(Vector3.new(x,y,z))
+			if (p.X+152)^2+(p.Z+52)^2<19 or (p.X+161)^2+(p.Z+44)^2<19 then return nil end
+		end
 		local accent = piece.accent
 		if accent and accent(x, y, z) then
 			return 3
@@ -16780,6 +17536,7 @@ local function buildPiece(model: Model, base: CFrame, piece: Shapes.Piece)
 	for _, b in boxes do
 		local part = Instance.new("Part")
 		part.Name = piece.name
+		part.CanTouch = false
 		part.Anchored = true
 		part.Size = Vector3.new(b.w * v, b.h * v, b.d * v)
 		part.CFrame = frame * CFrame.new((b.x + b.w / 2 - nx / 2) * v, (b.y + b.h / 2) * v, (b.z + b.d / 2 - nz / 2) * v)
@@ -16878,7 +17635,7 @@ return MonumentBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="127">
+          <Item class="ModuleScript" referent="136">
             <Properties>
               <string name="Name">MultiplayerService</string>
               <string name="Source"><![CDATA[--!strict
@@ -17294,11 +18051,11 @@ return MultiplayerService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="128">
+          <Item class="Folder" referent="137">
             <Properties>
               <string name="Name">OpenWorld</string>
             </Properties>
-            <Item class="ModuleScript" referent="129">
+            <Item class="ModuleScript" referent="138">
               <Properties>
                 <string name="Name">BiomeService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -17382,7 +18139,7 @@ end
 -- A handful of silhouettes so each region reads from a distance.
 local function landmarks(folder: Folder)
 	for index, region in Regions.List do
-		if region.id == Regions.Default then
+		if not Release.region(region.id) or region.id == Regions.Default then
 			continue
 		end
 		local random = SpatialMath.random(index * 911)
@@ -17492,7 +18249,7 @@ return BiomeService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="130">
+            <Item class="ModuleScript" referent="139">
               <Properties>
                 <string name="Name">SpatialGridService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -17507,6 +18264,7 @@ local Release = require(Shared.Config.ReleaseContent)
 local Regions = require(Shared.Data.RegionDatabase)
 local Bosses = require(Shared.Data.FieldBossDatabase)
 local SpatialMath = require(Shared.World.SpatialMath)
+local groundY=require(script.Parent.Parent.Desolation.Walkable)
 local DuneMath = require(Shared.World.DuneMath)
 local WorldConfig = require(Shared.Config.WorldConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
@@ -17682,7 +18440,7 @@ local function populate(chunk: Chunk)
 	chunk.spawned = true
 	if region.id=="Region1_Desolation" then
 		for _,site in Encounters[SpatialMath.key(chunk.cx,chunk.cz)] or {} do
-			table.insert(chunk.enemies,Hostile.spawn(site,DuneMath.ground(site.x,site.z)))
+			table.insert(chunk.enemies,Hostile.spawn(site,groundY(site.x,site.z,site.layer)))
 		end
 	else
 		for index, entry in region.enemies do
@@ -17875,7 +18633,7 @@ return SpatialGridService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="131">
+            <Item class="ModuleScript" referent="140">
               <Properties>
                 <string name="Name">WeatherService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -18145,7 +18903,7 @@ return WeatherService
               </Properties>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="132">
+          <Item class="ModuleScript" referent="141">
             <Properties>
               <string name="Name">PartyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -18281,11 +19039,11 @@ return Party
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="133">
+          <Item class="Folder" referent="142">
             <Properties>
               <string name="Name">Progression</string>
             </Properties>
-            <Item class="ModuleScript" referent="134">
+            <Item class="ModuleScript" referent="143">
               <Properties>
                 <string name="Name">ProgressionService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -18620,7 +19378,7 @@ return ProgressionService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="135">
+            <Item class="ModuleScript" referent="144">
               <Properties>
                 <string name="Name">RegionGates</string>
                 <string name="Source"><![CDATA[--!strict
@@ -18679,7 +19437,7 @@ function RegionGates.build(janitor: Janitor.Janitor)
 		for _, sign in { -1, 1 } do
 			local veil = part(folder, "SandVeil", Vector3.new(2, HEIGHT, length),
 				origin * CFrame.new(0, HEIGHT / 2 - 10, sign * (GATE / 2 + 10 + length / 2)), Color3.fromRGB(214, 184, 130), Enum.Material.ForceField)
-			veil.Transparency = 0.35
+			veil.Transparency = 1
 			table.insert(list, veil)
 		end
 		local door = part(folder, "SealedDoor", Vector3.new(4, 39, GATE), origin * CFrame.new(0, 19, 0), Color3.fromRGB(116, 92, 66), Enum.Material.Slate)
@@ -18717,7 +19475,7 @@ return RegionGates
               </Properties>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="136">
+          <Item class="ModuleScript" referent="145">
             <Properties>
               <string name="Name">QuestService</string>
               <string name="Source"><![CDATA[--!strict
@@ -19212,10 +19970,7 @@ local function part(model: Model, name: string, size: Vector3, cframe: CFrame, c
 	return p
 end
 
-local function groundY(x: number, z: number): number
-	local hit = workspace:Raycast(Vector3.new(x, 60, z), Vector3.new(0, -200, 0))
-	return if hit then hit.Position.Y else 0
-end
+local groundY = require(script.Parent.Desolation.Walkable)
 
 -- One figure per NPC per spot; each client shows only the spot that is current for its player.
 local function buildNpc(folder: Folder, profile: DialogueTypes.NPCProfile, index: number)
@@ -19313,7 +20068,7 @@ function QuestService.Start()
 	end
 	for index, spot in StoryConfig.Brethren do
 		Hostile.spawn({id=if index==1 then "buried_legionary" else "tally_guard",x=spot.x,z=spot.z,
-			squad="brethren",slot=index},nil,BRETHREN[index])
+			squad="brethren",slot=index},groundY(spot.x,spot.z),BRETHREN[index])
 	end
 
 	CombatService.onDefeated(onDefeated)
@@ -19377,7 +20132,7 @@ return QuestService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="137">
+          <Item class="ModuleScript" referent="146">
             <Properties>
               <string name="Name">TerrainBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -19390,12 +20145,11 @@ local RegionDatabase = require(Shared.Data.RegionDatabase)
 local T = Config.Terrain
 local CHUNK = 256 -- studs
 
-type Pending = { x: number, z: number, region: RegionDatabase.Region }
 
 local TerrainBuilder = {}
 
 local function writeChunk(x0: number, z0: number, biome: RegionDatabase.Region)
-	local surface = (Enum.Material :: any)[biome.surface]
+	local surface: {{Enum.Material}} = {}
 	local bedrock = (Enum.Material :: any)[biome.bedrock]
 	local v = T.voxel
 	local n = CHUNK / v
@@ -19404,8 +20158,9 @@ local function writeChunk(x0: number, z0: number, biome: RegionDatabase.Region)
 	local heights: { { number } } = {}
 	for i = 1, n do
 		heights[i] = table.create(n, 0)
+		surface[i] = {}
 		for k = 1, n do
-			heights[i][k] = DuneMath.ground(x0 + (i - 0.5) * v, z0 + (k - 0.5) * v)
+			heights[i][k],surface[i][k] = DuneMath.surface(x0 + (i - 0.5) * v, z0 + (k - 0.5) * v)
 		end
 	end
 	for i = 1, n do
@@ -19415,7 +20170,7 @@ local function writeChunk(x0: number, z0: number, biome: RegionDatabase.Region)
 			local mat: { Enum.Material }, occ: { number } = {}, {}
 			for k = 1, n do
 				local fill = DuneMath.occupancy(heights[i][k], bottom)
-				mat[k] = if fill <= 0 then Enum.Material.Air elseif bottom < -8 then bedrock else surface
+				mat[k] = if fill <= 0 then Enum.Material.Air elseif bottom < -12 then bedrock else surface[i][k]
 				occ[k] = fill
 			end
 			materials[i][j], occupancy[i][j] = mat, occ
@@ -19425,53 +20180,18 @@ local function writeChunk(x0: number, z0: number, biome: RegionDatabase.Region)
 	workspace.Terrain:WriteVoxels(region, v, materials, occupancy)
 end
 
--- The four chunks around spawn are written before returning; the rest of the five regions follow.
+-- All Region 1 floor rays must see the finished terrain before interaction registration.
 function TerrainBuilder.Build()
-	local terrain = workspace.Terrain
-	terrain:SetMaterialColor(Enum.Material.Sandstone, Color3.fromRGB(168, 132, 88))
-	for _, region in RegionDatabase.List do
-		local c = region.surfaceColor
-		terrain:SetMaterialColor((Enum.Material :: any)[region.surface], Color3.fromRGB(c[1], c[2], c[3]))
-	end
-
-	local outer: { Pending } = {}
-	for _, region in RegionDatabase.List do
-		for x = region.minX, region.maxX - CHUNK, CHUNK do
-			for z = region.minZ, region.maxZ - CHUNK, CHUNK do
-				if x >= -CHUNK and x < CHUNK and z >= -CHUNK and z < CHUNK then
-					writeChunk(x, z, region)
-				else
-					table.insert(outer, { x = x, z = z, region = region })
-				end
-			end
-		end
-	end
-	-- nearest first, so the regions grow outward from the spawn
-	table.sort(outer, function(a: Pending, b: Pending)
-		return (a.x + CHUNK / 2) ^ 2 + (a.z + CHUNK / 2) ^ 2 < (b.x + CHUNK / 2) ^ 2 + (b.z + CHUNK / 2) ^ 2
-	end)
-	task.spawn(function()
-		for _, chunk in outer do
-			writeChunk(chunk.x, chunk.z, chunk.region)
-			task.wait()
-		end
-	end)
-
-	-- Invisible walls wherever a region side has no neighbour.
-	for _, region in RegionDatabase.List do
-		local width, depth = region.maxX - region.minX, region.maxZ - region.minZ
-		local cx, cz = region.minX + width / 2, region.minZ + depth / 2
-		for _, side in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
-			if not RegionDatabase.at(cx + side[1] * width, cz + side[2] * depth) then
-				local wall = Instance.new("Part")
-				wall.Name = "DesertEdge"
-				wall.Anchored = true
-				wall.Transparency = 1
-				wall.CanQuery = false
-				wall.Size = Vector3.new(if side[1] == 0 then width else 4, 200, if side[2] == 0 then depth else 4)
-				wall.CFrame = CFrame.new(cx + side[1] * width / 2, 80, cz + side[2] * depth / 2)
-				wall.Parent = workspace
-			end
+	local terrain=workspace.Terrain
+	terrain:SetMaterialColor(Enum.Material.Sandstone,Color3.fromRGB(159,100,71))
+	terrain:SetMaterialColor(Enum.Material.Sand,Color3.fromRGB(213,161,104))
+	terrain:SetMaterialColor(Enum.Material.Limestone,Color3.fromRGB(241,204,146))
+	terrain:SetMaterialColor(Enum.Material.Slate,Color3.fromRGB(83,84,94))
+	terrain:SetMaterialColor(Enum.Material.Salt,Color3.fromRGB(221,203,171))
+	local region=assert(RegionDatabase.get(RegionDatabase.Default))
+	for x=region.minX,region.maxX-CHUNK,CHUNK do
+		for z=region.minZ,region.maxZ-CHUNK,CHUNK do
+			writeChunk(x,z,region)
 		end
 	end
 end
@@ -19480,7 +20200,7 @@ return TerrainBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="138">
+          <Item class="ModuleScript" referent="147">
             <Properties>
               <string name="Name">ValidationService</string>
               <string name="Source"><![CDATA[--!strict
@@ -19558,7 +20278,7 @@ return ValidationService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="139">
+          <Item class="ModuleScript" referent="148">
             <Properties>
               <string name="Name">WardenService</string>
               <string name="Source"><![CDATA[--!strict
@@ -20039,7 +20759,7 @@ return WardenService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="140">
+          <Item class="ModuleScript" referent="149">
             <Properties>
               <string name="Name">WorldObjectService</string>
               <string name="Source"><![CDATA[--!strict
@@ -20087,10 +20807,7 @@ local function part(parent: Instance, name: string, size: Vector3, cframe: CFram
 	return p
 end
 
-local function groundY(x: number, z: number): number
-	local hit = workspace:Raycast(Vector3.new(x, 60, z), Vector3.new(0, -200, 0))
-	return if hit then hit.Position.Y else 0
-end
+local groundY = require(script.Parent.Desolation.Walkable)
 
 ---------------------------------------------------------------- fog gate
 
@@ -20343,11 +21060,11 @@ return WorldObjectService
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="141">
+        <Item class="Folder" referent="150">
           <Properties>
             <string name="Name">Vendor</string>
           </Properties>
-          <Item class="StringValue" referent="142">
+          <Item class="StringValue" referent="151">
             <Properties>
               <string name="Name">ProfileService.LICENSE</string>
               <string name="Value"><![CDATA[                                 Apache License
@@ -20554,7 +21271,7 @@ return WorldObjectService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="143">
+          <Item class="ModuleScript" referent="152">
             <Properties>
               <string name="Name">ProfileService</string>
               <string name="Source">-- local Madwork = _G.Madwork
@@ -22977,28 +23694,28 @@ return ProfileService</string>
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="144">
+  <Item class="StarterPlayer" referent="153">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <token name="DevTouchMovementMode">6</token>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="145">
+    <Item class="StarterPlayerScripts" referent="154">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="146">
+      <Item class="Folder" referent="155">
         <Properties>
           <string name="Name">Ozymandian</string>
         </Properties>
-        <Item class="Folder" referent="147">
+        <Item class="Folder" referent="156">
           <Properties>
             <string name="Name">Client</string>
           </Properties>
-          <Item class="Folder" referent="148">
+          <Item class="Folder" referent="157">
             <Properties>
               <string name="Name">Controllers</string>
             </Properties>
-            <Item class="ModuleScript" referent="149">
+            <Item class="ModuleScript" referent="158">
               <Properties>
                 <string name="Name">AnimationController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23345,7 +24062,7 @@ return AnimationController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="150">
+            <Item class="ModuleScript" referent="159">
               <Properties>
                 <string name="Name">AtmosphereController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23475,7 +24192,7 @@ return AtmosphereController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="151">
+            <Item class="ModuleScript" referent="160">
               <Properties>
                 <string name="Name">BossAnimator</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23617,7 +24334,7 @@ return BossAnimator
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="152">
+            <Item class="ModuleScript" referent="161">
               <Properties>
                 <string name="Name">CameraController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -23715,7 +24432,7 @@ return CameraController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="153">
+            <Item class="ModuleScript" referent="162">
               <Properties>
                 <string name="Name">CharacterController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -24140,7 +24857,7 @@ return CharacterController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="154">
+            <Item class="ModuleScript" referent="163">
               <Properties>
                 <string name="Name">CinematicController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -24482,7 +25199,7 @@ return CinematicController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="155">
+            <Item class="ModuleScript" referent="164">
               <Properties>
                 <string name="Name">CombatVFXController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -24888,7 +25605,7 @@ return CombatVFXController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="156">
+            <Item class="ModuleScript" referent="165">
               <Properties>
                 <string name="Name">DiscoveryController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25048,7 +25765,7 @@ return DiscoveryController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="157">
+            <Item class="ModuleScript" referent="166">
               <Properties>
                 <string name="Name">EndingController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25160,11 +25877,11 @@ return EndingController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="158">
+            <Item class="Folder" referent="167">
               <Properties>
                 <string name="Name">FX</string>
               </Properties>
-              <Item class="ModuleScript" referent="159">
+              <Item class="ModuleScript" referent="168">
                 <Properties>
                   <string name="Name">DesolationBossFX</string>
                   <string name="Source"><![CDATA[--!strict
@@ -25630,7 +26347,7 @@ return DesolationBossFX
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="160">
+            <Item class="ModuleScript" referent="169">
               <Properties>
                 <string name="Name">HudController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25873,7 +26590,7 @@ return HudController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="161">
+            <Item class="ModuleScript" referent="170">
               <Properties>
                 <string name="Name">InputController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25950,7 +26667,7 @@ return InputController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="162">
+            <Item class="ModuleScript" referent="171">
               <Properties>
                 <string name="Name">InteractionController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -26240,7 +26957,7 @@ return InteractionController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="163">
+            <Item class="ModuleScript" referent="172">
               <Properties>
                 <string name="Name">InventoryController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -26573,7 +27290,7 @@ return InventoryController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="164">
+            <Item class="ModuleScript" referent="173">
               <Properties>
                 <string name="Name">JournalGui</string>
                 <string name="Source"><![CDATA[--!strict
@@ -26712,7 +27429,7 @@ return JournalGui
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="165">
+            <Item class="ModuleScript" referent="174">
               <Properties>
                 <string name="Name">LockOnController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -27214,7 +27931,7 @@ return LockOnController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="166">
+            <Item class="ModuleScript" referent="175">
               <Properties>
                 <string name="Name">LockState</string>
                 <string name="Source"><![CDATA[--!strict
@@ -27278,6 +27995,8 @@ function LockState.enemies(): { Model }
 end
 
 function LockState.inCombatZone(position: Vector3): boolean
+	-- Private arenas are outside the public coordinates. Keep ranged controls visible while streaming in.
+	if Players.LocalPlayer:GetAttribute("OZ_Encounter") then return true end
 	local flat = Vector3.new(position.X - Config.Arena.x, 0, position.Z - Config.Arena.z)
 	if Release.legacyCourt and flat.Magnitude <= Config.Arena.radius + Config.CombatZone.courtMargin then
 		return true
@@ -27301,7 +28020,7 @@ return LockState
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="167">
+            <Item class="ModuleScript" referent="176">
               <Properties>
                 <string name="Name">LoreController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -27468,7 +28187,7 @@ return LoreController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="168">
+            <Item class="ModuleScript" referent="177">
               <Properties>
                 <string name="Name">MobileHUDController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -27491,6 +28210,11 @@ local LockState = require(script.Parent.LockState)
 local InteractionController = require(script.Parent.InteractionController)
 local MenuController = require(script.Parent.UI.MenuController)
 
+local SHORT_ACTIONS: { [string]: string } = {
+	["Gather at fog"] = "READY",
+	["Raise gate"] = "OPEN",
+	["Recover relic"] = "LOOT",
+}
 local IDLE = Color3.fromRGB(40, 32, 22)
 local ACTIVE = Color3.fromRGB(150, 104, 40)
 
@@ -27535,6 +28259,7 @@ local function make(parent: Instance, text: string, size: UDim2, position: UDim2
 	b.Text = text
 	b.Font = Enum.Font.GothamBold
 	b.TextSize = 13
+	b.TextWrapped = true
 	b.TextColor3 = Color3.fromRGB(244, 226, 190)
 	b.BackgroundColor3 = IDLE
 	b.BackgroundTransparency = 0.25
@@ -27603,7 +28328,7 @@ local function actions(id: string): () -> (() -> ())?
 	end
 end
 
-local function buildTouch(gui: ScreenGui)
+local function buildTouch(gui: ScreenGui): Frame
 	-- zero-sized anchor in the bottom-right corner; its UIScale sizes the whole cluster
 	local cluster = Instance.new("Frame")
 	cluster.Position = UDim2.fromScale(1, 1)
@@ -27632,6 +28357,7 @@ local function buildTouch(gui: ScreenGui)
 	if camera then
 		janitor:Add(camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize))
 	end
+	return cluster
 end
 
 local function update()
@@ -27649,7 +28375,7 @@ local function update()
 		and player:GetAttribute("OZ_Unlock_airDash") then "DASH" else "ROLL"
 	local verb = InteractionController.current()
 	buttons.Examine.Visible = verb ~= nil
-	buttons.Examine.Text = if verb then string.upper(verb) else ""
+	buttons.Examine.Text = if verb then SHORT_ACTIONS[verb] or string.upper(verb) else ""
 	buttons.Lock.BackgroundColor3 = if LockOnController.isLocked() then ACTIVE else IDLE
 
 	-- we draw our own jump button, so hide the built-in one
@@ -27685,17 +28411,26 @@ function MobileHUDController.Start()
 		InventoryController.toggle()
 	end))
 
-	if not touch then
-		return
+	local cluster:Frame?=nil
+	local function sync()
+		local active=UserInputService.TouchEnabled
+		book.Text=if active then "JOURNAL" else "JOURNAL [J]"
+		gear.Text=if active then "GEAR" else "GEAR [I]"
+		book.Size=UDim2.fromOffset(if active then 76 else 104,40)
+		gear.Size=UDim2.fromOffset(if active then 60 else 104,40)
+		book.Position=if active then UDim2.fromOffset(112,66) else UDim2.new(1,-62,0,82)
+		gear.Position=if active then UDim2.fromOffset(38,66) else UDim2.new(1,-174,0,82)
+		if active and not cluster then cluster=buildTouch(gui) end
+		if cluster then cluster.Visible=active end
 	end
+	sync()
+	janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(sync))
 	pcall(function()
 		local effect = Instance.new("HapticEffect")
 		effect.Type = Enum.HapticEffectType.UIClick
 		effect.Parent = workspace
 		haptic = janitor:Add(effect)
 	end)
-	buildTouch(gui)
-
 	janitor:Add(UserInputService.InputEnded:Connect(function(input)
 		local up = held[input]
 		if up then
@@ -27705,9 +28440,11 @@ function MobileHUDController.Start()
 	end))
 	janitor:Add(player.CharacterAdded:Connect(function()
 		sprinting = false
-		buttons.Sprint.BackgroundColor3 = IDLE
+		if buttons.Sprint then buttons.Sprint.BackgroundColor3 = IDLE end
 	end))
-	janitor:Add(RunService.Heartbeat:Connect(update))
+	janitor:Add(RunService.Heartbeat:Connect(function()
+		if cluster and cluster.Visible then update() end
+	end))
 end
 
 function MobileHUDController.Destroy()
@@ -27718,11 +28455,11 @@ return MobileHUDController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="169">
+            <Item class="Folder" referent="178">
               <Properties>
                 <string name="Name">OpenWorld</string>
               </Properties>
-              <Item class="ModuleScript" referent="170">
+              <Item class="ModuleScript" referent="179">
                 <Properties>
                   <string name="Name">BiomeClientController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27942,6 +28679,7 @@ local function enter(id: string)
 	titleCard(id)
 end
 
+local windMix=1
 local function update(dt: number)
 	local camera = workspace.CurrentCamera
 	local id = WeatherClient.regionId()
@@ -27980,9 +28718,14 @@ local function update(dt: number)
 	local particleShare = if regionId == "" then 1 else t
 	incoming.emitter.Rate = incoming.rate * n.particleScale * density * particleShare
 	outgoing.emitter.Rate = outgoing.rate * density * (1 - particleShare)
-	incoming.loop.Volume = incoming.volume * share
+	-- Existing bundled wind fades to a low draft in the archive, rises over the exposed dunes.
+	local district=player:GetAttribute("OZ_District")
+	local vaulted=position and position.X>=-135 and position.X<=-49 and position.Z>=275 and position.Z<=385 and position.Y<0
+	local level=if vaulted then 0.16 elseif district=="Bone Dunes" then 1.3 elseif district=="Glass Ravines" then 0.75 else 1
+	windMix+=(level-windMix)*math.min(1,dt*2.4)
+	incoming.loop.Volume = incoming.volume * share * windMix
 	outgoing.loop.Volume = outgoing.volume * (1 - t)
-	windLoop.Volume = n.wind
+	windLoop.Volume = n.wind * math.min(1,windMix)
 
 	-- heat distortion: Roblox has no refraction, so breathe the blur and depth of field
 	local wobble = (math.sin(os.clock() * 5.3) + math.sin(os.clock() * 8.9)) * 0.5
@@ -28142,7 +28885,7 @@ return BiomeClientController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="171">
+              <Item class="ModuleScript" referent="180">
                 <Properties>
                   <string name="Name">FieldBossController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -28267,7 +29010,7 @@ return FieldBossController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="172">
+              <Item class="ModuleScript" referent="181">
                 <Properties>
                   <string name="Name">WeatherClientController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -28488,10 +29231,16 @@ function WeatherClientController.Init()
 		t.Parent = gui
 		return t
 	end
-	-- touch screens show the story boss bar at the top, so the read-out sits below it there
-	local top = if UserInputService.TouchEnabled then 132 else 46
+	local top = 46
 	label = text(top, 15, PARCHMENT)
 	meters = text(top + 18, 15, Color3.fromRGB(240, 150, 110))
+	local function layout()
+		local inArena = player:GetAttribute("OZ_Encounter") ~= nil
+		label.Visible = not inArena
+		meters.Position = UDim2.fromScale(0.5, 0) + UDim2.fromOffset(0, if inArena then 100 else top + 18)
+	end
+	layout()
+	janitor:Add(player:GetAttributeChangedSignal("OZ_Encounter"):Connect(layout))
 	gui.Parent = player:WaitForChild("PlayerGui")
 end
 
@@ -28523,7 +29272,7 @@ return WeatherClientController
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="173">
+            <Item class="ModuleScript" referent="182">
               <Properties>
                 <string name="Name">ProfileController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -28606,7 +29355,7 @@ return ProfileController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="174">
+            <Item class="ModuleScript" referent="183">
               <Properties>
                 <string name="Name">ScopeController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -28676,7 +29425,7 @@ return Scope
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="175">
+            <Item class="ModuleScript" referent="184">
               <Properties>
                 <string name="Name">SoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -28796,7 +29545,7 @@ return SoundController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="176">
+            <Item class="ModuleScript" referent="185">
               <Properties>
                 <string name="Name">TargetLockController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -29135,11 +29884,11 @@ return TargetLockController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="177">
+            <Item class="Folder" referent="186">
               <Properties>
                 <string name="Name">UI</string>
               </Properties>
-              <Item class="ModuleScript" referent="178">
+              <Item class="ModuleScript" referent="187">
                 <Properties>
                   <string name="Name">BossHUDController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -29384,6 +30133,9 @@ function BossHUDController.Init()
 
 	panel = frame(gui, UDim2.new(), UDim2.new(), INK, 1)
 	scale = HUDLayout.apply(panel, "Boss", UserInputService.TouchEnabled)
+	janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(function()
+		HUDLayout.position(panel,"Boss",UserInputService.TouchEnabled)
+	end))
 	panel.Visible = false
 	title = label(panel, UDim2.fromOffset(0, 6), UDim2.new(0.65, 0, 0, 22), 20, PARCHMENT)
 	title.TextScaled = true
@@ -29450,7 +30202,7 @@ return BossHUDController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="179">
+              <Item class="ModuleScript" referent="188">
                 <Properties>
                   <string name="Name">CharacterSelect</string>
                   <string name="Source"><![CDATA[--!strict
@@ -29689,7 +30441,7 @@ return Select
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="180">
+              <Item class="ModuleScript" referent="189">
                 <Properties>
                   <string name="Name">CompassController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -29965,7 +30717,7 @@ return CompassController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="181">
+              <Item class="ModuleScript" referent="190">
                 <Properties>
                   <string name="Name">CreditsRollUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -30109,7 +30861,7 @@ return CreditsRollUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="182">
+              <Item class="ModuleScript" referent="191">
                 <Properties>
                   <string name="Name">DialogueUIController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -30375,7 +31127,7 @@ return DialogueUIController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="183">
+              <Item class="ModuleScript" referent="192">
                 <Properties>
                   <string name="Name">FirstSteps</string>
                   <string name="Source"><![CDATA[--!strict
@@ -30454,7 +31206,11 @@ local function nextStep(data: Types.ProfileData): (string, string, Vector3?)
 	elseif data.Progression.bossesDefeated.ankh_vor then
 		return "The Gates of Dust", "Defeat Khem-Ra to learn the air dash", gate
 	end
-	if not seen["Monolith:Threshold"] and not seen["Monolith:CourtGate"] and not seen["Monolith:Pilgrim"] then
+	local kindled=false
+	for _,site in Progression.Monoliths do
+		if Release.monolith(site.id) and seen["Monolith:"..site.id] then kindled=true break end
+	end
+	if not kindled then
 		return "Kindle the Threshold", "Follow ★ and hold " .. instruction("E", "REST", "X"), shrine
 	end
 	if not seen.Pedestal and not seen["Loot:spear"] and (player:GetAttribute("OzStanzas") or 0) == 0 then
@@ -30504,7 +31260,7 @@ local function update()
 	title.Text, hint.Text = heading, detail
 	local width = camera.ViewportSize.X
 	card.Size = UDim2.fromOffset(math.clamp(width * 0.34, 202, 320), 54)
-	card.Position = UDim2.new(0.5, 0, 0, if width < 1020 then 86 else 49)
+	card.Position = UDim2.new(0.5, 0, 0, if width < 1020 then 92 else 49)
 	gui.Enabled = true
 end
 
@@ -30564,7 +31320,7 @@ return FirstSteps
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="184">
+              <Item class="ModuleScript" referent="193">
                 <Properties>
                   <string name="Name">HUDController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -30904,6 +31660,19 @@ function HudController.Init()
 	essenceLabel.TextXAlignment = Enum.TextXAlignment.Right
 
 	local equipment = panel("Equipment", isTouch)
+	local function layout()
+		local touch=UserInputService.TouchEnabled
+		HUDLayout.position(essence,"Essence",touch)
+		HUDLayout.position(vitals,"Vitals",touch)
+		HUDLayout.position(equipment,"Equipment",touch)
+		-- On compact touch screens the action cluster already labels the equipped actions.
+		local camera=workspace.CurrentCamera
+		equipment.Visible=not touch or (camera~=nil and camera.ViewportSize.Y>=550)
+	end
+	layout()
+	janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(layout))
+	local camera=workspace.CurrentCamera
+	if camera then janitor:Add(camera:GetPropertyChangedSignal("ViewportSize"):Connect(layout)) end
 	local art, guard = slot(equipment, "Art", 71, 0), slot(equipment, "Secondary", 0, 62)
 	local strike, heal = slot(equipment, "Primary", 142, 62), slot(equipment, "Consumable", 71, 124)
 	local function labels()
@@ -30961,6 +31730,7 @@ function HudController.Start()
 	local camera = workspace.CurrentCamera
 	if camera then
 		janitor:Add(camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize))
+		janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(resize))
 	end
 	-- The first snapshot may have been sent before this connection existed.
 	janitor:Add(task.spawn(function()
@@ -30979,7 +31749,7 @@ return HudController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="185">
+              <Item class="ModuleScript" referent="194">
                 <Properties>
                   <string name="Name">HUDLayout</string>
                   <string name="Source"><![CDATA[--!strict
@@ -30999,9 +31769,9 @@ local desktop: { [string]: Place } = {
 
 local touch: { [string]: Place } = {
 	Vitals = { anchor = { 0, 0 }, position = { 0, 12, 0, 10 }, size = { 340, 96 } },
-	Essence = { anchor = { 1, 0 }, position = { 1, -12, 0, 10 }, size = { 210, 40 } },
+	Essence = { anchor = { 0, 0 }, position = { 0, 4, 0, 88 }, size = { 210, 40 } },
 	Equipment = { anchor = { 0, 0 }, position = { 0, 12, 0, 104 }, size = { 210, 186 } },
-	Boss = { anchor = { 0.5, 0 }, position = { 0.5, 0, 0, 48 }, size = { 420, 64 } },
+	Boss = { anchor = { 0.5, 0 }, position = { 0.5, 0, 0, 108 }, size = { 390, 64 } },
 	Posture = { anchor = { 0.5, 0 }, position = { 0.5, 0, 0, 118 }, size = { 240, 6 } },
 }
 
@@ -31016,11 +31786,15 @@ function HUDLayout.scale(width: number, height: number, isTouch: boolean): numbe
 end
 
 -- Positions an element and returns the UIScale that keeps it proportionate.
-function HUDLayout.apply(element: GuiObject, name: string, isTouch: boolean): UIScale
+function HUDLayout.position(element: GuiObject, name: string, isTouch: boolean)
 	local spot = HUDLayout.place(name, isTouch)
 	element.AnchorPoint = Vector2.new(spot.anchor[1], spot.anchor[2])
 	element.Position = UDim2.new(spot.position[1], spot.position[2], spot.position[3], spot.position[4])
 	element.Size = UDim2.fromOffset(spot.size[1], spot.size[2])
+end
+
+function HUDLayout.apply(element: GuiObject, name: string, isTouch: boolean): UIScale
+	HUDLayout.position(element,name,isTouch)
 	local scale = Instance.new("UIScale")
 	scale.Parent = element
 	return scale
@@ -31030,7 +31804,7 @@ return HUDLayout
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="186">
+              <Item class="ModuleScript" referent="195">
                 <Properties>
                   <string name="Name">ItemInspectUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -31361,7 +32135,7 @@ return ItemInspectUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="187">
+              <Item class="ModuleScript" referent="196">
                 <Properties>
                   <string name="Name">MenuController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -31833,7 +32607,7 @@ return MenuController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="188">
+              <Item class="ModuleScript" referent="197">
                 <Properties>
                   <string name="Name">PartyPrompt</string>
                   <string name="Source"><![CDATA[--!strict
@@ -31924,7 +32698,7 @@ return Prompt
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="189">
+              <Item class="ModuleScript" referent="198">
                 <Properties>
                   <string name="Name">SkillPalette</string>
                   <string name="Source"><![CDATA[--!strict
@@ -31996,6 +32770,8 @@ function Palette.mount(janitor:any)
 	end
 	for i=1,4 do
 		local b=button(-250+((i-1)%2)*125,58+math.floor((i-1)/2)*54,121)
+		b.AnchorPoint=Vector2.new(0.5,0)
+		b.Position=UDim2.new(0.5,if i%2==1 then -63 else 63,0,90+math.floor((i-1)/2)*54)
 		choices[i]=b
 		b.Activated:Connect(function() selected,expanded=i,false end)
 	end
@@ -32068,7 +32844,7 @@ return Palette
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="190">
+              <Item class="ModuleScript" referent="199">
                 <Properties>
                   <string name="Name">StoryKit</string>
                   <string name="Source"><![CDATA[--!strict
@@ -32214,12 +32990,11 @@ return StoryKit
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="191">
+              <Item class="ModuleScript" referent="200">
                 <Properties>
                   <string name="Name">WorldMapController</string>
                   <string name="Source"><![CDATA[--!strict
--- The parchment world map (N, gamepad Select, or the MAP button): five art plates laid out as they
--- lie in the world, fog over undiscovered regions, beacons, and fast travel between monoliths.
+-- Region 1 parchment. Projection and beacon inversion share the release extent.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -32228,6 +33003,9 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Regions = require(Shared.Data.RegionDatabase)
+local Release = require(Shared.Config.ReleaseContent)
+local Routes = require(Shared.World.WastesRoutes)
+local extent = require(Shared.Config.WorldConfig).Terrain.half
 local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local SpatialMath = require(Shared.World.SpatialMath)
@@ -32261,8 +33039,8 @@ local WorldMapController = {}
 
 -- World (x, z) to map scale, north (-Z) up.
 function WorldMapController.project(x: number, z: number): (number, number)
-	local span = Regions.Extent * 2
-	return (x + Regions.Extent) / span, (z + Regions.Extent) / span
+	local span = extent * 2
+	return (x + extent) / span, (z + extent) / span
 end
 
 local function frame(parent: Instance, x: number, y: number, w: number, h: number, color: Color3, rotation: number?): Frame
@@ -32311,13 +33089,26 @@ end
 -- The five plates are drawn from shapes, so they need no uploaded images.
 local art: { [string]: (Frame) -> () } = {
 	Region1_Desolation = function(plate)
-		for i = 0, 5 do
-			local x, y = 0.15 + (i * 0.37) % 0.75, 0.22 + i * 0.12
-			local dune = frame(plate, x, y, 0.34, 0.035, Color3.fromRGB(150, 106, 58), if i % 2 == 0 then -7 else 5)
-			round(dune, 0.5)
+		for _,route in Routes.lines do
+			for i=2,#route-2,2 do
+				local x,z,dx,dz=route[i],route[i+1],route[i+2]-route[i],route[i+3]-route[i+1]
+				local u,w=WorldMapController.project(x+dx/2,z+dz/2)
+				local path=frame(plate,u,w,(math.sqrt(dx*dx+dz*dz)+3)/(extent*2),route[1]/1650,
+					Color3.fromRGB(120,78,52),math.deg(math.atan2(dz,dx)))
+				path.BackgroundTransparency=if route[1]<7 then 0.64 else 0.28
+			end
 		end
-		frame(plate, 0.34, 0.46, 0.035, 0.18, INK, -6)
-		frame(plate, 0.41, 0.47, 0.035, 0.15, INK, 4)
+		for _,point in {{-210,-99,"Colossi"},{-365,142,"Bones"},{-430,-64,"Canal"},{0,-277,"Court"},
+			{262,-22,"Gates"},{34,87,"Camp"},{-75,325,"Sanctum"},{220,293,"Glass"}} do
+			local u,w=WorldMapController.project(point[1] :: number,point[2] :: number)
+			text(plate,point[3] :: string,u,w,0.16,0.042,INK)
+		end
+		for _,arena in require(Shared.Config.WorldConfig).BossArenas do
+			local u,w=WorldMapController.project(arena.x,arena.z)
+			local ring=frame(plate,u,w,arena.radius/extent,arena.radius/extent,Color3.fromRGB(150,77,48))
+			ring.BackgroundTransparency=0.68
+			round(ring,0.5)
+		end
 	end,
 	Region2_Gardens = function(plate)
 		for i = 0, 11 do
@@ -32387,7 +33178,7 @@ local function pin(x: number, z: number, glyph: string, caption: string, color: 
 	note.Size = UDim2.fromOffset(150, 14)
 	note.BackgroundTransparency = 1
 	note.Font = Enum.Font.Garamond
-	note.Text = caption
+	note.Text = if UserInputService.TouchEnabled then "" else caption
 	note.TextSize = 12
 	note.TextColor3 = Color3.fromRGB(244, 232, 206)
 	note.TextStrokeTransparency = 0.25
@@ -32401,6 +33192,7 @@ end
 function WorldMapController.refresh()
 	markers:Cleanup()
 	for _, region in Regions.List do
+		if not Release.region(region.id) then continue end
 		local fog = fogs[region.id]
 		local known = Compass.discovered(region.id)
 		if known and not unveiled[region.id] then
@@ -32425,7 +33217,7 @@ function WorldMapController.refresh()
 		if poi.kind == "Monolith" then
 			pin(poi.x, poi.z, "◆", poi.title, Color3.fromRGB(255, 190, 80), function()
 				destination = poi.id
-				promptText.Text = `Travel to {poi.title}?\nThe world will reset as you rest.`
+				promptText.Text = `Travel to {poi.title}?\nYou will rest on arrival.`
 				prompt.Visible = true
 			end)
 		elseif poi.kind == "Beacon" then
@@ -32522,8 +33314,12 @@ function WorldMapController.Init()
 	gui = janitor:Add(Instance.new("ScreenGui"))
 	gui.Name = "OzWorldMap"
 	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 5
+	gui.DisplayOrder = 10
 	gui.Enabled = false
+
+	local backdrop = frame(gui, 0.5, 0.5, 1, 1, INK)
+	backdrop.BackgroundTransparency = 0.16
+	backdrop.Active = true
 
 	local sheet = Instance.new("Frame")
 	sheet.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -32544,6 +33340,7 @@ function WorldMapController.Init()
 	table.clear(fogs)
 	table.clear(unveiled)
 	for _, region in Regions.List do
+		if not Release.region(region.id) then continue end
 		local u0, v0 = WorldMapController.project(region.minX, region.minZ)
 		local u1, v1 = WorldMapController.project(region.maxX, region.maxZ)
 		local plate = frame(map, (u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0, PLATE_COLOR[region.id])
@@ -32553,15 +33350,14 @@ function WorldMapController.Init()
 		edge.Thickness = 2
 		edge.Parent = plate
 		art[region.id](plate)
-		text(plate, region.displayName, 0.5, 0.09, 0.9, 0.13,
-			if region.id == "Region1_Desolation" or region.id == "Region3_Forges" then INK else Color3.fromRGB(240, 222, 180))
+		text(plate, region.displayName, 0.5, 0.05, 0.55, 0.05, INK)
 		local fog = frame(plate, 0.5, 0.5, 1, 1, FOG)
 		fog.ZIndex = 4
 		text(fog, "UNCHARTED", 0.5, 0.5, 0.8, 0.12, INK).ZIndex = 5
 		fogs[region.id] = fog
 	end
 	text(sheet, "N\n▲", 0.9, 0.13, 0.08, 0.1, INK)
-	text(sheet, "Click a monolith to travel. Click open ground to set a beacon.", 0.18, 0.86, 0.26, 0.1, INK)
+	text(sheet, "Select a monolith to travel or a trail to mark it.", 0.18, 0.86, 0.26, 0.1, INK)
 
 	arrow = text(map, "▲", 0.5, 0.5, 0.035, 0.035, Color3.fromRGB(255, 255, 255))
 	arrow.TextStrokeTransparency = 0
@@ -32591,14 +33387,17 @@ function WorldMapController.Init()
 		local size = map.AbsoluteSize
 		local u = (point.X - map.AbsolutePosition.X) / size.X
 		local v = (point.Y - map.AbsolutePosition.Y) / size.Y
-		local x, z = (u * 2 - 1) * Regions.Extent, (v * 2 - 1) * Regions.Extent
-		if Regions.at(x, z) then
+		local x, z = (u * 2 - 1) * extent, (v * 2 - 1) * extent
+		if Release.contains(x,z) then
 			Compass.addBeacon(x, z)
 			WorldMapController.refresh()
 		end
 	end))
 
 	prompt = frame(sheet, 0.5, 0.5, 0.5, 0.22, Color3.fromRGB(232, 214, 170))
+	local readable = Instance.new("UISizeConstraint")
+	readable.MinSize = Vector2.new(228, 156)
+	readable.Parent = prompt
 	prompt.ZIndex = 10
 	prompt.Active = true
 	prompt.Visible = false
@@ -32624,10 +33423,19 @@ function WorldMapController.Init()
 	hud.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	local open = button(hud, if touch then "MAP" else "MAP [N]", UDim2.new(1, -286, 0, 60), UDim2.fromOffset(104, 40))
 	janitor:Add(open.Activated:Connect(WorldMapController.toggle))
-	if touch then
-		local mark = button(hud, "MARK", UDim2.new(1, -62, 0, 108), UDim2.fromOffset(104, 40))
-		janitor:Add(mark.Activated:Connect(Compass.mark))
+	local mark = button(hud, "MARK", UDim2.fromOffset(252,66), UDim2.fromOffset(62,40))
+	janitor:Add(mark.Activated:Connect(Compass.mark))
+	local function layout()
+		mark.Visible=UserInputService.TouchEnabled
+		open.Text=if mark.Visible then "MAP" else "MAP [N]"
+		open.Position=if mark.Visible then UDim2.fromOffset(185,66) else UDim2.new(1,-286,0,82)
+		open.Size=UDim2.fromOffset(if mark.Visible then 58 else 104,40)
 	end
+	layout()
+	janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(layout))
+	local function visibility() hud.Enabled=not player:GetAttribute("OZ_Encounter") end
+	visibility()
+	janitor:Add(player:GetAttributeChangedSignal("OZ_Encounter"):Connect(visibility))
 	hud.Parent = player:WaitForChild("PlayerGui")
 end
 
@@ -32655,7 +33463,7 @@ return WorldMapController
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="192">
+            <Item class="ModuleScript" referent="201">
               <Properties>
                 <string name="Name">VFXSoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -33242,7 +34050,7 @@ return VFXSoundController
               </Properties>
             </Item>
           </Item>
-          <Item class="LocalScript" referent="193">
+          <Item class="LocalScript" referent="202">
             <Properties>
               <string name="Name">Main</string>
               <string name="Source"><![CDATA[--!strict
@@ -33318,7 +34126,7 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="194">
+  <Item class="Workspace" referent="203">
     <Properties>
       <string name="Name">Workspace</string>
       <BinaryString name="AttributesSerialize">AgAAABUAAABPWl9PcGVuVW5idWlsdFJlZ2lvbnMDABMAAABPWl9VbmxvY2tBbGxSZWdpb25zAwA=</BinaryString>
@@ -33327,7 +34135,7 @@ end)
       <int name="StreamingMinRadius">192</int>
       <int name="StreamingTargetRadius">640</int>
     </Properties>
-    <Item class="SpawnLocation" referent="195">
+    <Item class="SpawnLocation" referent="204">
       <Properties>
         <string name="Name">SpawnLocation</string>
         <bool name="Anchored">true</bool>

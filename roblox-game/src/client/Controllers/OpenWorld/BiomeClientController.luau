@@ -215,6 +215,7 @@ local function enter(id: string)
 	titleCard(id)
 end
 
+local windMix=1
 local function update(dt: number)
 	local camera = workspace.CurrentCamera
 	local id = WeatherClient.regionId()
@@ -253,9 +254,14 @@ local function update(dt: number)
 	local particleShare = if regionId == "" then 1 else t
 	incoming.emitter.Rate = incoming.rate * n.particleScale * density * particleShare
 	outgoing.emitter.Rate = outgoing.rate * density * (1 - particleShare)
-	incoming.loop.Volume = incoming.volume * share
+	-- Existing bundled wind fades to a low draft in the archive, rises over the exposed dunes.
+	local district=player:GetAttribute("OZ_District")
+	local vaulted=position and position.X>=-135 and position.X<=-49 and position.Z>=275 and position.Z<=385 and position.Y<0
+	local level=if vaulted then 0.16 elseif district=="Bone Dunes" then 1.3 elseif district=="Glass Ravines" then 0.75 else 1
+	windMix+=(level-windMix)*math.min(1,dt*2.4)
+	incoming.loop.Volume = incoming.volume * share * windMix
 	outgoing.loop.Volume = outgoing.volume * (1 - t)
-	windLoop.Volume = n.wind
+	windLoop.Volume = n.wind * math.min(1,windMix)
 
 	-- heat distortion: Roblox has no refraction, so breathe the blur and depth of field
 	local wobble = (math.sin(os.clock() * 5.3) + math.sin(os.clock() * 8.9)) * 0.5

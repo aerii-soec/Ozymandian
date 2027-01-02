@@ -1,0 +1,14 @@
+# Effect specification
+- Effect ID / ability / tier:
+- Gameplay contract (range, shape, active interval, server events):
+- Visual identity (silhouette, palette, material, motif):
+- References and asset provenance:
+- Timeline (anticipation, release, travel, impact, tail):
+- Layer table (asset, attachment, timing, lifetime, motion, quality priority):
+- Animation markers and fallback:
+- Projectile prediction/reconciliation if applicable:
+- Cancellation and cleanup:
+- Low/medium/high/ultra variants; mandatory telegraph:
+- Accessibility and camera feedback:
+- Test scene, device, baseline and measured results:
+- Missing assets / unverified assumptions:

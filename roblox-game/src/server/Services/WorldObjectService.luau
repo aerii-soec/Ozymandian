@@ -43,10 +43,7 @@ local function part(parent: Instance, name: string, size: Vector3, cframe: CFram
 	return p
 end
 
-local function groundY(x: number, z: number): number
-	local hit = workspace:Raycast(Vector3.new(x, 60, z), Vector3.new(0, -200, 0))
-	return if hit then hit.Position.Y else 0
-end
+local groundY = require(script.Parent.Desolation.Walkable)
 
 ---------------------------------------------------------------- fog gate
 

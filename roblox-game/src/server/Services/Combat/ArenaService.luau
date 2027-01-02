@@ -54,10 +54,11 @@ local function gatePart(name: string, at: CFrame, color: Color3, material: Enum.
 end
 
 local function build(definition:Definition,scope:string?):any
-	local folder=Instance.new("Folder")
+	local folder=Instance.new("Model")
 	folder.Name=scope or definition.id
+	-- Deliver the floor and perimeter together on distant, same-server party warps.
+	folder.ModelStreamingMode=Enum.ModelStreamingMode.Atomic
 	folder:SetAttribute("OZ_Encounter",scope)
-	folder.Parent=workspace
 	local center, radius, entrance = definition.center, definition.radius, definition.entrance
 
 	local function rimAt(direction: Vector3, height: number): CFrame
@@ -110,6 +111,7 @@ local function build(definition:Definition,scope:string?):any
 		floor.Position=center-Vector3.yAxis*3
 		floor.Parent=folder
 	end
+	folder.Parent=workspace
 	return {definition=definition,arena=arena,folder=folder,gate=gate,participants=participants,scope=scope}
 end
 

@@ -67,6 +67,8 @@ function Palette.mount(janitor:any)
 	end
 	for i=1,4 do
 		local b=button(-250+((i-1)%2)*125,58+math.floor((i-1)/2)*54,121)
+		b.AnchorPoint=Vector2.new(0.5,0)
+		b.Position=UDim2.new(0.5,if i%2==1 then -63 else 63,0,90+math.floor((i-1)/2)*54)
 		choices[i]=b
 		b.Activated:Connect(function() selected,expanded=i,false end)
 	end

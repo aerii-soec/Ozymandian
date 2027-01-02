@@ -490,10 +490,7 @@ local function part(model: Model, name: string, size: Vector3, cframe: CFrame, c
 	return p
 end
 
-local function groundY(x: number, z: number): number
-	local hit = workspace:Raycast(Vector3.new(x, 60, z), Vector3.new(0, -200, 0))
-	return if hit then hit.Position.Y else 0
-end
+local groundY = require(script.Parent.Desolation.Walkable)
 
 -- One figure per NPC per spot; each client shows only the spot that is current for its player.
 local function buildNpc(folder: Folder, profile: DialogueTypes.NPCProfile, index: number)
@@ -591,7 +588,7 @@ function QuestService.Start()
 	end
 	for index, spot in StoryConfig.Brethren do
 		Hostile.spawn({id=if index==1 then "buried_legionary" else "tally_guard",x=spot.x,z=spot.z,
-			squad="brethren",slot=index},nil,BRETHREN[index])
+			squad="brethren",slot=index},groundY(spot.x,spot.z),BRETHREN[index])
 	end
 
 	CombatService.onDefeated(onDefeated)

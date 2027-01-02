@@ -5,44 +5,69 @@ local Config = require(script.Parent.Parent.Config.WorldConfig)
 local DuneMath = {}
 
 local flats = Config.flats()
+local Routes = require(script.Parent.WastesRoutes)
 
 local function smooth(t: number): number
 	t = math.clamp(t, 0, 1)
 	return t * t * (3 - 2 * t)
 end
 
--- 0 on level ground, 1 in open desert.
-function DuneMath.mask(x: number, z: number): number
-	local m = 1
-	for _, f in flats do
-		local d = math.sqrt((x - f[1]) ^ 2 + (z - f[2]) ^ 2)
-		m = math.min(m, smooth((d - f[3]) / Config.Blend))
+local function mask(x:number,z:number,d:number):number
+	local reach=math.min(d,math.max(math.abs(x-218)-45,math.abs(z-62)-56),
+		math.max(math.abs(x+92)-55,math.abs(z-330)-100),
+		math.max(math.abs(x-142)-10,math.abs(z+227)-86),
+		math.max(math.abs(x-132)-56,math.abs(z-257)-6),
+		math.max(math.abs(x-184)-38,math.abs(z-324)-14),
+		math.max(math.abs(x)-48,math.abs(z+135)-64),
+		math.max(math.abs(x-142)-7,math.abs(z+70)-24))
+	if reach<=0 then return 0 end
+	for _,f in flats do
+		local a,b=math.abs(x-f[1]),math.abs(z-f[2])
+		if math.max(a,b)<f[3]+reach then
+			reach=math.min(reach,math.sqrt(a*a+b*b)-f[3])
+			if reach<=0 then return 0 end
+		end
 	end
-	return m
+	return smooth(reach/Config.Blend)
+end
+function DuneMath.mask(x:number,z:number):number
+	return mask(x,z,Routes.distance(x,z))
 end
 
-function DuneMath.height(x: number, z: number): number
-	local t = Config.Terrain
-	-- Long ridges running roughly across the wind, warped so they meander.
-	local warp = math.noise(x / 140, z / 140, t.seed) * 38
-	local ridge = 1 - math.abs(math.noise((x + warp) / 95, (z + warp * 0.5) / 190, t.seed + 5)) * 1.8
-	ridge = math.clamp(ridge, 0, 1) ^ 2
-	local swell = math.noise(x / 260, z / 260, t.seed + 11) + 0.5
-	local ripple = math.noise(x / 28, z / 28, t.seed + 23) * 1.2
-	local h = ridge * t.height * math.clamp(0.45 + swell * 0.6, 0.2, 1) + ripple
-	return math.max(0, h) * DuneMath.mask(x, z)
+-- Ochre mesas on the perimeter, stratified ravine walls and wind-scoured bowls.
+function DuneMath.height(x:number,z:number,distance:number?):number
+	local m=mask(x,z,distance or Routes.distance(x,z))
+	if m==0 then return 0 end
+	local warp=math.noise(x/123,z/142,13.7)*36
+	local ridge=1-math.min(1,math.abs(math.noise((x+warp)/76,z/122,18.7))*2)
+	local rock=math.noise(x/42,z/46,8)*4
+	local edge=smooth((math.max(math.abs(x),math.abs(z))-433)/58)
+	local base=4+ridge^2*13+rock
+	if (x>76 and z>170) or (x< -200 and z< -70) or z< -248 then
+		base=5+smooth((ridge-0.34)*3)*14+rock
+	end
+	return math.max(0,math.min(22,base)+edge*13)*m
 end
 
--- Height the terrain surface should be drawn at: the dunes, dipped under the Colossus' court.
-function DuneMath.ground(x: number, z: number): number
-	-- Descend through either mouth of the public sanctum. Keep the floor above voxel bedrock.
-	local trench=math.min((43-math.abs(x+92))/10,(91-math.abs(z-330))/35)
-	if trench>0 then return -11*math.min(1,trench) end
-	local a = Config.Arena
-	if (x - a.x) ^ 2 + (z - a.z) ^ 2 < a.radius ^ 2 then
-		return DuneMath.height(x, z) - Config.Terrain.courtSink
+function DuneMath.ground(x:number,z:number,distance:number?):number
+	local dx,dz=math.abs(x+92),math.abs(z-330)
+	if dx<43 and dz<91 then
+		return -11*math.min(1,(43-dx)/7,(91-dz)/36)
 	end
-	return DuneMath.height(x, z)
+	if x< -410 and math.abs(z)<15 then
+		return -6*smooth((-410-x)/27)*smooth((15-math.abs(z))/6)
+	end
+	return DuneMath.height(x,z,distance)
+end
+
+function DuneMath.surface(x:number,z:number):(number,Enum.Material)
+	local d=Routes.distance(x,z)
+	local h=DuneMath.ground(x,z,d)
+	if h< -2 then return h,Enum.Material.Slate end
+	if d+math.noise(x/13,z/13)*3<0 then return h,Enum.Material.Limestone end
+	if h>11 then return h,if x>75 and z>178 then Enum.Material.Slate else Enum.Material.Sandstone end
+	if z>240 and x<78 and x> -155 then return h,Enum.Material.Salt end
+	return h,Enum.Material.Sand
 end
 
 -- Voxel occupancy for the cell whose underside is at `bottom`, so that the rendered surface lands

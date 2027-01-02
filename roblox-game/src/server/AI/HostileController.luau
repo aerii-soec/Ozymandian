@@ -56,7 +56,7 @@ local function reset(b:any)
 	b.path,b.blocked,b.shot,b.enemy.target=nil,nil,nil,nil
 	b.threat={}
 	b.lastSeen=0
-	b.c.root.CFrame=b.enemy.home+up*b.def.strategy.altitude
+	b.c.root.CFrame=b.enemy.home+up*b.perch
 	b.c.humanoid.Health=b.c.humanoid.MaxHealth
 	b.c.machine.poise=b.c.machine.maxPoise
 	table.clear(b.c.contributors)
@@ -102,6 +102,9 @@ local function signal(b:any,at:Vector3,duration:number,a:Hostiles.Attack?)
 end
 
 local function aid(b:any,now:number)
+	if b.move.shape=="Horn" then
+		Base.muster(b.squad,b.c.root.Position,b.move.range,b.params)
+	end
 	for _,other in squads[b.squad] do
 		if other==b or not other.c.model.Parent or other.c.humanoid.Health<=0 then continue end
 		local p=other.c.root.Position
@@ -383,7 +386,7 @@ end
 function Controller.spawn(site:any,height:number?,alias:string?,owner:Player?):Base.Enemy
 	local d=Hostiles[site.id]
 	local name=alias or d.name
-	return Base.new({name=name,position=Vector3.new(site.x,0,site.z),color=Color3.fromHex(d.color),
+	return Base.new({name=name,reserveFor=if site.reserve then site.squad else nil,position=Vector3.new(site.x,0,site.z),color=Color3.fromHex(d.color),
 		respawn=if owner then nil else 65+d.index*2,mobile=true,aggressive=true,autoRespawn=false,reward=if owner then 1200 elseif alias then 300 else d.essence,
 		damage=d.attacks[1].damage,poise=d.attacks[1].poise,maxHealth=d.health,
 		builder=function(_,home) return Rig.build(d,name,home) end,controller=tickEnemy,
@@ -392,11 +395,13 @@ function Controller.spawn(site:any,height:number?,alias:string?,owner:Player?):B
 		end,
 		onSpawn=function(e,c)
 			local squad=site.squad
+			c.model:SetAttribute("OZ_Spawn",squad..":"..site.slot)
+			c.model:SetAttribute("OZ_Layer",site.layer or "Surface")
 			local members=squads[squad] or {}
 			squads[squad]=members
 			local now=os.clock()
 			local _,first=next(members)
-			local b:any={def=d,enemy=e,c=c,squad=squad,group=if first then first.group else {},slot=site.slot,
+			local b:any={def=d,enemy=e,perch=if site.layer=="Vault" then math.min(d.strategy.altitude,3.5) else d.strategy.altitude,c=c,squad=squad,group=if first then first.group else {},slot=site.slot,
 				patrol=site.patrol or {Vector3.zero},waypoint=1,sign=if site.slot%2==0 then -1 else 1,
 				generation=0,retry=0,last=now,scan=now+0.06*site.slot,lastSeen=0,cycle=0,blinks=0,
 				volume=if d.index>=18 then Vector3.new(3.5,4.7,3) else Vector3.new(2,3.5,1.8),

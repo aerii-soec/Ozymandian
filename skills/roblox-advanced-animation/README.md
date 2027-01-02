@@ -1,0 +1,2 @@
+# Installation
+Copy this entire folder into `.agents/skills/` for Codex or `.claude/skills/` for Claude Code (verify discovery support in your installed version). Invoke `roblox-advanced-animation` when rigging or animating enemies. The package contains instructions and recipes, not finished rigs, animation assets or bundled videos. No source GLB has been modified. Blender and Roblox Studio validation remain pending.

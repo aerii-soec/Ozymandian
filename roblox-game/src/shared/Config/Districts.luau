@@ -4,7 +4,8 @@ Districts.Camps={Vector3.new(29,0,21),Vector3.new(-206,0,-12),Vector3.new(-221,0
 	Vector3.new(180,0,-70),Vector3.new(194,0,252),Vector3.new(-16,0,279),Vector3.new(-440,0,-38)}
 function Districts.at(x:number,z:number):string
 	if x < -410 and math.abs(z)<105 then return "Inner Empire Canal" end
-	if z < -112 and x > -220 then return "Fallen Court" end
+	if (z< -112 and x> -220 and (x<110 or z< -165)) or (z< -40 and math.abs(x)<52) then return "Fallen Court" end
+	if z>=166 and x>78 and (x<154 or z>=211) then return "Glass Ravines" end
 	if x<-55 then
 		if z>=198 and x>=-166 then return "Buried Sanctum" end
 		return if z>24 then "Bone Dunes" else "Broken Colossi"

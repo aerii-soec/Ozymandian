@@ -216,10 +216,16 @@ function WeatherClientController.Init()
 		t.Parent = gui
 		return t
 	end
-	-- touch screens show the story boss bar at the top, so the read-out sits below it there
-	local top = if UserInputService.TouchEnabled then 132 else 46
+	local top = 46
 	label = text(top, 15, PARCHMENT)
 	meters = text(top + 18, 15, Color3.fromRGB(240, 150, 110))
+	local function layout()
+		local inArena = player:GetAttribute("OZ_Encounter") ~= nil
+		label.Visible = not inArena
+		meters.Position = UDim2.fromScale(0.5, 0) + UDim2.fromOffset(0, if inArena then 100 else top + 18)
+	end
+	layout()
+	janitor:Add(player:GetAttributeChangedSignal("OZ_Encounter"):Connect(layout))
 	gui.Parent = player:WaitForChild("PlayerGui")
 end
 

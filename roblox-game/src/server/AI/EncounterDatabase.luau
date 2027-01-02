@@ -1,6 +1,6 @@
 --!strict
--- Provisional anchors on the existing Region 1 heightmap. Squads stay within one streaming cell.
-export type Spawn={id:string,x:number,z:number,squad:string,slot:number,patrol:{Vector3},reserve:boolean}
+-- Stable per-member cells. Vault and catacomb patrols belong beneath the roof.
+export type Spawn={id:string,x:number,z:number,squad:string,slot:number,patrol:{Vector3},reserve:boolean,layer:string}
 local grid=require(game:GetService("ReplicatedStorage").Ozymandian.Shared.World.SpatialMath)
 local cells:{[string]:{Spawn}}={}
 local function group(name:string,x:number,z:number,ids:{string},reserve:number?)
@@ -10,6 +10,7 @@ local function group(name:string,x:number,z:number,ids:{string},reserve:number?)
 		local key=grid.key(grid.chunkOf(a,b))
 		cells[key]=cells[key] or {}
 		table.insert(cells[key],{id=id,x=a,z=b,squad=name,slot=i,reserve=i==reserve,
+			layer=if name=="vault" or name=="catacomb" then "Vault" else "Surface",
 			patrol={Vector3.zero,Vector3.new(12,0,6),Vector3.new(6,0,-11),Vector3.new(-9,0,-6)}})
 	end
 end

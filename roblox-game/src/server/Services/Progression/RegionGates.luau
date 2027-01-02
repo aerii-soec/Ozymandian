@@ -54,7 +54,7 @@ function RegionGates.build(janitor: Janitor.Janitor)
 		for _, sign in { -1, 1 } do
 			local veil = part(folder, "SandVeil", Vector3.new(2, HEIGHT, length),
 				origin * CFrame.new(0, HEIGHT / 2 - 10, sign * (GATE / 2 + 10 + length / 2)), Color3.fromRGB(214, 184, 130), Enum.Material.ForceField)
-			veil.Transparency = 0.35
+			veil.Transparency = 1
 			table.insert(list, veil)
 		end
 		local door = part(folder, "SealedDoor", Vector3.new(4, 39, GATE), origin * CFrame.new(0, 19, 0), Color3.fromRGB(116, 92, 66), Enum.Material.Slate)

@@ -10,6 +10,7 @@ local Release = require(Shared.Config.ReleaseContent)
 local Regions = require(Shared.Data.RegionDatabase)
 local Bosses = require(Shared.Data.FieldBossDatabase)
 local SpatialMath = require(Shared.World.SpatialMath)
+local groundY=require(script.Parent.Parent.Desolation.Walkable)
 local DuneMath = require(Shared.World.DuneMath)
 local WorldConfig = require(Shared.Config.WorldConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
@@ -185,7 +186,7 @@ local function populate(chunk: Chunk)
 	chunk.spawned = true
 	if region.id=="Region1_Desolation" then
 		for _,site in Encounters[SpatialMath.key(chunk.cx,chunk.cz)] or {} do
-			table.insert(chunk.enemies,Hostile.spawn(site,DuneMath.ground(site.x,site.z)))
+			table.insert(chunk.enemies,Hostile.spawn(site,groundY(site.x,site.z,site.layer)))
 		end
 	else
 		for index, entry in region.enemies do

@@ -240,6 +240,9 @@ function BossHUDController.Init()
 
 	panel = frame(gui, UDim2.new(), UDim2.new(), INK, 1)
 	scale = HUDLayout.apply(panel, "Boss", UserInputService.TouchEnabled)
+	janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(function()
+		HUDLayout.position(panel,"Boss",UserInputService.TouchEnabled)
+	end))
 	panel.Visible = false
 	title = label(panel, UDim2.fromOffset(0, 6), UDim2.new(0.65, 0, 0, 22), 20, PARCHMENT)
 	title.TextScaled = true

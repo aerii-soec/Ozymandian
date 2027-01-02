@@ -18,7 +18,12 @@ function Nav.clear(b:any,a:Vector3,z:Vector3):boolean
 end
 
 function Nav.floor(b:any,p:Vector3):Vector3?
-	local hit=workspace:Raycast(p+up*4,-up*26,b.params)
+	-- Never begin a cast above the vault ceiling when the hidden stalker drops.
+	local start=p+up*4
+	if b.c.model:GetAttribute("OZ_Layer")=="Vault" and p.Y<0 then
+		start=Vector3.new(p.X,math.min(start.Y,-1),p.Z)
+	end
+	local hit=workspace:Raycast(start,-up*26,b.params)
 	if hit and hit.Normal.Y>0.58 then return hit.Position+up*3 end
 	return nil
 end

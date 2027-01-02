@@ -83,14 +83,11 @@ for _, def in LOADSHARED("Data/BossDatabase").List do
 	check((Arenas.get(def.arenaId) ~= nil) == live, "arena registration " .. def.arenaId)
 end
 check(not Release.boss("khem_ra", "BoneDunesArena") and not Release.boss("colossus"), "no aliases")
-local bosses = tags:GetTagged("OZ_StoryBoss")
-check(#bosses == 2, "exactly two story rigs")
-for _, model in bosses do
-	local id = model:GetAttribute("OZ_StoryBoss")
-	check(expected[id] and Arenas.boss(expected[id]).definition.id == id, "unique story boss " .. id)
-	expected[id] = nil
+check(#tags:GetTagged("OZ_StoryBoss")==0, "no public story boss before ready")
+for id, arenaId in expected do
+	local record=Arenas.get(arenaId)
+	check(record and record.definition.script.id==id and record.gate.Parent==record.folder,"public gate for "..id)
 end
-check(next(expected) == nil, "both IDs present")
 check(#tags:GetTagged("OZ_Boss") == 0 and not LOAD("BossAIService").isAlive(), "no court or wardens")
 check(not workspace:FindFirstChild("OzThrone") and not workspace.OzWorldObjects:FindFirstChild("FogGate"), "no throne or court fog")
 check(not Endings.choose(alice, "GoldenMirage") and not Endings.continue(alice), "no ending or NG+")

@@ -59,7 +59,7 @@ local legs: Monument = {
 		leg(-1, 52),
 		leg(1, 44),
 		{
-			name = "Plinth", voxel = 3, size = { 14, 1, 10 }, at = { 0, -1.5, 1 }, tilt = { 0, 0, 0 }, palette = "dark",
+			name = "Plinth", voxel = 3, size = { 14, 1, 10 }, at = { 0, -2.85, 1 }, tilt = { 0, 0, 0 }, palette = "dark",
 			fill = function(x, _, z)
 				return hash(math.floor(x), 1, math.floor(z)) > 0.08 or math.abs(x) < 15
 			end,

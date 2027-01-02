@@ -15,9 +15,9 @@ local desktop: { [string]: Place } = {
 
 local touch: { [string]: Place } = {
 	Vitals = { anchor = { 0, 0 }, position = { 0, 12, 0, 10 }, size = { 340, 96 } },
-	Essence = { anchor = { 1, 0 }, position = { 1, -12, 0, 10 }, size = { 210, 40 } },
+	Essence = { anchor = { 0, 0 }, position = { 0, 4, 0, 88 }, size = { 210, 40 } },
 	Equipment = { anchor = { 0, 0 }, position = { 0, 12, 0, 104 }, size = { 210, 186 } },
-	Boss = { anchor = { 0.5, 0 }, position = { 0.5, 0, 0, 48 }, size = { 420, 64 } },
+	Boss = { anchor = { 0.5, 0 }, position = { 0.5, 0, 0, 108 }, size = { 390, 64 } },
 	Posture = { anchor = { 0.5, 0 }, position = { 0.5, 0, 0, 118 }, size = { 240, 6 } },
 }
 
@@ -32,11 +32,15 @@ function HUDLayout.scale(width: number, height: number, isTouch: boolean): numbe
 end
 
 -- Positions an element and returns the UIScale that keeps it proportionate.
-function HUDLayout.apply(element: GuiObject, name: string, isTouch: boolean): UIScale
+function HUDLayout.position(element: GuiObject, name: string, isTouch: boolean)
 	local spot = HUDLayout.place(name, isTouch)
 	element.AnchorPoint = Vector2.new(spot.anchor[1], spot.anchor[2])
 	element.Position = UDim2.new(spot.position[1], spot.position[2], spot.position[3], spot.position[4])
 	element.Size = UDim2.fromOffset(spot.size[1], spot.size[2])
+end
+
+function HUDLayout.apply(element: GuiObject, name: string, isTouch: boolean): UIScale
+	HUDLayout.position(element,name,isTouch)
 	local scale = Instance.new("UIScale")
 	scale.Parent = element
 	return scale

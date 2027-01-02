@@ -79,7 +79,7 @@ end
 -- A handful of silhouettes so each region reads from a distance.
 local function landmarks(folder: Folder)
 	for index, region in Regions.List do
-		if region.id == Regions.Default then
+		if not Release.region(region.id) or region.id == Regions.Default then
 			continue
 		end
 		local random = SpatialMath.random(index * 911)

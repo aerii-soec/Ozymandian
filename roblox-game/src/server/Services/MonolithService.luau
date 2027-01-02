@@ -112,6 +112,12 @@ function MonolithService.travel(player: Player, monolithId: string): Types.Reque
 	if not c or not data or c.humanoid.Health <= 0 or monolith.id ~= monolithId or not data.DiscoveredLocations[flag(monolithId)] then
 		return { ok = false, error = "Undiscovered" }
 	end
+	local origin=player:GetAttribute("OZ_Resting")
+	pcall(function() player:RequestStreamAroundAsync(Vector3.new(monolith.x,4,monolith.z+6),4) end)
+	if player:GetAttribute("OZ_Resting")~=origin or not resting[player] or DataService.peek(player)~=data
+		or CombatService.combatantOf(player)~=c or c.humanoid.Health<=0 or player:GetAttribute("OZ_Arena") then
+		return {ok=false,error="NotResting"}
+	end
 	MonolithService.leave(player)
 	Guard.allowTeleport(player)
 	c.model:PivotTo(CFrame.new(monolith.x, 4, monolith.z + 6))
@@ -175,7 +181,16 @@ local function build(folder: Folder, monolith: Progression.Monolith)
 	model.Name = monolith.id
 	local base = CFrame.new(monolith.x, 0, monolith.z)
 	local stone = Color3.fromRGB(56, 48, 44)
-	local glow = Color3.fromRGB(255, 190, 92)
+	local glow = Color3.fromRGB(108, 239, 225)
+	local kit=require(script.Parent.Desolation.Masonry)
+	kit.disc(model,base*CFrame.new(0,0.14,0),5,0.26,kit.dusk,true)
+	kit.disc(model,base*CFrame.new(0,0.29,0),4.1,0.1,kit.gold,true)
+	for _,y in {1.4,7.7} do
+		kit.part(model,"Collar",base*CFrame.new(0,y,0),Vector3.new(2.6,0.44,2.6),kit.gold,true)
+	end
+	local beam=kit.disc(model,base*CFrame.new(0,15,0),0.19,12,kit.light,true)
+	beam.Transparency=0.48
+	kit.part(model,"Beacon",base*CFrame.new(0,21,0)*CFrame.Angles(0,0,math.pi/4),Vector3.new(1.3,1.3,1.3),kit.light,true)
 
 	block(model, "Plinth", Vector3.new(5, 1, 5), base * CFrame.new(0, 0.5, 0), Enum.Material.Slate, stone)
 	local shaft = block(model, "Shaft", Vector3.new(2.2, 7, 2.2), base * CFrame.new(0, 4.5, 0), Enum.Material.Basalt, stone)
