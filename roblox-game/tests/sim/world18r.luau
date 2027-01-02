@@ -94,10 +94,32 @@ check(id and other and id~=other and Arena.boss(id)~=Arena.boss(other),"distinct
 check(#Arena.get(id).arena.participants()==4 and #Arena.get(other).arena.participants()==1,"locked rosters")
 check(not send(solo,"Ready",{token=token,answer="Yes"}).ok,"late ready denied")
 check(not Combat.canDamage(Combat.combatantOf(solo),Arena.boss(id).combatant),"no cross-scope damage")
+local function skip(p)
+	local film=p:GetAttribute("OZ_Film")
+	check(film and send(p,"EndCue",{id=film}).ok,"finish "..tostring(film))
+end
+local boss=Arena.boss(id)
+skip(lead)
+run(.25)
+check(lead:GetAttribute("OZ_Cue") and boss.state=="Intro" and solo:GetAttribute("OZ_Film"),"personal skip still waits")
+for i=2,4 do skip(group[i]) end
+run(.3)
+check(boss.state=="Fighting" and not lead:GetAttribute("OZ_Cue"),"all finished")
+local function breakPhase(p,b,threshold)
+	b.combatant.receive(Combat.combatantOf(p),{damage=99999,poise=1},true,b.position)
+	check(b.state=="Transition" and math.abs(b.combatant.humanoid.Health/b.combatant.humanoid.MaxHealth-threshold)<.001,"phase floor")
+end
+breakPhase(lead,boss,.6)
+for i=1,4 do skip(group[i]) end
+skip(solo)
+run(.3)
+check(boss.state=="Fighting","resume after transition")
 local function clear(p)
 	local b=Arena.boss(p:GetAttribute("OZ_Encounter")).combatant
 	Combat.contribute(b,p,b.humanoid.MaxHealth)
 	b.humanoid:TakeDamage(b.humanoid.MaxHealth)
+	run(.15)
+	if p:GetAttribute("OZ_Film") then skip(p) end
 	run(SERVER("AI/BossBase").DissolveSeconds+.3)
 	check(not p:GetAttribute("OZ_Encounter"),"returned to public space")
 end

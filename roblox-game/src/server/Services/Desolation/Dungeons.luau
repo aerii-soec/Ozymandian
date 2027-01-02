@@ -3,6 +3,17 @@ local K=require(script.Parent.Masonry)
 local v,cf,rot=Vector3.new,CFrame.new,CFrame.Angles
 local function fortress(root:Instance)
 	local m=K.group(root,"Gates fortress")
+	-- Evacuation route through the barracks beneath the upper crossing.
+	for _,side in {-1,1} do
+		local x=218+side*13
+		for _,z in {36,47,56} do
+			K.part(m,"Vacant cot",cf(x,0.6,z),v(5,1,2.4),K.dusk,true)
+			K.part(m,"Folded shroud",cf(x+side*1.5,1.3,z),v(1.7,.4,2),K.salt,true)
+		end
+		K.banner(m,cf(x,13,31),6)
+		K.lamp(m,cf(x,1,51),false,12)
+	end
+	K.part(m,"Discarded standard",cf(229,1,102)*rot(0,0,1.3),v(.5,9,.5),K.gold,true)
 	for _,s in {-1,1} do
 		local x=218+s*36
 		for _,z in {34,91} do

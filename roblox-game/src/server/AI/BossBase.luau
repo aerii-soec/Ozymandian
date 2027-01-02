@@ -231,6 +231,29 @@ local function damagePosture(boss: Boss, amount: number)
 end
 BossBase.damagePosture = damagePosture
 
+local Scenes = require(Services.Scenes)
+local Films = require(Shared.Data.Films)
+local function present(boss: Boss, beat: string, fallback: number): number
+	local id=boss.definition.id..beat
+	local rows=Films[id]
+	if not rows then return fallback end
+	local duration=0
+	for _,row in rows do duration+=row[1] end
+	local roster={}
+	for _,c in boss.arena.participants() do
+		if c.player then table.insert(roster,c.player) end
+	end
+	local group=Scenes.begin(roster,id,duration,boss.position,beat~="Defeat")
+	boss.memory.scene=group
+	boss.memory.length=if group.short then 2.5 else duration
+	return boss.memory.length
+end
+
+local function ready(boss: Boss, elapsed: number, fallback: number): boolean
+	local scene=boss.memory.scene
+	return if scene then scene.finished else elapsed>=fallback
+end
+
 local function transition(boss: Boss, phase: Types.Phase)
 	clearFight(boss)
 	table.clear(boss.cooldowns)
@@ -239,12 +262,10 @@ local function transition(boss: Boss, phase: Types.Phase)
 	setState(boss, "Transition")
 	BossBase.show(boss, { kind = "Clear" })
 	local message = payload(boss, "Phase")
-	message.duration = BossBase.TransitionSeconds
+	message.duration = present(boss,"Phase",BossBase.TransitionSeconds)
 	message.position = boss.position
 	BossBase.show(boss, message)
-	if phase.onEnter then
-		phase.onEnter(boss)
-	end
+	boss.memory.resumePhase = phase.onEnter
 end
 
 local function receive(boss: Boss, attacker: CombatService.Combatant, hit: SM.HitInfo, heavy: boolean, position: Vector3)
@@ -321,6 +342,7 @@ local function die(boss: Boss)
 	BossBase.show(boss, { kind = "Clear" })
 	local message = payload(boss, "Death")
 	message.duration = BossBase.DissolveSeconds
+	present(boss,"Defeat",BossBase.DissolveSeconds)
 	message.position = boss.position
 	message.target = if boss.rig then boss.rig.model else nil
 	BossBase.show(boss, message)
@@ -422,12 +444,13 @@ local function think(boss: Boss, now: number)
 	boss.lastStep = now
 	local elapsed = now - boss.since
 	if boss.state == "Intro" then
-		if elapsed >= BossBase.IntroSeconds then
+		if ready(boss,elapsed,BossBase.IntroSeconds) then
 			boss.nextCast = now + 0.8
 			setState(boss, "Fighting")
 		end
 	elseif boss.state == "Transition" then
-		if elapsed >= BossBase.TransitionSeconds then
+		if ready(boss,elapsed,BossBase.TransitionSeconds) then
+			if boss.memory.resumePhase then boss.memory.resumePhase(boss) boss.memory.resumePhase=nil end
 			boss.nextCast = now + 0.6
 			setState(boss, "Fighting")
 		end
@@ -523,7 +546,7 @@ function BossBase.engage(boss: Boss)
 		BossBase.face(boss, target.root.Position, 1)
 	end
 	local message = payload(boss, "Intro")
-	message.duration = BossBase.IntroSeconds
+	message.duration = present(boss,"Intro",BossBase.IntroSeconds)
 	message.target = if boss.rig then boss.rig.model else nil
 	BossBase.tell(boss, message)
 	if boss.script.onIntro then

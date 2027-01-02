@@ -8,6 +8,13 @@ local Stage = {}
 function Stage.make(folder,id,short,focus,maid)
 	local rows = Films[id]
 	local origin = if id=="Opening" then v(0,1700,0) else focus
+	local hero=game:GetService("Players").LocalPlayer.Character
+	local toward=hero and (hero:GetPivot().Position-focus)*v(1,0,1) or v(0,0,1)
+	local facing=if toward.Magnitude>1 then toward.Unit else v(0,0,1)
+	local function rotate(offset)
+		if not id:find("_") then return offset end
+		return v(facing.Z,0,-facing.X)*offset.X+v(0,offset.Y,0)+facing*offset.Z
+	end
 	local function part(name,size,offset,color,lit)
 		local b = Instance.new("Part")
 		b.Name,b.Size,b.Position,b.Color = name,size,origin+offset,color
@@ -61,14 +68,42 @@ function Stage.make(folder,id,short,focus,maid)
 			sand.Position = origin+v(0,-7+13*math.clamp(i-6+t,0,1),0)
 		end
 	end
+	if id:find("khem_ra") then
+		local intro=id=="khem_raIntro"
+		local phase=id=="khem_raPhase"
+		local pieces={}
+		for j=1,14 do
+			pieces[j]=part("Bronze scale",v(.4,1.4,.25),v(0,0,0),if phase then rgb(123,222,205) else stone,phase)
+		end
+		local doors={}
+		if intro then
+			for _,side in {-1,1} do
+				doors[side]=part("Gate leaf",v(11,19,1),v(0,9,0),rgb(82,54,37))
+			end
+		end
+		animation=function(i,t)
+			local u=if short then t else (i-1+t)/#rows
+			for side,b in doors do
+				local p=origin+rotate(v(side*(5.5+11*math.max(0,1-5*u)),9,49))
+				b.CFrame=CFrame.lookAt(p,p+facing)
+			end
+			for j,b in pieces do
+				local a=j*2.4
+				local f=(u*2+j*.31)%1
+				local r=if phase then 6+12*f else 8
+				b.CFrame=cf(origin+v(math.cos(a)*r,if phase then 6+16*f else 16*(1-f),math.sin(a)*r))*CFrame.Angles(f*5,a,0)
+				b.Transparency=math.abs(f*2-1)
+			end
+		end
+	end
 	local shots = {}
 	for i,row in rows do
 		if short and i>1 then break end
 		local base = if row[8] then focus else origin
-		local a,b = base+row[2],base+row[3]
+		local a,b = base+rotate(row[2]),base+rotate(row[3])
 		local arc = v(1,1,0)
 		table.insert(shots,{duration=if short then 2.5 else row[1],p0=a,p1=a:Lerp(b,.33)+arc,p2=a:Lerp(b,.67)+arc,p3=b,
-			lookFrom=base+row[4],lookTo=base+row[4],fov=52,title=row[7],subtitle=if short then nil else row[5],voice=row[6]})
+			lookFrom=base+rotate(row[4]),lookTo=base+rotate(row[4]),fov=52,title=row[7],subtitle=if short then nil else row[5],voice=row[6]})
 	end
 	return shots,animation,function(shot) if shot.voice then Sound.play(shot.voice) end end
 end

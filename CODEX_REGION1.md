@@ -160,3 +160,7 @@ Implemented. AccountSchema now distinguishes new Journey19 slots from old false 
 ### 19F · Link paired environmental records across eight districts
 
 19E cbbe9e1. Echoes, DistrictService and Journey add 16 inspectable halves with unique text, paired rewards and journal entries. World18r 356, characters 48. Studio NOT RUN for accessibility or reward pacing. Next 19G.
+
+### 19G · Stage the last watch and synchronize private encounter scenes
+
+19F 880ad66. BossBase, ArenaService, KhemRa, BossHUDController, Films, FilmStage and Dungeons. World18r 371 including concurrent groups, skip barrier and 60% floor, release 77. Kill simulation uses damage injection. Studio NOT RUN for poses, pillar occlusion, telegraphs and full fights. Next 19H.

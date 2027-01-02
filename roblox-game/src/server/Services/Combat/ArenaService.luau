@@ -127,6 +127,7 @@ end
 local function leave(r:any,p:Player)
 	if not r.participants[p] then return end
 	r.participants[p]=nil
+	require(script.Parent.Parent.Scenes).leave(p)
 	if p:GetAttribute("OZ_Encounter")~=r.scope then return end
 	local c=CombatService.combatantOf(p)
 	if c then
@@ -204,7 +205,7 @@ local function launch(f:any,members:{Player})
 			p:SetAttribute("OZ_Return",r.back)
 			p:SetAttribute("OZ_Encounter",scope)
 			actor.model:SetAttribute("OZ_Encounter",scope)
-			actor.model:SetAttribute("OZ_SafeUntil",os.clock()+BossBase.IntroSeconds)
+			actor.model:SetAttribute("OZ_SafeUntil",os.clock())
 			warp(p,d.center+d.entrance*(d.radius-10)+Vector3.yAxis*4+across*((i-(#members+1)/2)*4),d.center)
 		end
 		BossBase.engage(boss)

@@ -216,6 +216,7 @@ local function onEncounter(p: Bridge.EncounterPayload)
 		bar(p)
 	elseif p.kind == "Intro" and p.boss then
 		bar(p)
+		if require(Shared.Data.Films)[p.boss.."Intro"] then return end
 		titleCard(p.boss, p.duration or 4.5)
 		if p.target then
 			frameBoss(p.target)

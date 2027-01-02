@@ -1,6 +1,17 @@
 -- seconds, camera start, end, subject, narration, marker, title
 local v = Vector3.new
 return {
+	khem_raIntro={
+		{7,v(19,4,37),v(7,8,31),v(0,5,0),nil,"Slam"},
+		{9,v(-14,5,22),v(-10,11,25),v(0,10,0),"The gates remain sealed.","Whisper"},
+		{9,v(10,14,24),v(1,19,23),v(0,17,0),"By decree of the Eternal King. No soul shall pass.","Inscribe"},
+		{5,v(0,6,32),v(-4,8,41),v(0,11,0),nil,"Roar","KHEM-RA  •  The Boundless Sentry"},
+	},
+	khem_raPhase={
+		{5,v(12,9,23),v(2,14,26),v(0,13,0),"I have not abandoned my post.","Slam"},
+		{5,v(-9,4,29),v(0,7,37),v(0,12,0),"I will not abandon it now.","Roar","BOUNDLESS WRATH"},
+	},
+	khem_raDefeat={{4,v(-15,10,27),v(4,6,31),v(0,8,0),"My king... is the watch finally ended?","Chime"}},
 	Opening = {
 		{5,v(0,4,11),v(0,4,7),v(0,4,0), "There was an age when kings feared death.", "Chime"},
 		{11,v(-34,24,50),v(-9,12,25),v(0,7,-8),"But one king feared something greater.", "Whisper"},
