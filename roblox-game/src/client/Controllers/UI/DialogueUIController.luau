@@ -118,7 +118,7 @@ local function showChoices(current: Types.DialogueView)
 	end
 end
 
-local function playVoice(current: Types.DialogueView): (() -> ())?
+local function playVoice(current: Types.DialogueView)
 	for _, listener in table.clone(voiceListeners) do
 		task.spawn(listener, current.voice, current.text)
 	end
@@ -130,10 +130,7 @@ local function playVoice(current: Types.DialogueView): (() -> ())?
 		sound.Parent = SoundService
 		sound:Play()
 		voiceSound = sound
-		return nil
 	end
-	-- Unrecorded lines are subtitles only.
-	return nil
 end
 
 local function open(current: Types.DialogueView)
@@ -150,8 +147,8 @@ local function open(current: Types.DialogueView)
 	local framed = CinematicController.framing(current.focus + Vector3.new(0, 1, 0), from, 10, 2)
 	CinematicController.hold("dialogue", framed * CFrame.Angles(math.rad(-9), math.rad(6), 0))
 
-	local murmur = playVoice(current)
-	finishLine = StoryKit.typewriter(line, body, current.text, 42, murmur, function()
+	playVoice(current)
+	finishLine = StoryKit.typewriter(line, body, current.text, 42, nil, function()
 		typed = true
 		showChoices(current)
 	end)
@@ -173,26 +170,27 @@ local function refreshNpcs()
 	end
 	for _, model in folder:GetChildren() do
 		local id = model:GetAttribute("OZ_Npc")
-		local present = type(id) == "string" and player:GetAttribute("OZ_Npc_" .. id) == model:GetAttribute("OZ_Spot")
+		if type(id) ~= "string" then continue end
+		local present = player:GetAttribute("OZ_Npc_" .. id) == model:GetAttribute("OZ_Spot")
 		if model:GetAttribute("OZ_Shown") ~= present then
 			model:SetAttribute("OZ_Shown", present)
 			for _, part in model:GetChildren() do
 				if part:IsA("BasePart") then
 					part.LocalTransparencyModifier = if present then 0 else 1
-					part.CanCollide = present and part.Name ~= "Halo"
+					part.CanCollide = present and part.Name == "Torso"
 				end
 			end
-			local robe = model:FindFirstChild("Robe")
-			local tag = robe and robe:FindFirstChild("Nameplate")
+			local torso = model:FindFirstChild("Torso")
+			local tag = torso and torso:FindFirstChild("Nameplate")
 			if tag and tag:IsA("BillboardGui") then
 				tag.Enabled = present
-			elseif robe and present then
+			elseif torso and present then
 				local board = Instance.new("BillboardGui")
 				board.Name = "Nameplate"
 				board.Size = UDim2.fromOffset(126, 21)
-				board.StudsOffset = Vector3.new(0, 4.2, 0)
+				board.StudsOffset = Vector3.new(0, 3.45, 0)
 				board.MaxDistance = 40
-				board.Parent = robe
+				board.Parent = torso
 				local profile = NPCs.Profiles[id :: string]
 				local name = StoryKit.text(board, UDim2.fromScale(1, 1), UDim2.new(), 18)
 				name.Text = profile.name
@@ -237,30 +235,34 @@ function DialogueUIController.Init()
 	janitor:Add(line)
 end
 
+-- Pose the R6 motors locally. Moving the head part directly would drag
+-- the entire welded assembly, including its server-owned talk target.
 local rest=setmetatable({},{__mode="k"})
 local function lookAtVisitor(model,now)
-	local head=model:FindFirstChild("Head")
+	local torso=model:FindFirstChild("Torso")
+	local base=model:FindFirstChild("HumanoidRootPart")
 	local hero=player.Character
-	local root=hero and hero:FindFirstChild("HumanoidRootPart")
-	if not head or not root then return end
-	local distance=(root.Position-head.Position).Magnitude
+	local visitor=hero and hero:FindFirstChild("HumanoidRootPart")
+	if not torso or not base or not visitor then return end
+	local neck,spine=torso:FindFirstChild("Neck"),base:FindFirstChild("RootJoint")
+	if not neck or not spine then return end
+	local delta=base.CFrame:PointToObjectSpace(visitor.Position)
+	local distance=delta.Magnitude
 	if distance>55 then return end
-	local home=rest[head] or head.CFrame
-	rest[head]=home
-	local attentive=view and (view.focus-head.Position).Magnitude<6
-	local phase=now*1.65+home.Position.X
-	local delta=root.Position-home.Position
-	local yaw=if distance<13 then math.clamp(math.atan2(-delta.X,-delta.Z),-1.05,1.05) else .09*math.sin(phase)
-	local nod=if attentive then .09*math.sin(phase*3)-.14 else .036*math.cos(phase)
-	local target=home*CFrame.Angles(nod,yaw,.03*math.sin(phase))
-	head.CFrame=head.CFrame:Lerp(target,.25)
-	for _,name in {"Blindfold","Halo"} do
-		local accessory=model:FindFirstChild(name)
-		if accessory then
-			rest[accessory]=rest[accessory] or home:ToObjectSpace(accessory.CFrame)
-			accessory.CFrame=head.CFrame*rest[accessory]
-		end
+	local home=rest[model]
+	if not home then
+		home={spine.C0,neck.C0}
+		rest[model]=home
 	end
+	local attentive=view and (view.focus-base.Position).Magnitude<6
+	local phase=now*1.65+base.Position.X
+	local yaw=if distance<13 then math.atan2(-delta.X,-delta.Z) else 0
+	local glance=math.clamp(yaw,-.58,.58)
+	local nod=if attentive then .09*math.sin(phase*3)-.14 else .036*math.cos(phase)
+	local turn=CFrame.Angles(0,yaw-glance,0)
+	local look=CFrame.Angles(nod,glance+.04*math.sin(phase),.03*math.sin(phase))
+	spine.C0=spine.C0:Lerp(turn*home[1],.18)
+	neck.C0=neck.C0:Lerp(CFrame.new(home[2].Position)*look*home[2].Rotation,.25)
 end
 
 function DialogueUIController.Start()

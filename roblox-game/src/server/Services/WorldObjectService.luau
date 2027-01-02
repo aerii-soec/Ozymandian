@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local WitnessRig = require(Shared.Assets.WitnessRig)
 local Release = require(Shared.Config.ReleaseContent)
 local World = require(Shared.Config.WorldConfig)
 local Objects = require(Shared.Config.WorldObjectConfig)
@@ -230,18 +231,15 @@ end
 local function buildTraveller(folder: Folder)
 	local t = Objects.Traveller
 	local y = groundY(t.x, t.z)
-	local model = Instance.new("Model")
-	model.Name = "Traveller"
-	local robe = part(model, "Robe", Vector3.new(1.8, 3.6, 1.2), CFrame.new(t.x, y + 1.8, t.z), Color3.fromRGB(70, 58, 90), Enum.Material.Fabric)
-	local head = part(model, "Head", Vector3.new(1.2, 1.2, 1.2), CFrame.new(t.x, y + 4.2, t.z), Color3.fromRGB(190, 150, 120), Enum.Material.SmoothPlastic)
-	head.Shape = Enum.PartType.Ball
-	model.PrimaryPart = robe
+	local ground = CFrame.new(t.x, y, t.z) * CFrame.Angles(0, math.pi, 0)
+	local model, torso = WitnessRig.make("Traveller", "Traveller", ground, Color3.fromRGB(70, 58, 90), Color3.fromRGB(196, 146, 80))
+	torso.CanCollide = true
 	pcall(function()
 		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	end)
 	model.Parent = folder
-	janitor:Add(InteractionService.register(robe, {
-		id = "Talk:Traveller", kind = "Dialogue", action = "Talk", title = "The Traveller", range = 9, handler = function(p) require(script.Parent.QuestService).witness(p,"Traveller",robe.Position) end,
+	janitor:Add(InteractionService.register(torso, {
+		id = "Talk:Traveller", kind = "Dialogue", action = "Talk", title = "The Traveller", range = 9, handler = function(p) require(script.Parent.QuestService).witness(p,"Traveller",torso.Position) end,
 	}))
 end
 

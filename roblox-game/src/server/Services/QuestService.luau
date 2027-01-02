@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local WitnessRig = require(Shared.Assets.WitnessRig)
 local Release = require(Shared.Config.ReleaseContent)
 local DialogueTypes = require(Shared.Types.DialogueTypes)
 local Types = require(Shared.Types.GameTypes)
@@ -534,52 +535,28 @@ end
 local function buildNpc(folder: Folder, profile: DialogueTypes.NPCProfile, index: number)
 	local spot = profile.spots[index]
 	local y = groundY(spot.x, spot.z)
-	local model = Instance.new("Model")
-	model.Name = `{profile.id}_{index}`
+	local coat = Color3.fromRGB(profile.robe[1], profile.robe[2], profile.robe[3])
+	local accent = Color3.fromRGB(profile.accent[1], profile.accent[2], profile.accent[3])
+	local ground = CFrame.new(spot.x, y, spot.z) * CFrame.Angles(0, math.atan2(spot.x, spot.z), 0)
+	local model, torso = WitnessRig.make(profile.id, `{profile.id}_{index}`, ground, coat, accent)
 	model:SetAttribute("OZ_Npc", profile.id)
 	model:SetAttribute("OZ_Spot", index)
-	local robeColor = Color3.fromRGB(profile.robe[1], profile.robe[2], profile.robe[3])
-	local accent = Color3.fromRGB(profile.accent[1], profile.accent[2], profile.accent[3])
-	local height = if profile.id == "Kaelen" then 5 elseif profile.id == "Vael" then 3.2 else 3.6
-	local material = if profile.id == "Kaelen" then Enum.Material.Slate else Enum.Material.Fabric
-	local base = CFrame.new(spot.x, y, spot.z)
-	local robe = part(model, "Robe", Vector3.new(1.8, height, 1.3), base * CFrame.new(0, height / 2, 0), robeColor, material)
-	local head = part(model, "Head", Vector3.new(1.2, 1.2, 1.2), base * CFrame.new(0, height + 0.6, 0),
-		Color3.fromRGB(186, 156, 128), Enum.Material.SmoothPlastic)
-	head.Shape = Enum.PartType.Ball
-	part(model, "Sash", Vector3.new(1.9, 0.35, 1.4), base * CFrame.new(0, height * 0.6, 0), accent, Enum.Material.Metal)
-	if profile.id == "Mika" then
-		part(model, "Blindfold", Vector3.new(1.25, 0.25, 1.25), head.CFrame, Color3.fromRGB(30, 30, 40), Enum.Material.Fabric)
-		part(model, "Staff", Vector3.new(0.25, 5, 0.25), base * CFrame.new(1.4, 2.5, 0), accent, Enum.Material.Metal)
-	elseif profile.id == "Kaelen" then
-		part(model, "Halberd", Vector3.new(0.3, 8, 0.3), base * CFrame.new(-1.5, 4, 0), accent, Enum.Material.CorrodedMetal)
-		part(model, "Shoulders", Vector3.new(3.2, 0.9, 1.6), base * CFrame.new(0, height - 0.4, 0), robeColor, Enum.Material.Slate)
-	elseif profile.id == "Vael" then
-		part(model, "Pack", Vector3.new(2.6, 2.6, 1.6), base * CFrame.new(0, 2.4, 1.4), Color3.fromRGB(86, 58, 34), Enum.Material.Wood)
-	else
-		local halo = part(model, "Halo", Vector3.new(0.15, 2, 2), head.CFrame * CFrame.new(0, 0.2, 0.7) * CFrame.Angles(0, math.rad(90), 0),
-			accent, Enum.Material.Neon)
-		halo.Shape = Enum.PartType.Cylinder
-		halo.CanCollide = false
-		halo.Transparency = 0.4
-	end
-	model.PrimaryPart = robe
 	pcall(function()
 		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	end)
 	model.Parent = folder
 	npcParts[profile.id] = npcParts[profile.id] or {}
-	npcParts[profile.id][index] = robe
+	npcParts[profile.id][index] = torso
 
 	local id = `Npc:{profile.id}:{index}`
-	robe:SetAttribute("OZ_Npc", profile.id)
-	robe:SetAttribute("OZ_Spot", index)
-	janitor:Add(InteractionService.register(robe, {
+	torso:SetAttribute("OZ_Npc", profile.id)
+	torso:SetAttribute("OZ_Spot", index)
+	janitor:Add(InteractionService.register(torso, {
 		id = id, kind = "Dialogue", action = "Talk", title = profile.name, range = 9,
 		handler = function(player)
 			local data = DataService.peek(player)
 			if data and QuestService.spot(data, profile.id) == index then
-				QuestService.witness(player,profile.id,robe.Position)
+				QuestService.witness(player,profile.id,torso.Position)
 			end
 		end,
 	}))
