@@ -52,6 +52,17 @@ run(0.6)
 local epoch = alice:GetAttribute("OZ_SlotEpoch")
 check(not ROSTER(alice,creation).ok and Data.peek(alice).ClassId == "Wizard", "replay rejected")
 check(alice:GetAttribute("OZ_Mana") == 90 and Combat.combatantOf(alice), "wizard spawned with mana")
+local films = LOADSHARED("Data/Films")
+local total = 0
+for _,row in films.Opening do total += row[1] end
+check(#films.Opening==9 and total>=75 and total<=90,"opening duration")
+local token = alice:GetAttribute("OZ_Film")
+local function finish(id)
+	return game:GetService("ReplicatedStorage").Ozymandian.Remotes.EndCue.OnServerInvoke(alice,{name="EndCue",seq=1,epoch=epoch,sentAt=SIM.time,payload={id=id}})
+end
+check(token and alice.Character.PrimaryPart.Anchored and not Data.peek(alice).IntroCompleted,"opening protected")
+check(not finish("Opening").ok and finish(token).ok and not finish(token).ok,"one valid finish")
+check(Data.peek(alice).IntroCompleted and not alice.Character.PrimaryPart.Anchored,"movement restored")
 check(Monolith.rest(alice,"Threshold"), "rest")
 local returned = ROSTER(alice,{action="Return",revision=Data.revision(alice)})
 check(returned.ok and not Data.peek(alice) and not Combat.combatantOf(alice), "release active slot")

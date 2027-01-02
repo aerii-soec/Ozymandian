@@ -38,6 +38,7 @@ local deathListeners: { (Player) -> () } = {}
 local airDashed: { [Player]: boolean? } = setmetatable({}, { __mode = "k" }) :: any -- spent until they land
 local healed: { [SM.Machine]: number } = setmetatable({}, { __mode = "k" }) :: any
 
+local Scenes = require(script.Parent.Scenes)
 local CharacterService = {}
 
 local function ownedRoot(player: Player): (Model?, Humanoid?, BasePart?)
@@ -78,6 +79,7 @@ local function spawnPoint(monolithId: string): Vector3
 end
 
 local function onDied(player: Player, state: State, c: CombatService.Combatant)
+	Scenes.leave(player)
 	local m = c.machine
 	if m then
 		SM.kill(m, os.clock())
@@ -155,6 +157,9 @@ local function onCharacter(player: Player, character: Model)
 	InventoryService.recalculate(player, true)
 	trove:Add(player:GetAttributeChangedSignal("OZ_Resting"):Connect(function() InventoryService.recalculate(player) end))
 	player:SetAttribute("OZ_Role", "Solo")
+	if data.Quest.flags.Journey19 and not data.IntroCompleted then
+		Scenes.begin({player},"Opening",82)
+	end
 	Guard.register(player, character, humanoid, root, function()
 		local m = c.machine
 		return if m then m.tier else "Medium"
@@ -191,6 +196,7 @@ local function setup(player: Player)
 		onCharacter(player, character)
 	end))
 	state.janitor:Add(player.CharacterRemoving:Connect(function()
+		Scenes.leave(player)
 		state.character:Cleanup()
 	end))
 	if player.Character then
@@ -202,6 +208,7 @@ end
 
 local function teardown(player: Player)
 	airDashed[player] = nil
+	Scenes.leave(player)
 	Guard.forget(player)
 	for _, enemy in EnemyBase.all() do
 		if enemy.combatant then enemy.combatant.contributors[player] = nil enemy.combatant.credit[player]=nil end
@@ -368,6 +375,7 @@ end
 
 function CharacterService.Start()
 	Bridge.handle("EndCue",function(player,q)
+		if player:GetAttribute("OZ_Film") then return {ok=Scenes.ack(player,q.id)} end
 		if player:GetAttribute("OZ_Cue")~=q.id then return {ok=false,error="Expired"} end
 		player:SetAttribute("OZ_Cue",nil)
 		player:SetAttribute("OZ_CueDeadline",nil)

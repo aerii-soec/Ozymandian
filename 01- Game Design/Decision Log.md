@@ -25,6 +25,19 @@
 | R1-C14 | Codex must read and apply existing repository Roblox skills per phase. Use grouped equipment/premium/mob reference sheets, not separate image for every design. |
 See [equipment catalog](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Equipment%20Catalog%20and%20Weapon%20Skills.md), [premium visuals](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Premium%20Avatars%20and%20Visual%20Equipment.md), [mobile UX](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Mobile%20and%20Cross%20Platform%20UX.md). New item names/stat effects, exact unlock ranks, account-wide cosmetic ownership, payment mechanisms and phone layouts remain proposals until playtest/approval.
 
+## Phase 19A precedence log (2027-01-02)
+
+The owner set PHASE19.md to override the Region 1 Launch specification only where they conflict on narrative, progression, tutorial or cinematics. All unrelated launch rules remain active. Phase 19A only is authorized for this task; the later “implement remaining phases” line in PHASE19.md is superseded by the owner's instruction.
+
+| ID | Override | Applies because |
+|---|---|---|
+| R19-O01 | The required new-character onboarding is the Phase 19 opening cinematic and connected Sepulchre prologue/tutorial. The launch-era optional Threshold guide is no longer the required first-time path; retain compatible guide code until replacement is approved. | Tutorial / cinematics |
+| R19-O02 | The quick Threshold → starter tasks → Khem-Ra progression is replaced as the intended narrative path by Phase 19's exploratory progression and recommended level bands. Bands are recommendations, not level gates. | Progression / narrative |
+| R19-O03 | Boss presentation follows Phase 19: authored first-time boss introductions, phase scenes, skippable defeat scenes and a Canal chapter conclusion, replacing the launch-era presentation expectations where they conflict. | Narrative / cinematics |
+| R19-O04 | Existing characters count as having seen the opening and skip the new prologue. In co-op, opening skip is local to that player's view; combat resumes when all finish/skip or timeout ends. Boss intro and phase scenes play in full the first time, then a version of 3 seconds or less; any new party member makes the full version play. Defeat scenes are skippable. | Cinematics |
+
+These are design precedence records, not implementation evidence. See the Phase 19A audit in [CODEX_REGION1.md](../CODEX_REGION1.md). The source currently lacks the opening/prologue and requested boss phase choreography.
+
 The current game uses Essence and Monoliths, not the older Renown/Shade Obelisk vocabulary. Exact numbers, gear names not yet approved, 18–24 weapon target and proposed implementation architecture require testing; see linked specification. Legacy IDs and design history are preserved below.
 
 ## Confirmed

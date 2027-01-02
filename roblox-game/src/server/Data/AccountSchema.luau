@@ -44,6 +44,7 @@ function AccountSchema.load(raw: any): Account?
 		if type(slot) ~= "table" or slot.Version ~= 4 or slot.Created ~= true or type(slot.Inventory) ~= "table"
 			or type(slot.Stats) ~= "table" or (slot.ClassId ~= "Legacy" and not Classes.get(slot.ClassId)) then return nil end
 		ProfileSchema.sanitize(slot)
+		if not slot.Quest.flags.Journey19 then slot.IntroCompleted = true end
 		local family=Formulas.derive(slot).weaponClass
 		for key,id in slot.Avatar do
 			if account.Entitlements[id]~=true or not Avatars.fits(id,key,family) or not (slot.Equipment :: any)[key] then slot.Avatar[key]=nil end
@@ -58,6 +59,7 @@ function AccountSchema.create(account: Account, index: number, id: string, color
 	if not indexValid(index) or account.Slots[key] or not preset or not (Classes.Colors :: any)[color] then return false end
 	local slot = ProfileSchema.template()
 	slot.ClassId, slot.Appearance, slot.IntroCompleted = id, color, false
+	slot.Quest.flags.Journey19 = true
 	slot.Baseline = Classes.baseline(id)
 	slot.StarterGranted = true
 	for _, item in preset.gear do

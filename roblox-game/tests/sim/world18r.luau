@@ -57,6 +57,9 @@ local function send(p,name,payload)
 	seq+=1
 	return remotes[name].OnServerInvoke(p,{name=name,epoch=p:GetAttribute("OZ_SlotEpoch"),payload=payload,sentAt=SIM.time,seq=seq})
 end
+for _,p in group do
+	check(send(p,"EndCue",{id=p:GetAttribute("OZ_Film")}).ok,"personal opening")
+end
 local function invite(p)
 	return send(lead,"Party",{action="Invite",target=p.UserId,token=lead:GetAttribute("OZ_PartyRevision") or 0})
 end

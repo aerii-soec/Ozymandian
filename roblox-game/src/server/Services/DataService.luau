@@ -237,6 +237,7 @@ local function rosterRequest(player: Player, request: any): any
 	if action == "List" then return roster(account) end
 	if request.revision ~= account.Revision then return {ok=false, error="StaleCharacter"} end
 	if action == "Return" then
+		if player:GetAttribute("OZ_Film") then return {ok=false,error="Cinematic"} end
 		if not selected[player] or not returnAllowed or not returnAllowed(player) or not player:GetAttribute("OZ_Resting") or player:GetAttribute("OZ_Arena")
 			or player:GetAttribute("OZ_Role") ~= "Solo" then return {ok=false, error="NotResting"} end
 		local character = player.Character
