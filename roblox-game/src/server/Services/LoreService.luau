@@ -39,9 +39,9 @@ local function glyphs(model: Model, face: CFrame, width: number, rows: number)
 end
 
 -- Returns the part that carries the prompt.
+local groundY = require(script.Parent.Desolation.Walkable)
 local function build(folder: Folder, inscription: Inscriptions.Inscription): BasePart
-	local hit = workspace:Raycast(Vector3.new(inscription.x, 60, inscription.z), Vector3.new(0, -200, 0))
-	local y = if hit then hit.Position.Y else 0
+	local y = groundY(inscription.x,inscription.z)
 	local model = Instance.new("Model")
 	model.Name = "Inscription_" .. inscription.id
 	local base = CFrame.new(inscription.x, y, inscription.z)
@@ -62,6 +62,19 @@ local function build(folder: Folder, inscription: Inscriptions.Inscription): Bas
 		main = part(model, "Tablet", Vector3.new(3, 3.4, 0.7), base * CFrame.new(0, 1.4, 0) * CFrame.Angles(math.rad(-8), 0, 0),
 			STONE, Enum.Material.Limestone)
 		glyphs(model, main.CFrame * CFrame.new(0, 0, 0.4), 2.3, 6)
+	end
+	-- I06 shares a spawn. Keep its exact prompt coordinate and lay the tablet flush in the path.
+	if inscription.id=="pedestal" then
+		local baseFrame=main.CFrame
+		local floor=CFrame.new(inscription.x,y+0.17,inscription.z)*CFrame.Angles(-math.pi/2,0,0)
+		for _,p in model:GetChildren() do
+			if p:IsA("BasePart") then
+				p.CFrame=floor*baseFrame:ToObjectSpace(p.CFrame)
+				p.CanCollide=false
+				p.CanQuery=false
+				p.CanTouch=false
+			end
+		end
 	end
 	model.PrimaryPart = main
 	pcall(function()

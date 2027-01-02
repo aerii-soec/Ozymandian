@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Factions = require(Shared.Multiplayer.Factions)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Types = require(Shared.Types.GameTypes)
@@ -131,6 +132,9 @@ local function dress(player: Player, character: Model, role: Role, trove: Janito
 end
 
 local function move(player: Player, to: CFrame)
+	if not Release.contains(to.Position.X, to.Position.Z) then
+		return
+	end
 	local c = alive(player)
 	if c then
 		Guard.allowTeleport(player)
@@ -205,6 +209,13 @@ local function join(host: Player, guest: Player, role: Role, distance: number): 
 	if existing and not Factions.hasRoom(roles(existing), role) then
 		return false
 	end
+	local offset = hostC.root.CFrame.RightVector * distance
+	local spot = hostC.root.Position + Vector3.new(offset.X, 1, offset.Z)
+	if not Release.contains(hostC.root.Position.X, hostC.root.Position.Z)
+		or not Release.contains(guestC.root.Position.X, guestC.root.Position.Z)
+		or not Release.contains(spot.X, spot.Z) then
+		return false
+	end
 	local session = sessionFor(host)
 	removeSign(guest)
 	removeSign(host)
@@ -213,8 +224,6 @@ local function join(host: Player, guest: Player, role: Role, distance: number): 
 	local member: Member = { role = role, returnTo = guestC.root.CFrame, visuals = Janitor.new() }
 	session.members[guest] = member
 	sessions[guest] = session
-	local offset = hostC.root.CFrame.RightVector * distance
-	local spot = hostC.root.Position + Vector3.new(offset.X, 1, offset.Z)
 	move(guest, CFrame.lookAt(spot, Vector3.new(hostC.root.Position.X, spot.Y, hostC.root.Position.Z)))
 	dress(guest, guestC.model, role, member.visuals)
 	publishAll(session)
@@ -287,6 +296,9 @@ local function invadable(invader: Player): Player?
 end
 
 function MultiplayerService.invade(player: Player): Types.RequestResult
+	if not Release.invasions then
+		return { ok = false, error = "Unavailable" }
+	end
 	if not alive(player) or sessions[player] then
 		return { ok = false, error = "Unavailable" }
 	end
@@ -363,6 +375,7 @@ local ACTIONS: { [string]: (Player) -> Types.RequestResult } = {
 	end,
 	Invade = MultiplayerService.invade,
 	Open = function(player)
+		if not Release.invasions then return { ok = false, error = "Unavailable" } end
 		opened[player] = not opened[player] or nil
 		publish(player)
 		return { ok = true }
@@ -374,6 +387,7 @@ function MultiplayerService.Start()
 	Bridge.handle("Multiplayer", function(player: Player, payload: any)
 		return ACTIONS[payload.action](player)
 	end)
+	janitor:Add(DataService.onReleasing(removeSign))
 	janitor:Add(CharacterService.onDeath(onDeath))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		MultiplayerService.leave(player)

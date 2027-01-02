@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Regions = require(Shared.Data.RegionDatabase)
 local NPCs = require(Shared.Data.NPCDatabase)
 local Progression = require(Shared.Config.ProgressionConfig)
@@ -39,6 +40,7 @@ local beacons: { { x: number, z: number, id: string } } = {}
 local untracked: { [string]: boolean } = {}
 local beaconSerial = 0
 
+local G = require(script.Parent.Gilt)
 local CompassController = {}
 local guide: Vector3? = nil
 
@@ -47,6 +49,9 @@ function CompassController.guideTo(point: Vector3?)
 end
 
 function CompassController.discovered(regionId: string): boolean
+	if not Release.region(regionId) then
+		return false
+	end
 	local snapshot = ProfileController.get()
 	if regionId == player:GetAttribute("OZ_Region") or regionId == Regions.Default then
 		return true
@@ -59,6 +64,9 @@ function CompassController.beacons(): { { x: number, z: number, id: string } }
 end
 
 function CompassController.addBeacon(x: number, z: number)
+	if not Release.contains(x, z) then
+		return
+	end
 	beaconSerial += 1
 	table.insert(beacons, { x = x, z = z, id = tostring(beaconSerial) })
 	if #beacons > MAX_BEACONS then
@@ -139,7 +147,7 @@ local function update(dt: number)
 	local camera = workspace.CurrentCamera
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not camera or not root or not root:IsA("BasePart") then
+	if not camera or not root or not root:IsA("BasePart") or player:GetAttribute("OZ_Encounter") or strip.AbsoluteSize.X<108 then
 		strip.Visible = false
 		return
 	end
@@ -150,15 +158,16 @@ local function update(dt: number)
 		local offset = SpatialMath.relative(entry[2] :: number, heading)
 		local label = headings[index]
 		label.Visible = math.abs(offset) <= HALF_FIELD
-		label.Position = UDim2.fromScale(0.5 + offset / (HALF_FIELD * 2), 0.5)
+		label.Position = UDim2.fromScale(0.5 + offset / (HALF_FIELD * 2), 0.27)
 	end
 
 	local smoothing = 1 - math.exp(-14 * dt)
 	local seen: { [string]: boolean } = {}
 	local points = CompassController.points()
 	if guide then
-		table.insert(points, { key = "Guide", kind = "Beacon", title = "", x = guide.X, z = guide.Z, id = "Guide" })
+		table.insert(points, 1, { key = "Guide", kind = "Beacon", title = "", x = guide.X, z = guide.Z, id = "Guide" })
 	end
+	local occupied: {number} = {}
 	for _, poi in points do
 		seen[poi.key] = true
 		local dx, dz = poi.x - root.Position.X, poi.z - root.Position.Z
@@ -169,10 +178,10 @@ local function update(dt: number)
 			local label = Instance.new("TextLabel")
 			label.Name = poi.key
 			label.AnchorPoint = Vector2.new(0.5, 0)
-			label.Size = UDim2.fromOffset(44, 30)
+			label.Size = UDim2.fromOffset(47, 14)
 			label.BackgroundTransparency = 1
-			label.Font = Enum.Font.Garamond
-			label.TextSize = 13
+			label.Font = Enum.Font.GothamMedium
+			label.TextSize = 10
 			label.TextColor3 = ICON[poi.kind].color
 			label.TextStrokeTransparency = 0.4
 			label.ZIndex = if poi.key == "Guide" then 3 else 2
@@ -184,11 +193,22 @@ local function update(dt: number)
 			markers[poi.key] = marker
 		end
 		marker.x += (target - marker.x) * smoothing
-		marker.label.Position = UDim2.new(marker.x, 0, 0, 1)
+		local distance = math.floor(math.sqrt(dx*dx+dz*dz))
+		local guideMarker = poi.key=="Guide"
+		local width = strip.AbsoluteSize.X
+		local pixel = math.clamp(marker.x*width,21,width-21)
+		local free = guideMarker or math.abs(offset)<=HALF_FIELD
+		for _,other in occupied do
+			if math.abs(other-pixel)<40 then free=false break end
+		end
+		marker.label.Visible = free
+		if not free then continue end
+		table.insert(occupied,pixel)
+		marker.label.Position = UDim2.fromOffset(pixel,14)
 		local glyph = if poi.key == "Guide" then "★" else ICON[poi.kind].glyph
-		marker.label.Text = `{glyph}\n{math.floor(math.sqrt(dx * dx + dz * dz))}`
+		marker.label.Text = `{glyph} {distance}`
 		-- things behind you linger faintly at the edge
-		marker.label.TextTransparency = if math.abs(offset) > HALF_FIELD then 0.65 else 0
+		marker.label.TextTransparency = if math.abs(offset) > HALF_FIELD then 0.23 else 0
 	end
 	for key, marker in markers do
 		if not seen[key] then
@@ -206,21 +226,18 @@ function CompassController.Init()
 	strip = Instance.new("Frame")
 	strip.Name = "Strip"
 	strip.AnchorPoint = Vector2.new(0.5, 0)
-	strip.Position = UDim2.new(0.5, 0, 0, 8)
-	strip.Size = UDim2.new(0.34, 0, 0, 34)
-	strip.BackgroundColor3 = Color3.fromRGB(16, 13, 10)
-	strip.BackgroundTransparency = 0.55
+	strip.Position = UDim2.new(.5,0,0,5)
+	strip.BackgroundColor3,strip.BackgroundTransparency = G.ink,.32
 	strip.BorderSizePixel = 0
 	strip.ClipsDescendants = true
 	strip.Parent = gui
-	local limit = Instance.new("UISizeConstraint")
-	limit.MinSize = Vector2.new(240, 34)
-	limit.MaxSize = Vector2.new(520, 34)
-	limit.Parent = strip
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = TRIM
-	stroke.Transparency = 0.4
-	stroke.Parent = strip
+	G.round(strip,11)
+	G.rim(strip)
+	local function layout()
+		strip.Size = UDim2.fromOffset(G.lane(gui),30)
+	end
+	janitor:Add(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
+	janitor:Add(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(layout))
 	table.clear(headings)
 	for _, entry in HEADINGS do
 		local label = Instance.new("TextLabel")
@@ -229,16 +246,22 @@ function CompassController.Init()
 		label.BackgroundTransparency = 1
 		label.Font = Enum.Font.Garamond
 		label.Text = entry[1] :: string
-		label.TextSize = entry[3] :: number
+		label.TextSize = 15
 		label.TextColor3 = PARCHMENT
 		label.TextTransparency = 0.15
 		label.Parent = strip
 		table.insert(headings, label)
 	end
 	gui.Parent = player:WaitForChild("PlayerGui")
+	layout()
 end
 
 function CompassController.Start()
+	janitor:Add(player:GetAttributeChangedSignal("OZ_SlotEpoch"):Connect(function()
+		table.clear(beacons)
+		table.clear(untracked)
+		guide = nil
+	end))
 	janitor:Add(RunService.RenderStepped:Connect(update))
 	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		if not processed and input.KeyCode == Enum.KeyCode.B then

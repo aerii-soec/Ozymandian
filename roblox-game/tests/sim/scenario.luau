@@ -31,13 +31,16 @@ SIM.spawner = function(p)
 	char.Parent = workspace; p.Character = char; p.CharacterAdded:Fire(char)
 end
 
+SEED_LEGACY(player)
 BOOT()
+run(0.1)
+SELECT_SLOT(player)
 run(0.5)
 local Combat = LOAD("CombatService")
 local remotes = game:GetService("ReplicatedStorage").Ozymandian.Remotes
 local action = remotes.CombatAction
 local seq = 0
-local function packet(name, payload) seq += 1; return { name = name, seq = seq, sentAt = SIM.time, payload = payload } end
+local function packet(name, payload) seq += 1; return { name = name, epoch = player:GetAttribute("OZ_SlotEpoch"), seq = seq, sentAt = SIM.time, payload = payload } end
 local function send(intent, dir) action.OnServerEvent:Fire(player, packet("CombatAction", { intent = intent, dir = dir })) end
 local function find(name) return workspace:FindFirstChild(name) end
 local function count(remote, key, value)
@@ -258,14 +261,14 @@ Monoliths.rest(player, "Pilgrim")
 check(data().CurrentMonolith == "Pilgrim" and humanoid.Health == 100 and data().DiscoveredLocations["Monolith:Pilgrim"], "resting sets respawn and heals")
 data().DiscoveredLocations.Legs = true
 Players.PlayerRemoving:Fire(player)
-check(SIM.saves.Player_1.Essence == 2000 and SIM.profiles.Player_1:IsActive() == false, "profile saved and released on leave")
+check(SIM.saves.Player_1.Slots["1"].Essence == 2000 and SIM.profiles.Player_1:IsActive() == false, "profile saved and released on leave")
 player:SetAttribute("OzStanzas", 0)
-Players.PlayerAdded:Fire(player); run(0.5)
+Players.PlayerAdded:Fire(player); run(0.1); SELECT_SLOT(player); run(0.5)
 check(data().CurrentMonolith == "Pilgrim" and #data().Inventory == 5 + 2 and player:GetAttribute("OzStanzas") == 1, "rejoin restores progress without duplicating gear")
 check((root.Position - Vector3.new(180, 4, -64)).Magnitude < 0.5, "spawns at the saved monolith")
 
 Players.PlayerRemoving:Fire(player)
 SIM.failLoad = true
 Players.PlayerAdded:Fire(player); run(0.2)
-check(player.kicked ~= nil and data() == nil and SIM.saves.Player_1.Essence == 2000, "a failed load never overwrites the save")
+check(player.kicked ~= nil and data() == nil and SIM.saves.Player_1.Slots["1"].Essence == 2000, "a failed load never overwrites the save")
 print(`{checks} server scenario checks passed`)

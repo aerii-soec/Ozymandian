@@ -14,6 +14,18 @@ local interface: { Voice } = {}
 local group: SoundGroup? = nil
 local preload: thread? = nil
 local RANGE = 165
+local silentOpening = false
+
+-- Discard old one-shots, including menu sounds still loading. Never queue
+-- missed effects for playback when the player skips or returns to the world.
+function SoundController.silenceOpening(silent: boolean)
+	silentOpening = silent
+	if silent then
+		for _, pool in {world, interface} do
+			for _, voice in pool do voice.sound:Stop() end
+		end
+	end
+end
 
 local function reserve(spatial: boolean, now: number): Voice
 	local pool = if spatial then world else interface
@@ -48,6 +60,7 @@ local function reserve(spatial: boolean, now: number): Voice
 end
 
 function SoundController.play(cue: string, position: Vector3?, pitch: number?)
+	if silentOpening then return end
 	local layers = Assets.Sounds[cue]
 	if not layers then return end
 	local camera = workspace.CurrentCamera

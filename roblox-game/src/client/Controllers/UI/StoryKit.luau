@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Janitor = require(ReplicatedStorage.Ozymandian.Shared.Util.Janitor)
 
+local G = require(script.Parent.Gilt)
 local StoryKit = {}
 
 StoryKit.PANEL = Color3.fromRGB(16, 12, 9)
@@ -61,20 +62,14 @@ function StoryKit.button(parent: Instance, text: string, size: UDim2, position: 
 	b.TextWrapped = true
 	b.Text = text
 	b.Parent = parent
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 4)
-	corner.Parent = b
-	local stroke = Instance.new("UIStroke")
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Color = StoryKit.TRIM
-	stroke.Parent = b
+	G.button(b,7)
+	G.fit(b,textSize or 18,10)
 	return b
 end
 
-function StoryKit.stroke(parent: Instance)
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = StoryKit.TRIM
-	stroke.Parent = parent
+function StoryKit.stroke(parent: GuiObject)
+	G.round(parent,10)
+	G.rim(parent)
 end
 
 function StoryKit.list(parent: Instance, padding: number)
@@ -91,6 +86,7 @@ function StoryKit.scroll(parent: Instance, size: UDim2, position: UDim2): Scroll
 	s.BackgroundTransparency = 1
 	s.BorderSizePixel = 0
 	s.ScrollBarThickness = 5
+	s.ScrollBarImageColor3 = G.bronze
 	s.CanvasSize = UDim2.new()
 	s.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	s.Parent = parent

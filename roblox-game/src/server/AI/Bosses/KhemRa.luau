@@ -209,14 +209,22 @@ local function pose(boss: Boss, now: number): { [string]: CFrame }
 		poses.Head = CFrame.new(0, -1, -0.5) * CFrame.Angles(-0.45, 0, 0)
 		poses.Torso = CFrame.Angles(-0.08, 0, 0)
 	elseif boss.state == "Intro" then
-		local t = ease((now - boss.since - 0.8) / 2)
+		local u=(now-boss.since)/(boss.memory.length or 30)
+		local t=ease((u-.27)/.39)
+		poses.Torso=CFrame.new(0,-4*(1-t),-1.4*(1-t))*CFrame.Angles(-.5*(1-t),-.13*(1-t),0)
+		poses.ArmL=CFrame.Angles(.88*(1-t),0,-.22)
 		poses.Head = CFrame.Angles(-0.45 + 0.29 * t, -0.06 * t, 0.09 * t)
-		poses.ArmR = CFrame.Angles(1.2 * ease((now - boss.since - 2.2) / 0.6) * (1 - ease((now - boss.since - 3.6) / 0.6)), 0, 0)
+		poses.ArmR = CFrame.Angles(1.2 * ease((u-.45)/.18) * (1-ease((u-.78)/.2)), 0, 0)
 	elseif boss.state == "Transition" then
-		local roar = math.sin(math.clamp((now - boss.since) / 3, 0, 1) * math.pi)
+		local roar = math.sin(math.clamp((now - boss.since) / (boss.memory.length or 10), 0, 1) * math.pi)
 		poses.Head = CFrame.Angles(0.5 * roar, math.sin(now * 25) * 0.05 * roar, 0)
 		poses.ArmL = CFrame.Angles(0.7 * roar, 0, -0.7 * roar)
 		poses.ArmR = CFrame.Angles(0.7 * roar, 0, 0.7 * roar)
+	elseif boss.state == "Dying" then
+		local fall=ease((now-boss.since)/2.7)
+		poses.Head=CFrame.Angles(-.8*fall,0,.2*fall)
+		poses.Torso=CFrame.Angles(-.56*fall,0,0)
+		poses.ArmR=CFrame.Angles(-.5*fall,0,.35*fall)
 	elseif boss.state == "Staggered" then
 		poses.Torso = CFrame.new(0, -1.5, -1) * CFrame.Angles(-0.3, 0, 0)
 		poses.Head = CFrame.new(0, -3, -4) * CFrame.Angles(-0.5, 0, 0)

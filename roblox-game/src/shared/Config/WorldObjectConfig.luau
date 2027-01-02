@@ -43,7 +43,7 @@ WorldObjectConfig.Traveller = {
 		"Rest at the monoliths. The sand gives back what it took, and so do its dead.",
 		"If you fall, your essence waits where you fell. Fall again first and it is gone for good.",
 		"The greatsword by the broken legs will drag any arm too weak to carry it.",
-		"Beyond the fog he still commands the mighty to despair.",
+		"Khem-Ra keeps the Gates of Dust. Ankh-Vor circles the Bone Dunes. Even if both fall, the canal stays sealed.",
 	},
 }
 

@@ -6,6 +6,8 @@ local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local WitnessRig = require(Shared.Assets.WitnessRig)
+local Release = require(Shared.Config.ReleaseContent)
 local World = require(Shared.Config.WorldConfig)
 local Objects = require(Shared.Config.WorldObjectConfig)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -42,14 +44,14 @@ local function part(parent: Instance, name: string, size: Vector3, cframe: CFram
 	return p
 end
 
-local function groundY(x: number, z: number): number
-	local hit = workspace:Raycast(Vector3.new(x, 60, z), Vector3.new(0, -200, 0))
-	return if hit then hit.Position.Y else 0
-end
+local groundY = require(script.Parent.Desolation.Walkable)
 
 ---------------------------------------------------------------- fog gate
 
 function WorldObjectService.traverseFog(player: Player)
+	if not Release.legacyCourt then
+		return
+	end
 	local c = CombatService.combatantOf(player)
 	if not c or not fogUp then
 		return
@@ -229,18 +231,15 @@ end
 local function buildTraveller(folder: Folder)
 	local t = Objects.Traveller
 	local y = groundY(t.x, t.z)
-	local model = Instance.new("Model")
-	model.Name = "Traveller"
-	local robe = part(model, "Robe", Vector3.new(1.8, 3.6, 1.2), CFrame.new(t.x, y + 1.8, t.z), Color3.fromRGB(70, 58, 90), Enum.Material.Fabric)
-	local head = part(model, "Head", Vector3.new(1.2, 1.2, 1.2), CFrame.new(t.x, y + 4.2, t.z), Color3.fromRGB(190, 150, 120), Enum.Material.SmoothPlastic)
-	head.Shape = Enum.PartType.Ball
-	model.PrimaryPart = robe
+	local ground = CFrame.new(t.x, y, t.z) * CFrame.Angles(0, math.pi, 0)
+	local model, torso = WitnessRig.make("Traveller", "Traveller", ground, Color3.fromRGB(70, 58, 90), Color3.fromRGB(196, 146, 80))
+	torso.CanCollide = true
 	pcall(function()
 		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	end)
 	model.Parent = folder
-	janitor:Add(InteractionService.register(robe, {
-		id = "Talk:Traveller", kind = "Dialogue", action = "Talk", title = "The Traveller", range = 9, handler = speak,
+	janitor:Add(InteractionService.register(torso, {
+		id = "Talk:Traveller", kind = "Dialogue", action = "Talk", title = "The Traveller", range = 9, handler = function(p) require(script.Parent.QuestService).witness(p,"Traveller",torso.Position) end,
 	}))
 end
 
@@ -251,26 +250,31 @@ function WorldObjectService.Start()
 	janitor:Add(folder)
 	table.clear(fog)
 	fogUp, doorOpen = true, false
-	buildFog(folder)
+	if Release.legacyCourt then
+		buildFog(folder)
+		janitor:Add(RunService.Heartbeat:Connect(function()
+			local up = BossAIService.isAlive()
+			-- A returning fog never seals in someone who is still standing around after the victory.
+			if up and not fogUp and occupied() then
+				return
+			end
+			setFog(up)
+		end))
+	end
 	buildShortcut(folder)
 	for _, loot in Objects.Loot do
-		buildLoot(folder, loot)
+		if Release.contains(loot.x, loot.z) then
+			buildLoot(folder, loot)
+		end
 	end
 	buildTraveller(folder)
-	janitor:Add(RunService.Heartbeat:Connect(function()
-		local up = BossAIService.isAlive()
-		-- A returning fog never seals in someone who is still standing around after the victory.
-		if up and not fogUp and occupied() then
-			return
-		end
-		setFog(up)
-	end))
 	janitor:Add(DataService.onLoaded(function(player)
 		local data = DataService.peek(player)
 		if data and data.DiscoveredLocations["Door:" .. Objects.Shortcut.id] then
 			openDoor()
 		end
 	end))
+	janitor:Add(DataService.onReleasing(function(player) spoken[player] = nil end))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		spoken[player] = nil
 	end))

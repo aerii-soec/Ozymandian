@@ -36,6 +36,43 @@ local attacks: { [string]: Attack } = {
 }
 Config.Attacks = attacks
 
+-- Keep input/chain timing shared. Only the damage path depends on the equipped family.
+local paths: {[string]: {[string]: Attack}} = {}
+local function path(family:string, cuts:{{number}})
+	local set: {[string]: Attack} = {}
+	for i, a in cuts do
+		local id = if i==4 then "Heavy" else "Light"..i
+		local move = table.clone(attacks[id])
+		move.yawFrom,move.yawTo,move.pitchFrom,move.pitchTo = a[1],a[2],a[3],a[4]
+		move.reachBonus = a[5]
+		set[id] = move
+	end
+	paths[family]=set
+end
+
+-- Yaw start/end, pitch start/end, extra reach. Blade retains the reference chain.
+path("Dagger", {{-44,30,-18,18,0},{34,-38,12,-10,0},{-9,6,-6,6,.65},{-18,12,9,-6,.85}})
+path("Spear", {{-7,6,-3,4,.65},{57,-61,5,-5,0},{-9,5,8,-5,1},{-4,4,0,0,1.4}})
+path("Great", {{-92,81,22,-13,0},{77,-89,-16,17,0},{-16,14,69,-31,.5},{-97,97,16,-16,.6}})
+path("Axe", {{-58,33,46,-23,0},{44,-63,-17,32,0},{-66,49,27,-17,.3},{-18,12,74,-35,.7}})
+path("Warhammer", {{-26,14,58,-26,0},{68,-62,0,-12,0},{14,-12,74,-36,.45},{-5,6,78,-43,.75}})
+path("Mace", {{-53,32,21,-14,0},{41,-29,33,-21,0},{-76,74,-8,8,.2},{-32,25,51,-32,.55}})
+
+function Config.attack(class:string?, action:string): Attack
+	local set = class and paths[class]
+	return (set and set[action]) or attacks[action]
+end
+
+-- Basic shots use the existing stamina timeline. Arts and learned spells keep their MP gates.
+local ranges: {[string]:number} = {Bow=85, Staff=76, Catalyst=56}
+function Config.shotRange(class:string?, action:string?): number?
+	if not class or not ranges[class] or not action then return nil end
+	if action=="ArtGale" then return 85 end
+	if action=="Heavy" then return math.min(85,ranges[class]+9) end
+	if action=="Light1" or action=="Light2" or action=="Light3" then return ranges[class] end
+	return nil
+end
+
 -- The Vial of Pure Sand: the healing charges that monoliths refill.
 Config.Flask = { charges = 3, duration = 1.2, healAt = 0.7, heal = 0.45, walk = 6 }
 

@@ -102,6 +102,7 @@ export type IntentName =
 
 -- Server -> client world UI: monolith menu, dialogue, session roster.
 export type WorldPayload = {
+	expires:number?,
 	kind: string, -- Monolith | Close | Dialogue | Session
 	id: string?,
 	title: string?,
@@ -118,13 +119,16 @@ type Connection = RBXScriptConnection
 
 local FOLDER = "Remotes"
 local EVENTS = { "CombatAction", "HitReplicate", "StateSync", "BossStateSync", "ProfileSync", "Notice", "WorldSync", "Interact", "Story", "ProgressionSync", "BossEncounter" }
-local FUNCTIONS = { "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "Multiplayer", "StoryAction", "MapTravel" }
+local FUNCTIONS = { "Party","Ready","EndCue", "Forge", "Cast", "Roster", "GetProfile", "EquipItem", "UnequipItem", "LevelUp", "Deposit", "Withdraw", "Travel", "LeaveRest", "StoryAction", "MapTravel" }
 
 local KICK_AFTER = 150 -- violations inside one 10 s window
 
 local RULES: { [string]: RateLimiter.Rule } = {
 	CombatAction = { rate = 20, burst = 30 },
 	CombatRelease = { rate = 25, burst = 40 }, -- separate, so a flood of presses cannot leave a key "held"
+	Party={rate=2,burst=6}, Ready={rate=2,burst=4}, EndCue={rate=2,burst=4},
+	Forge = {rate=3,burst=5}, Cast = {rate=4,burst=6},
+	Roster = { rate = 2, burst = 6 },
 	GetProfile = { rate = 1, burst = 8 }, -- several client controllers ask once at start
 	EquipItem = { rate = 3, burst = 6 },
 	UnequipItem = { rate = 3, burst = 6 },
@@ -135,7 +139,6 @@ local RULES: { [string]: RateLimiter.Rule } = {
 	Travel = { rate = 1, burst = 3 },
 	MapTravel = { rate = 0.5, burst = 3 },
 	LeaveRest = { rate = 3, burst = 6 },
-	Multiplayer = { rate = 1, burst = 5 },
 	StoryAction = { rate = 5, burst = 12 },
 }
 
@@ -145,17 +148,29 @@ local INTENTS = { "Light", "HeavyStart", "HeavyRelease", "Dodge", "Slide", "Bloc
 
 local SCHEMAS: { [string]: Guard.Check } = {
 	CombatAction = Guard.shape({ intent = Guard.literal(INTENTS), dir = Guard.optional(Guard.vector3(1.05)) }),
+	Party=Guard.shape({action=Guard.literal({"Invite","Accept","Decline","Promote","Leave","Kick","Disband"}),target=Guard.integer(-2^52,2^52),token=Guard.integer(0,2^52)}),
+	Ready=Guard.shape({token=Guard.integer(1,2^52),answer=Guard.literal({"Yes","No"})}),
+	EndCue=Guard.shape({id=Guard.string(48)}),
+	Forge = Guard.shape({action=Guard.literal({"Buy","Upgrade","Avatar"}),id=Guard.string(48),socket=Guard.literal({"Stock","MainHand","Accessory1","Accessory2","Body"}),revision=Guard.integer(0,2^52)}),
+	Cast = Guard.shape({uid=Guard.string(24),weapon=Guard.string(48),index=Guard.integer(1,4)}),
+	Roster = Guard.shape({
+		action = Guard.literal({"List","Create","Continue","Return","Delete","Confirm"}),
+		slot = Guard.optional(Guard.integer(1,3)),
+		revision = Guard.optional(Guard.integer(0, 2^52)),
+		class = Guard.optional(Guard.literal({"Knight","Hunter","Cleric","Wizard"})),
+		color = Guard.optional(Guard.literal({"Ochre","Indigo","Sage","Wine"})),
+		confirm = Guard.optional(Guard.integer(1, 2^31)),
+	}),
 	GetProfile = Guard.shape({}),
 	EquipItem = Guard.shape({ uid = Guard.string(24) }),
-	UnequipItem = Guard.shape({ slot = Guard.literal({ "MainHand", "OffHand", "Helm", "Chest", "Gauntlets", "Greaves", "Talisman1", "Talisman2" }) }),
+	UnequipItem = Guard.shape({ slot = Guard.literal({ "MainHand", "OffHand", "Body", "Accessory1", "Accessory2", "Talisman" }) }),
 	Interact = Guard.shape({ id = Guard.string(48) }),
-	LevelUp = Guard.shape({ stat = Guard.literal({ "Vigor", "Endurance", "Strength", "Dexterity", "Resonance" }) }),
+	LevelUp = Guard.shape({ stat = Guard.literal({ "Vigor", "Endurance", "Strength", "Dexterity", "Resonance", "Critical", "Intelligence", "Respec" }), revision = Guard.integer(0, 2^52) }),
 	Deposit = Guard.shape({ uid = Guard.string(24) }),
 	Withdraw = Guard.shape({ uid = Guard.string(24) }),
 	Travel = Guard.shape({ id = Guard.string(32) }),
 	MapTravel = Guard.shape({ id = Guard.string(32) }),
 	LeaveRest = Guard.shape({}),
-	Multiplayer = Guard.shape({ action = Guard.literal({ "PlaceSign", "RemoveSign", "Invade", "Open", "Leave" }) }),
 	StoryAction = Guard.shape({
 		action = Guard.literal({ "Choose", "Close", "Continue", "UseItem", "Transpose" }),
 		id = Guard.optional(Guard.string(48)),
@@ -172,6 +187,7 @@ local function envelope(name: string): Guard.Check
 	return Guard.shape({
 		name = Guard.literal({ name }),
 		seq = Guard.integer(0, 2 ^ 31),
+		epoch = Guard.optional(Guard.integer(0, 2 ^ 31)),
 		sentAt = Guard.number(-1e12, 1e12),
 		payload = SCHEMAS[name],
 	})
@@ -216,6 +232,10 @@ local function admit(name: string, player: Player, packet: unknown): (Types.Netw
 	if not NetworkBridge.validate(name, packet) then
 		punish(player, now)
 		return nil, "InvalidPayload"
+	end
+	if name ~= "Roster" and name ~= "GetProfile" then
+		local epoch = player:GetAttribute("OZ_SlotEpoch")
+		if not epoch or (packet :: any).epoch ~= epoch then return nil, "StaleCharacter" end
 	end
 	return packet :: Types.NetworkPacket<any>, nil
 end
@@ -266,7 +286,7 @@ end
 
 local function packet(name: string, payload: any, seq: number?): Types.NetworkPacket<any>
 	sequence += 1
-	return { name = name, seq = seq or sequence, sentAt = os.clock(), payload = payload }
+	return { name = name, epoch = Players.LocalPlayer:GetAttribute("OZ_SlotEpoch"), seq = seq or sequence, sentAt = os.clock(), payload = payload }
 end
 
 ---------------------------------------------------------------- client -> server
@@ -298,6 +318,12 @@ local function serve(name: string, handler: (Player, any) -> any)
 		local accepted, reason = admit(name, player, (...))
 		if not accepted then
 			return { ok = false, error = reason }
+		end
+		if player:GetAttribute("OZ_Cue") and name~="EndCue" and name~="GetProfile" and name~="Roster" then
+			return {ok=false,error="Cinematic"}
+		end
+		if player:GetAttribute("OZ_Arena") and name~="Cast" and name~="GetProfile" and name~="EndCue" then
+			return {ok=false,error="In arena"}
 		end
 		local ok, result = pcall(handler, player, accepted.payload)
 		if not ok then
@@ -356,7 +382,9 @@ function NetworkBridge.replicateHit(payload: HitPayload, except: Player?)
 	local remote = event("HitReplicate")
 	for _, player in Players:GetPlayers() do
 		if player ~= except then
-			remote:FireClient(player, payload)
+			local source=payload.attacker or payload.target
+			local scope=source and source:GetAttribute("OZ_Encounter")
+			if scope==player:GetAttribute("OZ_Encounter") then remote:FireClient(player,payload) end
 		end
 	end
 end
@@ -459,6 +487,18 @@ end
 ---------------------------------------------------------------- story
 
 function NetworkBridge.story(player: Player, payload: DialogueTypes.StoryPayload)
+	if payload.kind=="Cinematic" and payload.cue then
+		local cue=payload.cue.id
+		local deadline=workspace:GetServerTimeNow()+5
+		player:SetAttribute("OZ_Cue",cue)
+		player:SetAttribute("OZ_CueDeadline",deadline)
+		task.delay(5,function()
+			if player.Parent and player:GetAttribute("OZ_CueDeadline")==deadline then
+				player:SetAttribute("OZ_Cue",nil)
+				player:SetAttribute("OZ_CueDeadline",nil)
+			end
+		end)
+	end
 	event("Story"):FireClient(player, payload)
 end
 

@@ -60,13 +60,13 @@ local WIND = "rbxasset://sounds/action_falling.ogg"
 
 local biomes: { [string]: Biome } = {}
 
--- Blinding glare, heat distortion, low amber fog.
+-- Keep limestone trails and gold telegraphs distinct even in direct afternoon sun.
 biomes.Region1_Desolation = {
-	clockTime = 15.6, brightness = 3.2, exposure = 0.15, density = 0.3, offset = 0.1, glare = 1.2, haze = 1.9,
-	contrast = 0.1, saturation = -0.05, gradeBrightness = 0.03, bloom = 0.35, bloomThreshold = 1.6, sunRays = 0.16,
-	blur = 0, shimmer = 1, starCount = 1000, sunSize = 26,
-	ambient = { 120, 96, 66 }, outdoorAmbient = { 160, 128, 88 }, shiftTop = { 255, 210, 140 }, shiftBottom = { 90, 60, 30 },
-	atmosphere = { 226, 184, 122 }, decay = { 168, 106, 58 }, tint = { 255, 240, 214 },
+	clockTime = 15.1, brightness = 2, exposure = -0.37, density = 0.24, offset = 0.1, glare = 0.18, haze = 1.25,
+	contrast = 0.04, saturation = -0.12, gradeBrightness = 0, bloom = 0.08, bloomThreshold = 2, sunRays = 0.035,
+	blur = 0, shimmer = 0.28, starCount = 1000, sunSize = 26,
+	ambient = { 100, 91, 95 }, outdoorAmbient = { 132, 123, 116 }, shiftTop = { 29, 19, 10 }, shiftBottom = { 16, 10, 7 },
+	atmosphere = { 226, 184, 122 }, decay = { 168, 106, 58 }, tint = { 255, 248, 237 },
 	celestial = true, reverb = "NoReverb",
 	particles = { texture = "Spark", color = { 222, 188, 132 }, size = 0.18, rate = 22, speed = 16, drift = { 6, -0.4, 1.5 }, lifetime = 2, opacity = 0.7, glow = 0 },
 	ambience = { id = WIND, volume = 0.1, speed = 0.55 },

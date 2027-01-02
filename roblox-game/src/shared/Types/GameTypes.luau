@@ -5,7 +5,7 @@ local DialogueTypes = require(script.Parent.DialogueTypes)
 
 local ProgressionFlags = require(script.Parent.Parent.Data.ProgressionFlags)
 
-export type StatName = "Vigor" | "Endurance" | "Strength" | "Dexterity" | "Resonance"
+export type StatName = "Vigor" | "Endurance" | "Strength" | "Dexterity" | "Resonance" | "Critical" | "Intelligence"
 
 -- Points invested in each attribute. A new character has zero in all of them.
 export type PlayerStats = {
@@ -14,6 +14,8 @@ export type PlayerStats = {
 	Strength: number,
 	Dexterity: number,
 	Resonance: number,
+	Critical: number,
+	Intelligence: number,
 }
 
 -- Walking and sprinting are gaits (see Gait), not combat states: both happen while "Idle".
@@ -26,6 +28,7 @@ export type CombatState =
 	| "Blocking"
 	| "Staggered"
 	| "Riposting"
+	| "Casting"
 	| "Drinking"
 	| "Dead"
 
@@ -36,12 +39,12 @@ export type EquipLoadTier = "Light" | "Medium" | "Heavy" | "Overloaded"
 export type DodgeDirection = "Forward" | "Back" | "Left" | "Right"
 
 export type EquipmentSlotName =
-	"MainHand" | "OffHand" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman1" | "Talisman2"
+	"MainHand" | "OffHand" | "Body" | "Accessory1" | "Accessory2" | "Talisman"
 
 export type ItemCategory =
-	"Weapon" | "Shield" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman" | "Consumable" | "KeyItem" | "Remembrance"
+	"Body" | "Accessory" | "Weapon" | "Shield" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman" | "Consumable" | "KeyItem" | "Remembrance"
 
-export type Requirements = { Strength: number?, Dexterity: number? }
+export type Requirements = { Strength: number?, Dexterity: number?, Intelligence: number? }
 
 export type WeaponStats = {
 	base: number,
@@ -70,6 +73,7 @@ export type ItemDefinition = {
 	requirements: Requirements?,
 	weapon: WeaponStats?,
 	defense: number?,
+	resistance: number?,
 	poise: number?,
 	effects: ItemEffects?,
 	use: UseEffect?, -- consumables
@@ -86,12 +90,7 @@ export type InventorySlot = {
 export type EquipmentData = {
 	MainHand: string?,
 	OffHand: string?,
-	Helm: string?,
-	Chest: string?,
-	Gauntlets: string?,
-	Greaves: string?,
-	Talisman1: string?,
-	Talisman2: string?,
+	Body: string?, Accessory1: string?, Accessory2: string?, Talisman: string?,
 }
 
 export type DeathMarker = {
@@ -100,7 +99,18 @@ export type DeathMarker = {
 	Exists: boolean,
 }
 
+export type Mastery = { rank: number, xp: number, selected: number }
 export type ProfileData = {
+	ClassId: string,
+	Appearance: string,
+	Baseline: PlayerStats,
+	Unspent: number,
+	Mastery: { [string]: Mastery },
+	MasteryHistory: { [string]: number },
+	Avatar: { [string]: string },
+	Created: boolean,
+	IntroCompleted: boolean,
+	ChapterCompleted: boolean,
 	Progression: ProgressionFlags.Progression,
 	Version: number,
 	StarterGranted: boolean,
@@ -120,6 +130,13 @@ export type ProfileData = {
 }
 
 export type DerivedStats = {
+	manaRate:number, guardRate:number, dodgeRate:number, sprintRate:number, healRate:number, parryBonus:number,
+	maxMana: number,
+	artMana: number,
+	magicMultiplier: number,
+	resistance: number,
+	critChance: number,
+	critMultiplier: number,
 	maxHealth: number,
 	maxStamina: number,
 	equipCapacity: number,
@@ -139,6 +156,10 @@ export type DerivedStats = {
 
 -- What a client is told about its own profile.
 export type ProfileSnapshot = {
+	ownedSkins:{[string]:boolean}?,
+	revision: number,
+	epoch: number,
+	slot: number,
 	data: ProfileData,
 	derived: DerivedStats,
 }
@@ -146,6 +167,7 @@ export type ProfileSnapshot = {
 -- Envelope carried by every client -> server message.
 export type NetworkPacket<T = unknown> = {
 	name: string, -- must match the remote it arrives on
+	epoch: number?,
 	seq: number, -- strictly informational ordering / ack number
 	sentAt: number, -- client clock; never trusted for gameplay
 	payload: T,

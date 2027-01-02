@@ -185,8 +185,14 @@ local function pose(boss: Boss, now: number): { [string]: CFrame }
 	if boss.state == "Dormant" then
 		flap, fold, neck = -0.35, 0.9, -0.5
 	elseif boss.state == "Intro" or boss.state == "Transition" then
-		local t = math.sin(math.clamp((now - boss.since) / 3.5, 0, 1) * math.pi)
-		raise, neck = 0.8 * t, 0.5 * t
+		local u=math.clamp((now-boss.since)/(boss.memory.length or 10),0,1)
+		local open=if boss.state=="Intro" then math.clamp((u-.45)*3,0,1) else u
+		local t=math.sin(open*math.pi)
+		fold,raise,neck=1.1*(1-open),.92*t,.61*t-.42*(1-open)
+		flap+=.16*math.sin(4*math.pi*u)*open
+	elseif boss.state=="Dying" then
+		local release=math.clamp((now-boss.since)/3,0,1)
+		raise,fold,neck=math.sin(release*math.pi)*.6,release,-.8*release
 	elseif boss.state == "Staggered" then
 		flap, neck = -0.45, -0.8
 	end
@@ -358,7 +364,7 @@ local screech: Types.Move = {
 					player:SetAttribute("OZ_InputLagUntil", now + LAG_SECONDS)
 				end
 			end
-			BossBase.strike(boss, { kind = "Circle", origin = boss.position, radius = 22 }, { damage = 8, poise = 40, unblockable = true })
+			BossBase.strike(boss, { kind = "Circle", origin = boss.position, radius = 22 }, { magic = true, damage = 8, poise = 40, unblockable = true })
 			BossBase.show(boss, { kind = "Screech", position = boss.position, radius = SCREECH_RANGE, duration = LAG_SECONDS })
 		end)
 	end,
@@ -457,7 +463,7 @@ local function ambient(boss: Boss, now: number, dt: number)
 					* CFrame.Angles(0, now * (7 - i * 0.6), math.rad(90))
 			end
 			if bite then
-				BossBase.strike(boss, { kind = "Circle", origin = vortex.at, radius = VORTEX_RADIUS }, { damage = 10, poise = 25, unblockable = true })
+				BossBase.strike(boss, { kind = "Circle", origin = vortex.at, radius = VORTEX_RADIUS }, { magic = true, damage = 10, poise = 25, unblockable = true })
 			end
 		end
 	end

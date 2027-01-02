@@ -1,6 +1,5 @@
 --!strict
--- A world enemy that can be reset: every monolith rest rebuilds all of them at home with no aggro.
--- (The Colossus is a boss, not an EnemyBase, so resting never brings it back.)
+-- Public hostiles have individual respawn timers. Horn reserves wait off the field.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
@@ -25,6 +24,8 @@ export type Spec = {
 	patrol: number?, -- ambient wander radius around home
 	persistentDeath: boolean?, -- a monolith rest does not bring it back once slain
 	noReset: boolean?, -- a rest never touches it; its owner resets it (story bosses)
+	respawn:number?,
+	reserveFor:string?,
 	corpseDelay: number?, -- seconds the body stays before it is removed
 	-- Overrides used by subclasses (see Server/AI/FieldBossBase).
 	builder: ((spec: Spec, home: CFrame) -> Model)?,
@@ -46,6 +47,7 @@ export type Enemy = {
 	tier: SpatialMath.Tier,
 	nextThink: number,
 	nextWander: number,
+	respawnAt:number?,
 	slain: boolean,
 	homeParent: Instance?,
 }
@@ -107,7 +109,7 @@ local function resume(enemy: Enemy)
 	end
 	model.Parent = enemy.homeParent or workspace
 	CombatService.resume(c)
-	if enemy.spec.mobile and model.PrimaryPart then
+	if enemy.spec.mobile and model.PrimaryPart and not model.PrimaryPart.Anchored then
 		local root = model.PrimaryPart :: BasePart
 		pcall(function()
 			root:SetNetworkOwner(nil)
@@ -123,6 +125,10 @@ local function spawnInto(enemy: Enemy)
 		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	end)
 	model.Parent = workspace
+	if spec.mobile or spec.persistentDeath then
+		local at = enemy.home.Position
+		model:SetAttribute("OZ_MasterySource", `{spec.name}/{math.round(at.X)}/{math.round(at.Z)}`)
+	end
 	local c = CombatService.register(model, nil)
 	if not c then
 		return
@@ -136,7 +142,7 @@ local function spawnInto(enemy: Enemy)
 		model:Destroy()
 	end)
 	CollisionService.assign(model, CollisionService.Enemies, janitor)
-	if spec.mobile then
+	if spec.mobile and model.PrimaryPart and not model.PrimaryPart.Anchored then
 		local root = model.PrimaryPart
 		if root then
 			pcall(function()
@@ -149,6 +155,7 @@ local function spawnInto(enemy: Enemy)
 	end
 	janitor:Add(c.humanoid.Died:Connect(function()
 		enemy.slain = true
+		if spec.respawn then enemy.respawnAt=os.clock()+spec.respawn end
 		CombatService.defeated(c, spec.reward)
 		enemy.target, enemy.strikeAt = nil, nil
 		janitor:Add(task.delay(spec.corpseDelay or 3, function()
@@ -170,15 +177,26 @@ function EnemyBase.new(spec: Spec, groundY: number?): Enemy
 		nextAttack = 0, strikeAt = nil, strikeSeq = 0, janitor = Janitor.new(),
 	}
 	table.insert(enemies, enemy)
-	spawnInto(enemy)
+	if not spec.reserveFor then spawnInto(enemy) end
 	return enemy
+end
+
+-- Only a successfully completed horn action may call an unspent reserve.
+function EnemyBase.muster(squad:string,origin:Vector3,radius:number,params:RaycastParams)
+	for _,enemy in enemies do
+		if enemy.spec.reserveFor~=squad or enemy.model or enemy.slain or enemy.tier=="Dormant" then continue end
+		local delta=enemy.home.Position-origin
+		if delta.Magnitude<=radius and not workspace:Raycast(origin,delta,params) then spawnInto(enemy) end
+	end
 end
 
 -- Back home, full health, no aggro.
 function EnemyBase.reset(enemy: Enemy)
 	enemy.janitor:Cleanup()
 	enemy.model, enemy.combatant = nil, nil
+	enemy.respawnAt=nil
 	enemy.slain = false
+	if enemy.spec.reserveFor then return end
 	spawnInto(enemy)
 	if enemy.tier == "Dormant" then
 		suspend(enemy)
@@ -209,6 +227,7 @@ end
 
 -- Whoever hits it draws its attention; a session shares that, since any ally in range is fair game.
 function EnemyBase.provoke(victim: CombatService.Combatant, attacker: CombatService.Combatant)
+	if victim.model:GetAttribute("OZ_Hostile") then return end
 	for _, enemy in enemies do
 		if enemy.combatant == victim and attacker.player then
 			enemy.target = attacker
@@ -245,7 +264,7 @@ local function strike(enemy: Enemy, c: CombatService.Combatant)
 		return -- interrupted by stagger or death
 	end
 	for _, other in CombatService.targetsFor(c) do
-		if distanceTo(c, other) <= 8 and Hitbox.isFacing(c.root, other.root.Position, 110) then
+		if distanceTo(c, other) <= 8 and Hitbox.hasLineOfSight(c.root.Position,other.root.Position,CombatService.allModels()) and Hitbox.isFacing(c.root, other.root.Position, 110) then
 			CombatService.dealDamage(c, other, {
 				damage = enemy.spec.damage, poise = enemy.spec.poise, guard = 20, unblockable = false, unparryable = false,
 			}, false)
@@ -343,8 +362,15 @@ end
 function EnemyBase.step()
 	local now = os.clock()
 	for _, enemy in enemies do
+		if enemy.respawnAt and now>=enemy.respawnAt and enemy.tier~="Dormant" then
+			local clear=true
+			for _,c in CombatService.alivePlayers() do
+				if (c.root.Position-enemy.home.Position).Magnitude<24 then clear=false break end
+			end
+			if clear then EnemyBase.reset(enemy) else enemy.respawnAt=now+8 end
+		end
 		local tier = if enemy.target then "Active" else enemy.tier
-		if tier ~= "Dormant" and now >= enemy.nextThink then
+		if enemy.model and tier ~= "Dormant" and now >= enemy.nextThink then
 			-- a little slack, so a 60 Hz Heartbeat lands on every second frame rather than every third
 			enemy.nextThink = now + (if tier == "Active" then ACTIVE_STEP else AMBIENT_STEP) - 0.004
 			update(enemy, now)

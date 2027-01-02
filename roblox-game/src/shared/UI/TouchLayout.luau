@@ -9,25 +9,24 @@ end
 
 local TouchLayout = {}
 
+-- Common movement stays under the thumb as combat and context actions appear.
 local spots: { Spot } = {
-	spot("Jump", "JUMP", -52, -52, 80, false),
-	spot("Sprint", "SPRINT", -140, -44, 68, false),
-	spot("Lock", "LOCK", -48, -138, 68, false),
-	spot("Examine", "EXAMINE", -130, -122, 72, false),
-	spot("Attack", "ATTACK", -222, -50, 72, true),
-	spot("Block", "BLOCK", -214, -132, 64, true),
-	spot("Heavy", "HEAVY", -294, -94, 64, true),
-	spot("Roll", "ROLL", -126, -206, 64, false),
-	spot("Slide", "SLIDE", -46, -218, 64, true),
-	spot("Art", "ART", -296, -176, 60, true),
-	spot("Vial", "VIAL", -208, -208, 60, true),
-	spot("Worlds", "WORLDS", -298, -28, 54, false),
+	spot("Jump", "JUMP", -31, -31, 49, false),
+	spot("Roll", "ROLL", -85, -31, 49, false),
+	spot("Sprint", "RUN", -139, -31, 46, false),
+	spot("Slide", "SLIDE", -191, -31, 46, true),
+	spot("Lock", "LOCK", -31, -85, 46, false),
+	spot("Attack", "HIT", -85, -85, 54, true),
+	spot("Block", "GUARD", -139, -85, 46, true),
+	spot("Heavy", "HEAVY", -191, -85, 46, true),
+	spot("Examine", "USE", -31, -139, 48, false),
+	spot("Art", "ART", -85, -139, 46, true),
+	spot("Vial", "VIAL", -139, -139, 46, true),
 }
 TouchLayout.Spots = spots
 
--- Keeps the cluster usable on small phones and not tiny on tablets.
 function TouchLayout.scale(width: number, height: number): number
-	return math.clamp(math.min(width, height) / 450, 0.75, 1.3)
+	return math.clamp(math.min(width/750, height/366), .91, 1.18)
 end
 
 return TouchLayout

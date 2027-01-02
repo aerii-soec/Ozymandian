@@ -1,5 +1,7 @@
 # Task Breakdown
 
+> **Historical scope.** Start with [CODEX_REGION1.md](../CODEX_REGION1.md). The [Region 1 launch package](../09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md) supersedes conflicting proposals and milestone order here. Earlier validation evidence and unresolved risks remain relevant.
+
 The immediate priority is M0. It validates the architecture before full production. **M0 Prototype Status (2026-12-31):** `T-01` through `T-07` are **Implemented — Static review complete — Awaiting manual test** in `roblox/` and `build/Ozymandian_M0.rbxl` (see [[2026-12-31 M0 Technical Validation Implementation]]). **No M0 criterion is marked Passed** until manual Roblox Studio, latency, security, and reference-phone tests are executed by the project owner. `T-08` remains **Not started (strictly conditional)**.
 
 ## Decide before or during M0

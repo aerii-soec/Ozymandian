@@ -43,7 +43,10 @@ end
 local baseline = SIM.connections()
 local alice = makePlayer(1, "Alice")
 Players.LocalPlayer = alice
+SEED_LEGACY(alice)
 BOOT()
+run(0.1)
+SELECT_SLOT(alice)
 run(0.6)
 BOOT_CLIENT()
 run(0.6)
@@ -51,10 +54,10 @@ run(0.6)
 local remotes = game:GetService("ReplicatedStorage").Ozymandian.Remotes
 local Data, Combat = LOAD("DataService"), LOAD("CombatService")
 local seq = 0
-local function packet(name, payload) seq += 1; return { name = name, seq = seq, sentAt = SIM.time, payload = payload } end
-local function invoke(p, name, payload) run(0.4); return remotes:FindFirstChild(name).OnServerInvoke(p, packet(name, payload or {})) end
-local function interact(p, id) run(0.4); remotes.Interact.OnServerEvent:Fire(p, packet("Interact", { id = id })) run(0.1) end
-local function act(p, intent) remotes.CombatAction.OnServerEvent:Fire(p, packet("CombatAction", { intent = intent })) end
+local function packet(p, name, payload) seq += 1; if name == "LevelUp" then payload.revision = Data.revision(p) end; return { name = name, epoch = p:GetAttribute("OZ_SlotEpoch"), seq = seq, sentAt = SIM.time, payload = payload } end
+local function invoke(p, name, payload) run(0.4); return remotes:FindFirstChild(name).OnServerInvoke(p, packet(p, name, payload or {})) end
+local function interact(p, id) run(0.4); remotes.Interact.OnServerEvent:Fire(p, packet(p, "Interact", { id = id })) run(0.1) end
+local function act(p, intent) remotes.CombatAction.OnServerEvent:Fire(p, packet(p, "CombatAction", { intent = intent })) end
 local function data(p) return Data.peek(p or alice) end
 local function root(p) return (p or alice).Character.HumanoidRootPart end
 local function hum(p) return (p or alice).Character:FindFirstChildOfClass("Humanoid") end
@@ -243,18 +246,19 @@ for _ = 1, 40 do
 	run(0.5, heal)
 end
 run(6, heal)
-check(data().Progression.bossesDefeated.ankh_vor and data().Progression.regionsUnlocked.Region2, "the canal is recorded open")
-check(Grid:IsRegionUnlocked("Region2_Gardens"), "SpatialGridService unlocks Region 2")
+check(data().Progression.bossesDefeated.ankh_vor and data().Progression.regionsUnlocked.Region2, "future canal eligibility is recorded")
+check(not Grid:IsRegionUnlocked("Region2_Gardens"), "both victories leave Region 2 sealed")
 check(workspace:FindFirstChild("OzRegionGates") ~= nil, "gates exist")
 local vortex = 0
 for _, child in workspace:GetChildren() do if child.Name == "OzVortex" then vortex += 1 end end
 check(vortex == 0, "vortexes are cleared away")
 check(data().Quest.bossesSlain == 2, "both kills counted once")
 
--- an older save that already rests beyond the canal is not shut out
+-- an older save keeps remote shrine history without opening the region
 Data.update(alice, function(draft) draft.DiscoveredLocations["Monolith:Forges"] = true; return true end)
 run(0.5)
-check(data().Progression.regionsUnlocked.Region3, "a kindled shrine keeps its region open")
+check(data().Progression.regionsUnlocked.Region3, "a kindled shrine retains historical eligibility")
+check(not Grid:IsRegionUnlocked("Region3_Forges"), "the Forges remain sealed")
 
 -- the record survives a save round trip
 local copy = Schema.clone(data()); Schema.sanitize(copy)

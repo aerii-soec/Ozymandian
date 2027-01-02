@@ -88,7 +88,7 @@ for _, entry in list do
 end
 byId.khem_ra.implemented = true
 byId.ankh_vor.implemented = true
-byId.ozymandias.implemented = true -- the Colossus court (BossAIService) reports its kill here
+-- Ozymandias is reserved for the final encounter. The old court grants no story credit.
 
 local BossDatabase = {}
 BossDatabase.List = list

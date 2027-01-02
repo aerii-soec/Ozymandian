@@ -1,5 +1,7 @@
 # Ozymandian - Master Development & Roadmap Plan
 
+> **Region 1 release planning update (2027-01-02):** Start with [CODEX_REGION1.md](CODEX_REGION1.md) and the [canonical release plan](09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md). This older file is retained for reference and does not define current release scope.
+
 ## 1. Project Overview & Aesthetic Direction
 "Ozymandian" is an atmospheric 3D desert exploration experience inspired by Percy Bysshe Shelley's poem *Ozymandias*. Players traverse a desolate, boundless ocean of sand to discover the shattered remains of a forgotten empire, decipher ancient inscriptions, and reflect on the impermanence of power.
 

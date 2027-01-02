@@ -18,7 +18,7 @@ export type Zone = {
 	finish: Vector3?, -- Line
 }
 
-export type Blow = { damage: number, poise: number, unblockable: boolean? }
+export type Blow = { magic: boolean?, damage: number, poise: number, unblockable: boolean? }
 
 export type Move = {
 	name: string,

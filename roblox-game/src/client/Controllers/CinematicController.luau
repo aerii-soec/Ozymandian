@@ -52,6 +52,8 @@ local holdOrder: { string } = {}
 local locked = false
 local hidden: { ScreenGui } = {}
 
+local savedCamera, film, animate, acknowledged
+local stage = Janitor.new()
 local CinematicController = {}
 
 function CinematicController.isActive(): boolean
@@ -86,6 +88,8 @@ local function lock()
 		return
 	end
 	locked = true
+	local cam = workspace.CurrentCamera
+	if cam then savedCamera = {cam.CameraType,cam.CameraSubject,cam.FieldOfView} end
 	player:SetAttribute("OZ_Cinematic", true)
 	LockOnController.release()
 	gui.Enabled = true
@@ -94,7 +98,7 @@ local function lock()
 	local playerGui = player:FindFirstChildOfClass("PlayerGui")
 	for _, child in (if playerGui then playerGui:GetChildren() else {}) do
 		if child:IsA("ScreenGui") and child.Enabled and child:GetAttribute("OZ_Story") ~= true then
-			if string.sub(child.Name, 1, 2) == "Oz" then
+			if child.Name ~= "OzCharacters" and string.sub(child.Name, 1, 2) == "Oz" then
 				child.Enabled = false
 				table.insert(hidden, child)
 			end
@@ -129,9 +133,10 @@ local function unlock()
 	end
 	table.clear(hidden)
 	local camera = workspace.CurrentCamera
-	if camera then
-		camera.CameraType = Enum.CameraType.Custom
-		camera.FieldOfView = 70
+	if camera and savedCamera then
+		camera.CameraType = savedCamera[1]
+		if savedCamera[2] and savedCamera[2].Parent then camera.CameraSubject = savedCamera[2] end
+		camera.FieldOfView = savedCamera[3]
 	end
 end
 
@@ -213,6 +218,8 @@ function CinematicController.release(tag: string)
 end
 
 function CinematicController.cancel()
+	stage:Cleanup()
+	film,animate = nil,nil
 	table.clear(queue)
 	current = nil
 	table.clear(holds)
@@ -267,10 +274,47 @@ function CinematicController.cue(cue: Types.CinematicCue)
 		shot = one(44, 58, 6, 14, 2.4)
 		SoundController.play("Whisper")
 	end
-	CinematicController.play({ shot })
+	CinematicController.play({ shot },function()
+		task.spawn(function() require(Shared.Network.NetworkBridge).call("EndCue",{id=cue.id}) end)
+	end)
+end
+
+local function poll()
+	local token = player:GetAttribute("OZ_Film")
+	if token == film then return end
+	if film then CinematicController.cancel() end
+	if not token then acknowledged = nil return end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local origin = player:GetAttribute("OZ_Focus")
+	if not root or not origin or not hum or hum.Health<=0 or acknowledged==token then return end
+	local selectGui = player.PlayerGui:FindFirstChild("OzCharacters")
+	if selectGui and selectGui.Enabled then return end
+	CinematicController.cancel()
+	film = token
+	local set = stage:Add(Instance.new("Folder"))
+	set.Name,set.Parent = "Memory",workspace
+	local fields = string.split(token,"/")
+	local ok,shots,motion,marker = pcall(function()
+		return require(script.Parent.FilmStage).make(set,fields[1],fields[2]=="short",origin,stage)
+	end)
+	if not ok then
+		warn("Film fallback", shots)
+		stage:Cleanup()
+		local p = root.Position+Vector3.new(3,3,7)
+		shots = {{duration=3,p0=p,p1=p,p2=p,p3=p,lookFrom=root.Position,lookTo=root.Position,fov=60,title="Memory obscured"}}
+	end
+	animate = motion
+	CinematicController.play(shots,function()
+		stage:Cleanup()
+		animate,acknowledged = nil,token
+		task.spawn(function() require(Shared.Network.NetworkBridge).call("EndCue",{id=token}) end)
+	end,marker)
 end
 
 local function render(dt: number)
+	poll()
 	local camera = workspace.CurrentCamera
 	if not camera then
 		return
@@ -282,9 +326,22 @@ local function render(dt: number)
 		local t = math.clamp(elapsed / shot.duration, 0, 1)
 		local eased = TweenService:GetValue(t, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 		local position = bezier(shot.p0, shot.p1, shot.p2, shot.p3, eased)
+		local aim = shot.lookFrom:Lerp(shot.lookTo, eased)
+		local fov = shot.fov
+		if animate then
+			-- Actors follow shot time independently of the eased camera rail.
+			local ok, eye, subject, lens = pcall(animate, index, eased, math.min(elapsed, shot.duration))
+			if not ok then
+				warn("Film presentation failed", index, eye)
+				finish()
+				return
+			elseif eye then
+				position, aim, fov = eye, subject, lens
+			end
+		end
 		camera.CameraType = Enum.CameraType.Scriptable
-		camera.CFrame = CFrame.lookAt(position, shot.lookFrom:Lerp(shot.lookTo, eased))
-		camera.FieldOfView = shot.fov
+		camera.CFrame = CFrame.lookAt(position, aim)
+		camera.FieldOfView = fov
 		if t >= 1 then
 			if index < #sequence.shots then
 				index += 1
@@ -310,9 +367,10 @@ function CinematicController.Init()
 	bottom = StoryKit.frame(gui, UDim2.fromScale(1, 0), UDim2.fromScale(0, 1), Color3.new(0, 0, 0))
 	title = StoryKit.text(gui, UDim2.fromScale(0.9, 0.1), UDim2.fromScale(0.05, 0.14), 40)
 	title.TextColor3 = StoryKit.GOLD
-	subtitle = StoryKit.text(gui, UDim2.fromScale(0.76, 0.16), UDim2.fromScale(0.12, 0.72), 22, Enum.Font.Fondamento)
+	subtitle = StoryKit.text(gui, UDim2.fromScale(0.84, 0.20), UDim2.fromScale(0.08, 0.66), 22, Enum.Font.Fondamento)
 	title.TextTransparency, subtitle.TextTransparency = 1, 1
-	skipButton = StoryKit.button(gui, "Skip", UDim2.fromOffset(86, 32), UDim2.new(1, -102, 1, -44), 16)
+	subtitle.TextWrapped,subtitle.TextScaled,title.TextScaled = true,true,true
+	skipButton = StoryKit.button(gui, "Skip", UDim2.fromOffset(90, 44), UDim2.new(1, -104, 1, -48), 16)
 	skipButton.Visible = false
 	gui.Parent = player:WaitForChild("PlayerGui")
 end

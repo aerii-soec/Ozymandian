@@ -1,10 +1,11 @@
 --!strict
--- Monoliths: discovery, resting (restore, refill, reset the world), and the menus resting unlocks.
+-- Monoliths: discovery, resting (personal restoration and refill), and the menus resting unlocks.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Config = require(Shared.Config.CombatConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -34,7 +35,7 @@ end
 local function destinations(data: Types.ProfileData): { { id: string, title: string } }
 	local list = {}
 	for _, monolith in Progression.Monoliths do
-		if data.DiscoveredLocations[flag(monolith.id)] then
+		if Release.monolith(monolith.id) and data.DiscoveredLocations[flag(monolith.id)] then
 			table.insert(list, { id = monolith.id, title = monolith.title })
 		end
 	end
@@ -54,10 +55,14 @@ function MonolithService.isResting(player: Player): boolean
 end
 
 function MonolithService.rest(player: Player, monolithId: string): boolean
+	if not Release.monolith(monolithId) then
+		return false
+	end
 	local c = CombatService.combatantOf(player)
 	local monolith = Progression.monolith(monolithId)
 	local data = DataService.peek(player)
-	if not c or not c.machine or not data or c.humanoid.Health <= 0 or monolith.id ~= monolithId or not near(c, monolith) then
+	if not c or not c.machine or c.machine.state ~= "Idle" or not data or c.humanoid.Health <= 0
+		or player:GetAttribute("OZ_Arena") or monolith.id ~= monolithId or not near(c, monolith) then
 		return false
 	end
 	if c.session then
@@ -76,7 +81,7 @@ function MonolithService.rest(player: Player, monolithId: string): boolean
 		return true
 	end)
 	InventoryService.recalculate(player, true) -- full health, stamina, posture and vials
-	EnemyBase.resetAll()
+	-- Public spawns have independent timers.
 	resting[player] = c.humanoid.Health
 	player:SetAttribute("OZ_Resting", monolithId)
 	Bridge.notify(player, { kind = "Rested", message = `{monolith.title} {if discovered then "warms you" else "kindled"}` })
@@ -95,6 +100,9 @@ end
 
 -- Fast travel between kindled monoliths, only from a monolith.
 function MonolithService.travel(player: Player, monolithId: string): Types.RequestResult
+	if not Release.monolith(monolithId) then
+		return { ok = false, error = "RegionSealed" }
+	end
 	local c = CombatService.combatantOf(player)
 	local data = DataService.peek(player)
 	if not resting[player] then
@@ -103,6 +111,12 @@ function MonolithService.travel(player: Player, monolithId: string): Types.Reque
 	local monolith = Progression.monolith(monolithId)
 	if not c or not data or c.humanoid.Health <= 0 or monolith.id ~= monolithId or not data.DiscoveredLocations[flag(monolithId)] then
 		return { ok = false, error = "Undiscovered" }
+	end
+	local origin=player:GetAttribute("OZ_Resting")
+	pcall(function() player:RequestStreamAroundAsync(Vector3.new(monolith.x,4,monolith.z+6),4) end)
+	if player:GetAttribute("OZ_Resting")~=origin or not resting[player] or DataService.peek(player)~=data
+		or CombatService.combatantOf(player)~=c or c.humanoid.Health<=0 or player:GetAttribute("OZ_Arena") then
+		return {ok=false,error="NotResting"}
 	end
 	MonolithService.leave(player)
 	Guard.allowTeleport(player)
@@ -116,8 +130,11 @@ function MonolithService.travel(player: Player, monolithId: string): Types.Reque
 end
 
 -- Travel from the world map: no need to be resting, but never out of a fight or a joined world.
--- Arrival runs the ordinary rest, so the world resets exactly as it would by hand.
+-- Arrival runs the ordinary rest, and restores this character only.
 function MonolithService.mapTravel(player: Player, monolithId: string): Types.RequestResult
+	if not Release.monolith(monolithId) then
+		return { ok = false, error = "RegionSealed" }
+	end
 	local c = CombatService.combatantOf(player)
 	local data = DataService.peek(player)
 	local monolith = Progression.monolith(monolithId)
@@ -128,7 +145,7 @@ function MonolithService.mapTravel(player: Player, monolithId: string): Types.Re
 	if c.session then
 		return { ok = false, error = "Joined" }
 	end
-	if os.clock() - c.machine.lastCombat < Config.CombatTimeout or player:GetAttribute("OZ_PassedFog") then
+	if os.clock() - c.machine.lastCombat < Config.CombatTimeout or player:GetAttribute("OZ_Arena") then
 		return { ok = false, error = "InCombat" }
 	end
 	MonolithService.leave(player)
@@ -136,7 +153,8 @@ function MonolithService.mapTravel(player: Player, monolithId: string): Types.Re
 		player:RequestStreamAroundAsync(Vector3.new(monolith.x, 4, monolith.z), 5)
 	end)
 	-- the request yields: make sure nothing changed in the meantime
-	if CombatService.combatantOf(player) ~= c or c.humanoid.Health <= 0 or os.clock() - c.machine.lastCombat < Config.CombatTimeout then
+	if DataService.peek(player) ~= data or CombatService.combatantOf(player) ~= c or c.session or player:GetAttribute("OZ_Arena")
+		or c.humanoid.Health <= 0 or os.clock() - c.machine.lastCombat < Config.CombatTimeout then
 		return { ok = false, error = "InCombat" }
 	end
 	Guard.allowTeleport(player)
@@ -163,7 +181,16 @@ local function build(folder: Folder, monolith: Progression.Monolith)
 	model.Name = monolith.id
 	local base = CFrame.new(monolith.x, 0, monolith.z)
 	local stone = Color3.fromRGB(56, 48, 44)
-	local glow = Color3.fromRGB(255, 190, 92)
+	local glow = Color3.fromRGB(108, 239, 225)
+	local kit=require(script.Parent.Desolation.Masonry)
+	kit.disc(model,base*CFrame.new(0,0.14,0),5,0.26,kit.dusk,true)
+	kit.disc(model,base*CFrame.new(0,0.29,0),4.1,0.1,kit.gold,true)
+	for _,y in {1.4,7.7} do
+		kit.part(model,"Collar",base*CFrame.new(0,y,0),Vector3.new(2.6,0.44,2.6),kit.gold,true)
+	end
+	local beam=kit.disc(model,base*CFrame.new(0,15,0),0.19,12,kit.light,true)
+	beam.Transparency=0.48
+	kit.part(model,"Beacon",base*CFrame.new(0,21,0)*CFrame.Angles(0,0,math.pi/4),Vector3.new(1.3,1.3,1.3),kit.light,true)
 
 	block(model, "Plinth", Vector3.new(5, 1, 5), base * CFrame.new(0, 0.5, 0), Enum.Material.Slate, stone)
 	local shaft = block(model, "Shaft", Vector3.new(2.2, 7, 2.2), base * CFrame.new(0, 4.5, 0), Enum.Material.Basalt, stone)
@@ -208,13 +235,24 @@ local function step()
 end
 
 function MonolithService.Start()
+	DataService.setReturnGuard(function(player)
+		local c = CombatService.combatantOf(player)
+		local id = player:GetAttribute("OZ_Resting")
+		return c ~= nil and c.machine ~= nil and c.machine.state == "Idle" and c.session == nil
+			and os.clock() - c.machine.lastCombat >= Config.CombatTimeout
+			and resting[player] ~= nil and c.humanoid.Health >= resting[player]
+			and type(id) == "string" and Release.monolith(id) and near(c, Progression.monolith(id))
+	end)
 	local folder = Instance.new("Folder")
 	folder.Name = "Monoliths"
 	folder.Parent = workspace
 	janitor:Add(folder)
 	for _, monolith in Progression.Monoliths do
-		build(folder, monolith)
+		if Release.monolith(monolith.id) then
+			build(folder, monolith)
+		end
 	end
+	janitor:Add(DataService.onReleasing(MonolithService.leave))
 	janitor:Add(RunService.Heartbeat:Connect(step))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		resting[player] = nil

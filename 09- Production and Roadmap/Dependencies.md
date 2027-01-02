@@ -1,5 +1,7 @@
 # Dependencies
 
+> **Historical scope.** Start with [CODEX_REGION1.md](../CODEX_REGION1.md). The [Region 1 launch package](../09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md) supersedes conflicting proposals and milestone order here. Earlier validation evidence and unresolved risks remain relevant.
+
 M0 is the immediate gate. `T-08` is a conditional fallback task, not part of the default production path. **M1 cannot begin without one validated architecture**, satisfied by **either**:
 - Successful completion of `T-01` through `T-07` using the server-authority path; **or**
 - Activation (after an unresolved architecture-related failure in `T-01`–`T-07`) and successful completion of `T-08` using the conventional server-validated fallback, selected through the M0 fallback gate in [[Roadmap]].

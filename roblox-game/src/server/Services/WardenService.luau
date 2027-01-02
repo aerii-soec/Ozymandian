@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local StoryConfig = require(Shared.Config.StoryConfig)
 local World = require(Shared.Config.WorldConfig)
 local Geometry = require(Shared.Combat.Geometry)
@@ -435,6 +436,9 @@ end
 function WardenService.Init() end
 
 function WardenService.Start()
+	if not Release.wardens then
+		return
+	end
 	for _, spec in StoryConfig.Wardens do
 		local hit = workspace:Raycast(Vector3.new(spec.x, 60, spec.z), Vector3.new(0, -200, 0))
 		local boss: Boss = {

@@ -6,11 +6,15 @@ root = pathlib.Path(__file__).resolve().parent.parent
 modules = {
     "ItemDatabase": "src/shared/Data/ItemDatabase.luau",
     "EquipLoadConfig": "src/shared/Config/EquipLoadConfig.luau",
+    "Avatars": "src/shared/Data/Avatars.luau",
+    "ClassDatabase": "src/shared/Data/ClassDatabase.luau",
+    "Mastery": "src/shared/Stats/Mastery.luau",
     "Formulas": "src/shared/Stats/Formulas.luau",
     "Guard": "src/shared/Network/Guard.luau",
     "RateLimiter": "src/shared/Network/RateLimiter.luau",
     "ProgressionFlags": "src/shared/Data/ProgressionFlags.luau",
     "ProfileSchema": "src/server/Data/ProfileSchema.luau",
+    "AccountSchema": "src/server/Data/AccountSchema.luau",
     "Janitor": "src/shared/Util/Janitor.luau",
     "CombatConfig": "src/shared/Config/CombatConfig.luau",
     "Boss": "src/shared/Config/BossConfig.luau",
@@ -29,7 +33,7 @@ for name, path in modules.items():
     # requires between bundled pure modules become plain local references
     source = re.sub(r"local Types = require\([^\n]*\)\n", "", source)
     source = re.sub(r"local Shared = [^\n]*\n", "", source)
-    source = re.sub(r"local (\w+) = require\([^\n]*?(\w+)\)\n",
+    source = re.sub(r"local (\w+)\s*=\s*require\([^\n]*?(\w+)\)\n",
         lambda m: f"local {m[1]} = {m[2]}\n" if m[1] != m[2] else "", source)
     source = re.sub(r"Types\.\w+(<[^>]*>)?", "any", source)
     source = source.replace("export type", "type")

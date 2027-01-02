@@ -215,7 +215,30 @@ local function enter(id: string)
 	titleCard(id)
 end
 
+local windMix=1
+local borrowingLight = false
+local lastPulse: Sound? = nil
 local function update(dt: number)
+	-- Do not carry the player's biome into the prologue's private sets.
+	if player:GetAttribute("OZ_MemoryStage") then
+		if not borrowingLight then
+			borrowingLight = true
+			if lastPulse then lastPulse:Stop() end
+			incoming.emitter:Clear()
+			outgoing.emitter:Clear()
+			grade.Enabled, bloom.Enabled, rays.Enabled = false, false, false
+		end
+		incoming.emitter.Rate, outgoing.emitter.Rate = 0, 0
+		incoming.loop.Volume, outgoing.loop.Volume = 0, 0
+		windLoop.Volume = 0
+		depth.Enabled, blur.Size = false, 0
+		dirty = true
+		return
+	end
+	if borrowingLight then
+		borrowingLight = false
+		grade.Enabled, bloom.Enabled, rays.Enabled = true, true, true
+	end
 	local camera = workspace.CurrentCamera
 	local id = WeatherClient.regionId()
 	local position = if camera then camera.CFrame.Position else nil
@@ -253,9 +276,18 @@ local function update(dt: number)
 	local particleShare = if regionId == "" then 1 else t
 	incoming.emitter.Rate = incoming.rate * n.particleScale * density * particleShare
 	outgoing.emitter.Rate = outgoing.rate * density * (1 - particleShare)
-	incoming.loop.Volume = incoming.volume * share
+	-- Existing bundled wind fades to a low draft in the archive, rises over the exposed dunes.
+	local district=player:GetAttribute("OZ_District")
+	local vaulted=position and position.X>=-135 and position.X<=-49 and position.Z>=275 and position.Z<=385 and position.Y<0
+	local level=if vaulted then 0.16 elseif district=="Bone Dunes" then 1.3 elseif district=="Glass Ravines" then 0.75 else 1
+	windMix+=(level-windMix)*math.min(1,dt*2.4)
+	incoming.loop.Volume = incoming.volume * share * windMix
 	outgoing.loop.Volume = outgoing.volume * (1 - t)
-	windLoop.Volume = n.wind
+	windLoop.Volume = n.wind * math.min(1,windMix)
+	local silent = player:GetAttribute("OZ_SilentOpening")
+	if silent then
+		incoming.loop.Volume, outgoing.loop.Volume, windLoop.Volume = 0, 0, 0
+	end
 
 	-- heat distortion: Roblox has no refraction, so breathe the blur and depth of field
 	local wobble = (math.sin(os.clock() * 5.3) + math.sin(os.clock() * 8.9)) * 0.5
@@ -266,15 +298,18 @@ local function update(dt: number)
 
 	local pulse = Biomes.get(regionId).pulse
 	local now = os.clock()
-	if pulse and now >= nextPulse then
+	if not silent and pulse and now >= nextPulse then
 		nextPulse = now + pulse.interval + math.random() * pulse.jitter
 		local sound = Instance.new("Sound")
 		sound.SoundId = pulse.id
 		sound.Volume = pulse.volume * t
 		sound.PlaybackSpeed = pulse.speed * (if pulse.jitter > 0 then 0.85 + math.random() * 0.3 else 1)
 		sound.Parent = SoundService
+		if lastPulse then lastPulse:Destroy() end
+		lastPulse = sound
 		sound:Play()
 		janitor:Add(task.delay(2, function()
+			if lastPulse == sound then lastPulse = nil end
 			sound:Destroy()
 		end), nil, "pulse")
 	end
@@ -359,9 +394,10 @@ function BiomeClientController.Init()
 	gui.Name = "OzTitleCard"
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = 3
-	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	card = Instance.new("CanvasGroup")
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.Name = "Arrival"
 	card.Position = UDim2.fromScale(0.5, 0.24)
 	card.Size = UDim2.new(0.9, 0, 0, 100)
 	card.BackgroundTransparency = 1
@@ -392,7 +428,17 @@ function BiomeClientController.Init()
 	rule.BorderSizePixel = 0
 	rule.BackgroundColor3 = Color3.fromRGB(168, 138, 84)
 	rule.Parent = card
+	local scale = Instance.new("UIScale")
+	scale.Parent = card
+	local function layout()
+		local size = gui.AbsoluteSize
+		scale.Scale = math.clamp(size.Y/850,.48,.9)
+		card.Size = UDim2.fromOffset(math.min(560,size.X*.46/scale.Scale),100)
+		card.Position = UDim2.new(.5,0,0,39+52*scale.Scale)
+	end
+	janitor:Add(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
 	gui.Parent = player:WaitForChild("PlayerGui")
+	layout()
 
 	local start = BiomeClientController.compose(Regions.Default, Weather.state(Regions.Default, nil), 1)
 	from, to, shown = start, start, start
@@ -407,6 +453,9 @@ end
 
 function BiomeClientController.Destroy()
 	janitor:Cleanup()
+	borrowingLight = false
+	if lastPulse then lastPulse:Destroy() end
+	lastPulse = nil
 	regionId, weatherKey, alpha, dirty, dusk = "", "", 1, true, false
 	table.clear(lastCard)
 end

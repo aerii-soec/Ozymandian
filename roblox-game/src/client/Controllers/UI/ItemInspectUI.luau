@@ -9,6 +9,8 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local ItemDatabase = require(Shared.Data.ItemDatabase)
+local Skills=require(Shared.Data.Skills)
+local Mastery=require(Shared.Stats.Mastery)
 local Lore = require(Shared.Data.ItemLoreDatabase)
 local Formulas = require(Shared.Stats.Formulas)
 local Types = require(Shared.Types.GameTypes)
@@ -77,10 +79,19 @@ function ItemInspectUI.statsText(item: Types.ItemDefinition, data: Types.Profile
 	if weapon then
 		table.insert(lines, `Attack {weapon.base}   Speed x{weapon.speed}   {weapon.class}`)
 		table.insert(lines, `Scaling: STR {math.floor(weapon.strength * 1000 + 0.5) / 10}%/pt   DEX {math.floor(weapon.dexterity * 1000 + 0.5) / 10}%/pt`)
-		table.insert(lines, `Weapon art: {weapon.artName}`)
+		table.insert(lines, `Basic art: {weapon.artName}`)
+		local rank=data.Mastery[weapon.class].rank
+		local rate=Formulas.derive(data).manaRate
+		for i=1,4 do
+			local s=Skills.get(weapon.class,item.id,i)
+			if not s then continue end
+			local need=if i==4 then ` + {Mastery.Discovery[item.id]} or upgrade` else ""
+			local state=if Mastery.allowed(data,item.id,i) then "Ready" elseif rank<i*10 then "Locked" else "Check gear"
+			table.insert(lines,`\n{i}. {s.name} / {state} / Rank {i*10}{need}\n{s.stamina} STA  {math.round(s.mana*rate)} MP  {s.cooldown}s  {s.description}`)
+		end
 	end
-	if item.defense then
-		table.insert(lines, `Defence {item.defense}   Poise {item.poise or 0}`)
+	if item.defense or item.resistance or item.poise then
+		table.insert(lines, `Defence {item.defense or 0}   Poise {item.poise or 0}   Resistance {item.resistance or 0}`)
 	end
 	local effects = item.effects
 	if effects then
@@ -102,8 +113,8 @@ function ItemInspectUI.statsText(item: Types.ItemDefinition, data: Types.Profile
 	table.insert(lines, `Weight {item.weight}`)
 	local need = item.requirements
 	if need then
-		local met = Formulas.meets(data.Stats, item)
-		table.insert(lines, `Requires STR {need.Strength or 0}  DEX {need.Dexterity or 0}  ({if met then "met" else "NOT MET"})`)
+		local met = Formulas.meets(Formulas.offsets(data), item)
+		table.insert(lines, `Requires STR {need.Strength or 0}  DEX {need.Dexterity or 0}  INT {need.Intelligence or 0}  ({if met then "met" else "NOT MET"})`)
 	else
 		table.insert(lines, "Requires nothing")
 	end
@@ -186,7 +197,7 @@ local function render()
 				end
 				status.Text = ""
 				pending = { uid = uid, option = spec.option }
-				warning.Text = `Trade this memory for {spec.reward}?\n\nThis consumes it permanently. The New Sovereign ending requires all four Remembrances in this journey.`
+				warning.Text = `Trade this memory for {spec.reward}?\n\nThis consumes it permanently. This memory cannot be reclaimed here.`
 				scroll.Visible = false
 				footer.Visible = false
 				switchButton.Visible = false
@@ -230,7 +241,8 @@ end
 function ItemInspectUI.Init()
 	gui = janitor:Add(StoryKit.screen("OzInspect", 11))
 	gui:SetAttribute("OZ_Story", true)
-	gui.IgnoreGuiInset = false
+	local G = require(script.Parent.Gilt)
+	G.scrim(gui)
 	card = StoryKit.frame(gui, UDim2.new(0, WIDTH, 0.86, 0), UDim2.fromScale(0.5, 0.5), StoryKit.PANEL, 0.04)
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.ClipsDescendants = true
@@ -241,9 +253,11 @@ function ItemInspectUI.Init()
 	limit.Parent = card
 	heading = StoryKit.text(card, UDim2.new(1, -60, 0, 48), UDim2.fromOffset(14, 8), 22)
 	heading.TextColor3 = StoryKit.GOLD
+	G.fit(heading,22)
 	heading.TextXAlignment = Enum.TextXAlignment.Left
 	subheading = StoryKit.text(card, UDim2.new(1, -28, 0, 18), UDim2.fromOffset(14, 58), 14)
 	subheading.TextColor3 = StoryKit.FADED
+	G.fit(subheading,14)
 	subheading.TextXAlignment = Enum.TextXAlignment.Left
 	scroll = StoryKit.scroll(card, UDim2.new(1, -24, 1, -196), UDim2.fromOffset(12, 82))
 	body = StoryKit.text(scroll, UDim2.new(1, -10, 0, 0), UDim2.new(), 17)
@@ -254,7 +268,7 @@ function ItemInspectUI.Init()
 	switchButton = StoryKit.button(card, "Switch View", UDim2.new(1, -24, 0, 36), UDim2.new(0, 12, 1, -64))
 	status = StoryKit.text(card, UDim2.new(1, -24, 0, 20), UDim2.new(0, 12, 1, -24), 14)
 	status.TextColor3 = StoryKit.WARNING
-	closeButton = StoryKit.button(card, "X", UDim2.fromOffset(34, 30), UDim2.new(1, -44, 0, 8), 16)
+	closeButton = StoryKit.button(card, "×", UDim2.fromOffset(44, 44), UDim2.new(1, -50, 0, 4), 16)
 	confirm = StoryKit.frame(card, UDim2.new(1, -24, 1, -106), UDim2.fromOffset(12, 78), StoryKit.PANEL)
 	confirm.Visible = false
 	warning = StoryKit.text(confirm, UDim2.new(1, -10, 1, -54), UDim2.fromOffset(5, 0), 18)

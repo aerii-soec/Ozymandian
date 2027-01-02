@@ -115,8 +115,9 @@ function InteractionController.endHold()
 	holding = nil
 end
 
+local G = require(script.Parent.UI.Gilt)
 local function step()
-	target = if player:GetAttribute("OZ_Cinematic") then nil else find()
+	target = if player:GetAttribute("OZ_Cinematic") or G.blocked(player.PlayerGui) then nil else find()
 	local part = target
 	local active = holding
 	local progress = 0
@@ -134,7 +135,7 @@ local function step()
 		end
 	end
 	local verb, title = InteractionController.current()
-	prompt.Visible = verb ~= nil
+	prompt.Visible = verb ~= nil and not dialogue.Visible
 	if verb then
 		local key = if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then "[X]  "
 			elseif UserInputService.TouchEnabled and UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse then ""
@@ -229,7 +230,27 @@ function InteractionController.Init()
 	fill.BorderSizePixel = 0
 	fill.Parent = prompt
 	dialogue = label(gui, UDim2.new(0.6, 0, 0, 96), UDim2.fromScale(0.5, 0.8), 19)
+	G.round(prompt,9)
+	G.rim(prompt)
+	G.fit(prompt,18)
+	G.round(dialogue,9)
+	G.rim(dialogue)
+	G.fit(dialogue,19)
+	local function layout()
+		local small = G.small(gui)
+		local w = gui.AbsoluteSize.X
+		local width = if small then math.clamp(w*.30,135,258) else 356
+		local mid = if G.touch() then math.min(w*.5, w-220-width*.5) else w*.5
+		mid = math.max(width*.5+4,mid)
+		prompt.Size = UDim2.fromOffset(width,if small then 33 else 38)
+		prompt.Position = UDim2.new(0,mid,1,if small then -34 else -82)
+		dialogue.Size = UDim2.fromOffset(if small then width else math.min(580,w*.52),if small then 68 else 88)
+		dialogue.Position = UDim2.new(0,mid,1,if small then -50 else -94)
+	end
 	gui.Parent = player:WaitForChild("PlayerGui")
+	layout()
+	janitor:Add(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
+	janitor:Add(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(layout))
 end
 
 function InteractionController.Start()

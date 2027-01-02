@@ -4,6 +4,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Release = require(ReplicatedStorage.Ozymandian.Shared.Config.ReleaseContent)
 local Config = require(ReplicatedStorage.Ozymandian.Shared.Config.WorldConfig)
 local Factions = require(ReplicatedStorage.Ozymandian.Shared.Multiplayer.Factions)
 
@@ -26,6 +27,12 @@ end
 
 -- Enemies are always lockable; other players only when the rules let you hurt them.
 local function lockable(model: Model): boolean
+	if model:GetAttribute("OZ_Encounter")~=Players.LocalPlayer:GetAttribute("OZ_Encounter") then return false end
+	if model:GetAttribute("OZ_Hostile") then
+		local owner=model:GetAttribute("OZ_Owner")
+		return not model:GetAttribute("OZ_Concealed") and not Players.LocalPlayer:GetAttribute("OZ_Arena")
+			and (not owner or owner==Players.LocalPlayer.UserId)
+	end
 	local other = Players:GetPlayerFromCharacter(model)
 	if not other then
 		return true
@@ -51,9 +58,11 @@ function LockState.enemies(): { Model }
 	return list
 end
 
-function LockState.inCombatZone(position: Vector3): boolean
+function LockState.inCombatZone(position: Vector3, range: number?): boolean
+	-- Private arenas are outside the public coordinates. Keep ranged controls visible while streaming in.
+	if Players.LocalPlayer:GetAttribute("OZ_Encounter") then return true end
 	local flat = Vector3.new(position.X - Config.Arena.x, 0, position.Z - Config.Arena.z)
-	if flat.Magnitude <= Config.Arena.radius + Config.CombatZone.courtMargin then
+	if Release.legacyCourt and flat.Magnitude <= Config.Arena.radius + Config.CombatZone.courtMargin then
 		return true
 	end
 	for _, arena in Config.BossArenas do
@@ -64,7 +73,7 @@ function LockState.inCombatZone(position: Vector3): boolean
 	end
 	for _, model in LockState.enemies() do
 		local root = model:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") and (root.Position - position).Magnitude <= Config.CombatZone.enemyRange then
+		if root and root:IsA("BasePart") and (root.Position - position).Magnitude <= (range or Config.CombatZone.enemyRange) then
 			return true
 		end
 	end

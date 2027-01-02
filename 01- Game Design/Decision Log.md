@@ -1,5 +1,45 @@
 # Decision Log
 
+> **Region 1 launch update (2027-01-02):** the [Region 1 launch specification](../09-%20Production%20and%20Roadmap/Region%201%20Launch/README.md) is the canonical implementation plan for `roblox-game/`. Historical M0/slice material below is retained for reference; conflicting class, world, progression, equipment, population, session and boss assumptions are superseded. No legacy code or data is deleted by this planning change.
+
+## Confirmed — Region 1 release (2027-01-02)
+| ID | Decision | Supersedes / clarifies |
+|---|---|---|
+| R1-C01 | Latest playable roblox-game/ is canonical release project; first release Wastes of Desolation | legacy slice order and scope |
+| R1-C02 | Exactly 20 unique hostile mob types across eight AI families and 2 bosses Khem-Ra and Ankh-Vor | old enemy/Surveyor slice and other legacy boss spawns |
+| R1-C03 | Knight, Hunter, Cleric, Wizard; initial stats and mastery preserved, unrestricted future builds | C3 classless start |
+| R1-C04 | Level cap 30 in Region 1; 3 independent character slots | old cap and single-character assumptions |
+| R1-C05 | Shared public server, players see each other; parties max 4 including leader; only cutscenes and boss fights isolate unrelated players; party members share boss fight | C1 clarified; P2/P3 private expedition rejected |
+| R1-C06 | One connected open world, public underground dungeons, Region 2–5 inaccessible at launch | private dungeons/Ankle Fields topology proposals |
+| R1-C07 | Weapon (shield as compatible loadout), Body, Accessories ×2, Talisman; cosmetic Avatar Weapon/Body/Accessories | old armor and dual talisman model |
+| R1-C08 | STR, VIG, DEX, CRT (chance/damage), END, INT (magic/mana), retain existing other stats including Resonance | legacy AGI/CRT/INT proposal |
+| R1-C09 | New-game opening cinematic after class/character creation | new onboarding |
+
+## Confirmed — equipment, avatar and mobile supplement
+| ID | Decision |
+|---|---|
+| R1-C10 | Every functional weapon, Body outfit and both Accessories render visibly; compatible shield in Weapon loadout renders; Talisman never renders on character. |
+| R1-C11 | Avatar equipment is premium-only cosmetic appearance; no combat effects or skills. Product/pricing not yet decided. |
+| R1-C12 | Each weapon has exactly four unlockable active skills: three distinct family moves and one signature exclusive to that weapon. |
+| R1-C13 | Mobile usability is a release requirement; adapt 4-skill control scheme, safe layouts and all menus and verify real devices. |
+| R1-C14 | Codex must read and apply existing repository Roblox skills per phase. Use grouped equipment/premium/mob reference sheets, not separate image for every design. |
+See [equipment catalog](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Equipment%20Catalog%20and%20Weapon%20Skills.md), [premium visuals](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Premium%20Avatars%20and%20Visual%20Equipment.md), [mobile UX](../09-%20Production%20and%20Roadmap/Region%201%20Launch/Mobile%20and%20Cross%20Platform%20UX.md). New item names/stat effects, exact unlock ranks, account-wide cosmetic ownership, payment mechanisms and phone layouts remain proposals until playtest/approval.
+
+## Phase 19A precedence log (2027-01-02)
+
+The owner set PHASE19.md to override the Region 1 Launch specification only where they conflict on narrative, progression, tutorial or cinematics. All unrelated launch rules remain active. Phase 19A only is authorized for this task; the later “implement remaining phases” line in PHASE19.md is superseded by the owner's instruction.
+
+| ID | Override | Applies because |
+|---|---|---|
+| R19-O01 | The required new-character onboarding is the Phase 19 opening cinematic and connected Sepulchre prologue/tutorial. The launch-era optional Threshold guide is no longer the required first-time path; retain compatible guide code until replacement is approved. | Tutorial / cinematics |
+| R19-O02 | The quick Threshold → starter tasks → Khem-Ra progression is replaced as the intended narrative path by Phase 19's exploratory progression and recommended level bands. Bands are recommendations, not level gates. | Progression / narrative |
+| R19-O03 | Boss presentation follows Phase 19: authored first-time boss introductions, phase scenes, skippable defeat scenes and a Canal chapter conclusion, replacing the launch-era presentation expectations where they conflict. | Narrative / cinematics |
+| R19-O04 | Existing characters count as having seen the opening and skip the new prologue. In co-op, opening skip is local to that player's view; combat resumes when all finish/skip or timeout ends. Boss intro and phase scenes play in full the first time, then a version of 3 seconds or less; any new party member makes the full version play. Defeat scenes are skippable. | Cinematics |
+
+These are design precedence records, not implementation evidence. See the Phase 19A audit in [CODEX_REGION1.md](../CODEX_REGION1.md). The source currently lacks the opening/prologue and requested boss phase choreography.
+
+The current game uses Essence and Monoliths, not the older Renown/Shade Obelisk vocabulary. Exact numbers, gear names not yet approved, 18–24 weapon target and proposed implementation architecture require testing; see linked specification. Legacy IDs and design history are preserved below.
+
 ## Confirmed
 | ID | Decision | Date |
 |---|---|---|

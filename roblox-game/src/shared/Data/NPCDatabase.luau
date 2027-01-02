@@ -46,7 +46,7 @@ local handMetal = choice("give", "Hand over three Star-Metal Remnants", "paid", 
 	{ kind = "take", key = "star_metal", amount = 3 },
 	{ kind = "giveOnce", key = "glass_eyed_remnant" },
 	flag("mika_paid"),
-}, "Requires 3 Star-Metal Remnants")
+}, "Bring 3 remnants. The stone brothers west of the Sunken Gate carry them.")
 local refuseMetal = choice("refuse", "Refuse", "refused", METAL)
 local crushMetal = choice("crush", "Grind a remnant under your heel", "crushed", { item = "star_metal", notFlags = { "mika_paid" } }, {
 	{ kind = "take", key = "star_metal", amount = 1 },
@@ -69,7 +69,7 @@ local mika: Types.NPCProfile = {
 			}),
 			say("real", "A stove warms you. Still... you said it without looking up first, and I find that I like you for it.", "task"),
 			say("unsure", "Good. That is the only answer the observatory would have accepted, and they are all dead of being right.", "task"),
-			say("task", "The constructs hoard a black iron that fell through the sky when it cracked. Bring me three remnants. If there is metal from beyond the blue, then there is a beyond."),
+			say("task", "The stone brothers west of the Sunken Gate carry iron from the sky. Rest at a monolith and they rise again. Bring me three remnants. If there is metal from beyond the blue, then there is a beyond."),
 			ask("again", "The light-footed one. Have you brought me something from the other side of the sky?", {
 				handMetal, refuseMetal, crushMetal,
 				choice("sun", "\"Why do you doubt the sun?\"", "why"),
@@ -80,22 +80,22 @@ local mika: Types.NPCProfile = {
 			paid, refused, crushed,
 		}),
 		PostBoss1 = tree({ branch("done", { flags = { "mika_paid" } }), branch("main") }, {
-			ask("main", "Something very large has stopped walking. I felt it in the soles of my feet. Did the king say anything, as he fell? No... he would have thought you were applauding.", {
+			ask("main", "One watch has ended. I felt it in the soles of my feet. The king used to ask me what such tremors meant.", {
 				handMetal, refuseMetal, crushMetal,
 				choice("king", "\"What was he to you?\"", "king"),
 				leave(),
 			}),
 			say("king", "An employer. He asked me for an omen of eternity. I gave him a very long one and did not mention that it was about a tortoise."),
-			say("done", "One colossus less between me and the horizon. The iron hums when you come near. I think it likes that you keep moving."),
+			say("done", "One shadow less between me and the horizon. The iron hums when you come near. I think it likes that you keep moving."),
 			paid, refused, crushed,
 		}),
-		PostBoss2 = tree({ branch("taught", { flags = { "knows_extinguish" } }), branch("main") }, {
+		PostBoss2 = tree({ branch("taught", { flags = { "knows_extinguish", "mika_paid" } }), branch("main") }, {
 			ask("main", "Two of the great ones have laid down, and the noon has begun to flicker. You have noticed? Every seventh breath. The lamp is low.", {
 				handMetal, refuseMetal, crushMetal,
 				choice("lamp", "\"Can it be put out?\"", "teach"),
 				leave(),
 			}),
-			say("teach", "Anything that is lit can be. The throne holds the wick. Sit, and do not feed it. It will beg, in the voices of the people inside. Let it. They have earned an evening.", nil, { flag("knows_extinguish") }),
+			say("teach", "Anything that is lit can be. But the wick is far beyond the canal. For now, listen to the dark between those flickers.", nil, { flag("knows_extinguish") }),
 			say("taught", "I have told you how a lamp ends. Whether you do it is not astronomy."),
 			paid, refused, crushed,
 		}),
@@ -157,7 +157,7 @@ local kaelen: Types.NPCProfile = {
 			rest, scorned,
 		}),
 		PostBoss1 = tree({ branch("rested", { flags = { "kaelen_rewarded" } }), branch("main") }, {
-			ask("main", "You broke the king's great shape. I should cut you down for it. I find I would rather ask after my brothers.", {
+			ask("main", "One guardian has fallen. My brothers still hold the Sunken Gate. Tell me, did you pass them?", {
 				kaelenReward,
 				choice("accept", "\"I will end their watch.\"", "accepted", { notFlags = { "kaelen_accepted", "kaelen_rewarded" } }, { flag("kaelen_accepted") }),
 				kaelenScorn,
@@ -166,16 +166,18 @@ local kaelen: Types.NPCProfile = {
 			}),
 			say("accepted", "West of the gate. Two. Do not let them see your face; it will only confuse them."),
 			say("king", "No. I waited for the order nine hundred years. It occurs to me now that he may simply have forgotten us. That is worse than being refused."),
-			say("rested", "The king is down and the gate is quiet. I am a man without a sentence to finish."),
+			say("rested", "My brothers sleep and the gate is quiet. I am a man without a sentence to finish."),
 			rest, scorned,
 		}),
 		PostBoss2 = tree({ branch("rested", { flags = { "kaelen_rewarded" } }), branch("main") }, {
-			ask("main", "The stone has reached my ribs. Speak up; breathing is loud work.", {
+			ask("main", "The stone has reached my ribs. My brothers stand west of the Sunken Gate. Will you free them?", {
 				kaelenReward,
+				choice("accept", "\"I will end their watch.\"", "accepted", { notFlags = { "kaelen_accepted", "kaelen_rewarded" } }, { flag("kaelen_accepted") }),
 				kaelenScorn,
 				choice("girl", "\"The child under the lintel. Did she live?\"", "girl"),
 				leave(),
 			}),
+			say("accepted", "Two of them, just west of the Sunken Gate. Come back when they can rest."),
 			say("girl", "She lived. Small, royal linen, moth dust on her fingers. She should have been in the vault below. She had come up to ask when her father was coming."),
 			say("rested", "Strange. The stone stopped at the ribs when they were freed. I think it was their weight I was carrying."),
 			rest, scorned,
@@ -273,8 +275,8 @@ local vael: Types.NPCProfile = {
 			"You again? Good. Good. I was counting my stock and got to... I got to a number. Buy something so there is less to count.",
 			"Welcome, welcome, w-welcome. I have sold my second boots. I think they were second. Have you seen a little girl? Never mind. Wares!"),
 		PostBoss1 = scavenger(
-			"The big fellow fell over, did he? Marvellous for business. All that rubble. I have had my eye on his toenail for years.",
-			"When he fell the ground jumped and everything in my pack changed places. Now I do not know which thing is the important one.",
+			"One guardian down! Marvellous for business. Travellers are coming back with pockets full of gold.",
+			"When the guardian fell the ground jumped and everything in my pack changed places. Now I do not know which thing is the important one.",
 			"Who felled... who fell? I wrote my name on my arm. It says VAEL. Is that the name of the shop?",
 			{ choice("ash", "\"You are wrapped in rags under that coat.\"", "ash") },
 			{ say("ash", "For the draught. Only for the draught. If a finger comes off I sell it; waste nothing.") }),
@@ -302,6 +304,11 @@ local giveShard = choice("shard", "Hand over the Glass Shard", "shard", SHARD, {
 	{ kind = "giveOnce", key = "shard_desolation" },
 	flag("maiden_shard"),
 })
+-- The merchant may already be gone on an older save. Recover his stock only once.
+local recoverShard = choice("pack", "Search Vael's abandoned pack for glass", "pack", {
+	flags = { "vael_slain" }, noItem = "glass_shard", notFlags = { "maiden_shard", "got:glass_shard" },
+}, { { kind = "giveOnce", key = "glass_shard" } })
+local pack = say("pack", "He left that bundle at the foot of my stone. Hold the shard up to the sun. Do you see the little hand on the dial?")
 local refuseShard = choice("refuse", "Refuse", "refused", SHARD)
 local shard = say("shard", "Noon. It still says noon. My father hung this above my window so I would never have a bedtime. Thank you. Take these; I have been saving them for someone who gives things back.")
 local declined = say("refused", "As you like. It is a poor thing to carry. It will keep telling you that there is still time.")
@@ -316,48 +323,48 @@ local maiden: Types.NPCProfile = {
 			say("meet", "You woke. Most do not, any more. I tend the withered stones, and I count what travellers gather. Essence is only other people's time. Spend it kindly.", "meet2", { flag("maiden_met") }),
 			say("meet2", "Rest at a monolith and I can set what you carry into your body. It costs more each time. Becoming always does.", "main"),
 			ask("main", "What do you need, traveller?", {
-				guide, giveShard, refuseShard,
+				guide, giveShard, refuseShard, recoverShard,
 				choice("how", "\"How do I grow stronger?\"", "how"),
 				choice("who", "\"Who are you?\"", "who"),
 				leave(),
 			}),
 			say("how", "Vigor keeps you standing. Endurance keeps you moving. Strength and Dexterity wake your weapon. Resonance... Resonance means the dead are more generous to you."),
 			say("who", "Someone who was told to stay and keep the moths off. I have forgotten what moths. Ask me something with an answer."),
-			guided, shard, declined,
+			guided, shard, declined, pack,
 		}),
 		PostBoss1 = tree({ branch("main") }, {
-			ask("main", "You went into the court. Did he... did the great one see you? He does not see anyone small. Do not take it to heart.", {
-				guide, giveShard, refuseShard,
+			ask("main", "One of the guardians has fallen. I wonder if the king heard it. He never heard anyone small.", {
+				guide, giveShard, refuseShard, recoverShard,
 				choice("name", "\"You speak as though you knew him.\"", "name"),
 				leave(),
 			}),
 			say("name", "He had a way of frowning while he listened, as if your words were the wrong weight. I... how would I know that? Rest. I am tired.", nil, { flag("maiden_hint") }),
-			guided, shard, declined,
+			guided, shard, declined, pack,
 		}),
 		PostBoss2 = tree({ branch("known", { flags = { "maiden_truth" } }), branch("main") }, {
 			ask("main", "Things are coming back to me with the flickering. A vault. Linen that smelled of cedar. A very tall man lifting me to see a statue of himself.", {
-				guide, giveShard, refuseShard,
-				choice("daughter", "\"You are his daughter.\"", "daughter", { flags = { "maiden_hint" } }, nil, "Ask her about him once one colossus has fallen"),
+				guide, giveShard, refuseShard, recoverShard,
+				choice("daughter", "\"You are his daughter.\"", "daughter", { flags = { "maiden_hint" } }, nil, "Ask her name, then speak to her again."),
 				choice("press", "\"What is your name?\"", "press"),
 				leave(),
 			}),
 			say("press", "Amu... It stops there. The rest is behind a door, and someone told me to wait beside it.", nil, { flag("maiden_hint") }),
 			say("daughter", "Amunet. Last child of Ozymandias. He said he would come down for me after the ceremony. I have been very good. I have waited so long.", "daughter2", { flag("maiden_truth"), flag("knows_extinguish") }),
-			say("daughter2", "The noon is him still refusing. If you reach his chair, you may let him stop. I will not hate you for it."),
-			ask("known", "You know what I am now, and you still come to have your strength counted. That is kind.", { guide, giveShard, refuseShard, leave() }),
-			guided, shard, declined,
+			say("daughter2", "The noon is him still refusing. Even now I wait for his footsteps. The canal is silent."),
+			ask("known", "You know what I am now, and you still come to have your strength counted. That is kind.", { guide, giveShard, refuseShard, recoverShard, leave() }),
+			guided, shard, declined, pack,
 		}),
 		Endgame = tree({ branch("main", { flags = { "maiden_truth" } }), branch("reveal") }, {
 			say("reveal", "I remember it all. I am Amunet, last daughter of Ozymandias, and the moths never came, and neither did he.", "main", { flag("maiden_truth"), flag("knows_extinguish") }),
 			ask("main", "The throne is below the sand behind the court. Whatever you choose there, choose it as yourself, and not as him.", {
-				guide, giveShard, refuseShard,
+				guide, giveShard, refuseShard, recoverShard,
 				choice("you", "\"What would you choose?\"", "you"),
 				choice("claim", "\"I will take his crown.\"", "claim", nil, { flag("maiden_hostile") }),
 				leave(),
 			}),
 			say("you", "An evening. Just one. I have never seen the sun go down, and I am nine hundred and seven years old."),
 			say("claim", "...Then you have already begun to frown while you listen."),
-			guided, shard, declined,
+			guided, shard, declined, pack,
 		}),
 		Hostile = tree({ branch("main") }, {
 			ask("main", "Your Majesty. I will count your strength, since that is what daughters of this house do. Please do not ask me for more than that.", {
@@ -392,7 +399,7 @@ end
 NPCDatabase.Voice = voice
 
 -- Paste uploaded audio ids here as they are recorded: ["VO_Mika_Early_meet"] = "rbxassetid://...".
--- Lines without one play a pitched murmur.
+-- Unrecorded lines use subtitles only.
 NPCDatabase.VoiceAssets = {} :: { [string]: string }
 
 return NPCDatabase

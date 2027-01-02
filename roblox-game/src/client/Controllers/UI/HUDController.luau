@@ -18,6 +18,9 @@ local Types = require(Shared.Types.GameTypes)
 local StoryConfig = require(Shared.Config.StoryConfig)
 local HUDLayout = require(script.Parent.HUDLayout)
 
+local G = require(script.Parent.Gilt)
+local healthLabel: TextLabel
+local levelLabel: TextLabel
 local PANEL = Color3.fromRGB(16, 13, 10)
 local TRIM = Color3.fromRGB(122, 100, 66)
 local PARCHMENT = Color3.fromRGB(228, 212, 178)
@@ -31,6 +34,8 @@ local gui: ScreenGui
 local scales: { UIScale } = {}
 local health: Bar
 local stamina: Bar
+local mana: Bar
+local manaLabel: TextLabel
 local poise: Bar
 local posture: Frame
 local postureFill: Frame
@@ -88,8 +93,12 @@ end
 local function bar(parent: Instance, size: UDim2, position: UDim2, color: Color3): Bar
 	local back = frame(parent, size, position, PANEL)
 	outline(back)
+	G.round(back,5)
 	local ghost = frame(back, UDim2.fromScale(1, 1), UDim2.new(), GHOST)
 	local fill = frame(back, UDim2.fromScale(1, 1), UDim2.new(), color)
+	G.round(fill,5)
+	G.round(ghost,5)
+	G.gradient(fill,Color3.fromRGB(255,255,255),Color3.fromRGB(237,231,230),Color3.fromRGB(170,153,149))
 	return { frame = back, fill = fill, ghost = ghost, state = GhostBar.new() }
 end
 
@@ -103,6 +112,12 @@ function HudController.vitals(hp: number, maxHp: number, sta: number, poiseValue
 	local maxPoise = player:GetAttribute("OZ_MaxPoise")
 	local poiseMax = if type(maxPoise) == "number" then maxPoise else Config.Poise.max
 	GhostBar.set(health.state, hp / math.max(1, maxHp))
+	healthLabel.Text = `HP   {math.round(hp)} / {math.round(maxHp)}`
+	local available = player:GetAttribute("OZ_Mana") or 0
+	local maximum = player:GetAttribute("OZ_MaxMana") or 1
+	GhostBar.set(mana.state, available / math.max(1, maximum))
+	local caption = `MP   {math.round(available)} / {math.round(maximum)}`
+	if manaLabel.Text ~= caption then manaLabel.Text = caption end
 	GhostBar.set(stamina.state, sta / math.max(1, maxSta or Config.Stamina.max))
 	GhostBar.set(poise.state, poiseValue / math.max(1, poiseMax))
 	-- Posture also grows from the centre of the screen as it is damaged, and hides while intact.
@@ -211,6 +226,7 @@ end
 local function onProfile(snapshot: Types.ProfileSnapshot)
 	local data, derived = snapshot.data, snapshot.derived
 	essenceTarget = data.Essence
+	levelLabel.Text = `Lv.\n{data.Level}`
 	local function named(uid: string?): string
 		for _, slot in data.Inventory do
 			if slot.uid == uid then
@@ -224,14 +240,14 @@ local function onProfile(snapshot: Types.ProfileSnapshot)
 	for _, slot in data.Inventory do
 		local item = ItemDatabase.get(slot.itemId)
 		if slot.uid == data.Equipment.MainHand and item and item.weapon then
-			art = item.weapon.artName
+			art = item.weapon.artName .. (if derived.artMana > 0 then ` · {derived.artMana} MP` else "")
 		end
 	end
 	slots.Art.Text = art
 	slots.Secondary.Text = named(data.Equipment.OffHand)
 	slots.Primary.Text = named(data.Equipment.MainHand)
 	slots.Primary.TextColor3 = if derived.weaponMet then PARCHMENT else Color3.fromRGB(226, 96, 72)
-	slots.Consumable.Text = `Vial of Pure Sand  x{data.FlaskCharges}`
+	slots.Consumable.Text = `Vial  ×{data.FlaskCharges}`
 	table.clear(unmet)
 	for _, slot in derived.unmet do
 		table.insert(unmet, slot)
@@ -272,13 +288,14 @@ end
 local function step(dt: number)
 	draw(health, dt)
 	draw(stamina, dt)
+	draw(mana, dt)
 	draw(poise, dt)
 	draw(bossBar, dt)
 	essenceShown += (essenceTarget - essenceShown) * math.min(1, dt * 8)
 	if math.abs(essenceTarget - essenceShown) < 1 then
 		essenceShown = essenceTarget
 	end
-	essenceLabel.Text = `ESSENCE  {math.floor(essenceShown)}`
+	essenceLabel.Text = `◆   Essence   {math.floor(essenceShown)}`
 	statusLabel.Text = statuses()
 end
 
@@ -292,13 +309,17 @@ local function panel(name: string, isTouch: boolean): Frame
 end
 
 local function slot(parent: Instance, name: string, x: number, y: number): TextLabel
-	local box = frame(parent, UDim2.fromOffset(68, 58), UDim2.fromOffset(x, y), PANEL)
-	box.BackgroundTransparency = 0.35
-	outline(box)
-	local key = text(box, UDim2.new(1, -4, 0, 14), UDim2.fromOffset(3, 1), 12)
-	key.TextTransparency = 0.4
-	local label = text(box, UDim2.new(1, -6, 1, -16), UDim2.fromOffset(3, 14), 13)
+	local box = G.shape(parent,UDim2.fromOffset(x,y),UDim2.fromOffset(75,75),PANEL,45)
+	box.BackgroundTransparency = .22
+	G.round(box,9)
+	G.rim(box)
+	local key = text(parent, UDim2.fromOffset(56,20), UDim2.fromOffset(x-28,y-25), 17)
+	key.TextXAlignment = Enum.TextXAlignment.Center
+	key.TextColor3 = G.gold
+	local label = text(parent, UDim2.fromOffset(60,31), UDim2.fromOffset(x-30,y-5), 13)
+	label.Font = Enum.Font.GothamMedium
 	label.TextWrapped = true
+	G.fit(label,12,9)
 	label.TextXAlignment = Enum.TextXAlignment.Center
 	slots[name] = label
 	return key
@@ -310,23 +331,47 @@ function HudController.Init()
 	gui.ResetOnSpawn = false
 	gui.Parent = player:WaitForChild("PlayerGui")
 	janitor:Add(gui)
-	local isTouch = UserInputService.TouchEnabled
+	local isTouch = G.small(gui)
 	table.clear(scales)
 
 	local vitals = panel("Vitals", isTouch)
-	health = bar(vitals, UDim2.fromOffset(280, 14), UDim2.new(), Color3.fromRGB(158, 40, 34))
-	stamina = bar(vitals, UDim2.fromOffset(230, 10), UDim2.fromOffset(0, 20), Color3.fromRGB(86, 146, 78))
-	poise = bar(vitals, UDim2.fromOffset(180, 5), UDim2.fromOffset(0, 36), Color3.fromRGB(120, 150, 190))
-	statusLabel = text(vitals, UDim2.fromOffset(340, 18), UDim2.fromOffset(0, 48), 15)
-	statusLabel.TextColor3 = Color3.fromRGB(232, 190, 110)
+	local mount = G.shape(vitals,UDim2.fromOffset(128,27),UDim2.fromOffset(208,48),PANEL)
+	mount.BackgroundTransparency=.2
+	G.round(mount,11)
+	G.rim(mount)
+	local seal = G.shape(vitals,UDim2.fromOffset(27,27),UDim2.fromOffset(40,40),PANEL,45)
+	G.round(seal,6)
+	G.rim(seal,G.gold,1.5)
+	levelLabel = text(vitals,UDim2.fromOffset(44,40),UDim2.fromOffset(5,7),16)
+	levelLabel.TextColor3,levelLabel.TextXAlignment = G.gold,Enum.TextXAlignment.Center
+	levelLabel.Text = "Lv.\n–"
+	health = bar(vitals,UDim2.fromOffset(165,16),UDim2.fromOffset(60,8),Color3.fromRGB(205,58,44))
+	mana = bar(vitals,UDim2.fromOffset(165,16),UDim2.fromOffset(60,28),Color3.fromRGB(55,152,205))
+	local function counter(b:Bar): TextLabel
+		local l = text(b.frame,UDim2.fromScale(1,1),UDim2.new(),14)
+		l.TextXAlignment = Enum.TextXAlignment.Center
+		l.Font = Enum.Font.GothamMedium
+		return l
+	end
+	healthLabel,manaLabel = counter(health),counter(mana)
+	stamina = bar(vitals,UDim2.fromOffset(165,5),UDim2.fromOffset(60,49),Color3.fromRGB(131,191,99))
+	poise = bar(vitals,UDim2.fromOffset(130,3),UDim2.fromOffset(60,57),Color3.fromRGB(208,177,104))
+	statusLabel = text(vitals,UDim2.fromOffset(230,19),UDim2.fromOffset(0,64),15)
+	statusLabel.TextColor3 = G.gold
+	G.fit(statusLabel,16)
 
 	local essence = panel("Essence", isTouch)
-	essenceLabel = text(essence, UDim2.fromScale(1, 1), UDim2.new(), 24)
-	essenceLabel.TextXAlignment = Enum.TextXAlignment.Right
+	essence.BackgroundColor3,essence.BackgroundTransparency = PANEL,.29
+	G.round(essence,13)
+	G.rim(essence,G.bronze)
+	essenceLabel = text(essence,UDim2.new(1,-8,1,0),UDim2.fromOffset(4,0),16)
+	essenceLabel.TextXAlignment = Enum.TextXAlignment.Center
+	essenceLabel.TextColor3 = G.ivory
+	G.fit(essenceLabel,16)
 
 	local equipment = panel("Equipment", isTouch)
-	local art, guard = slot(equipment, "Art", 71, 0), slot(equipment, "Secondary", 0, 62)
-	local strike, heal = slot(equipment, "Primary", 142, 62), slot(equipment, "Consumable", 71, 124)
+	local art, guard = slot(equipment,"Art",110,51), slot(equipment,"Secondary",51,110)
+	local strike, heal = slot(equipment,"Primary",169,110), slot(equipment,"Consumable",110,169)
 	local function labels()
 		local preferred = UserInputService.PreferredInput
 		if preferred == Enum.PreferredInput.Gamepad then
@@ -334,7 +379,7 @@ function HudController.Init()
 		elseif preferred == Enum.PreferredInput.Touch or (not preferred and isTouch) then
 			art.Text, guard.Text, strike.Text, heal.Text = "ART", "BLOCK", "ATTACK", "VIAL"
 		else
-			art.Text, guard.Text, strike.Text, heal.Text = "F  art", "RMB", "LMB", "G  vial"
+			art.Text, guard.Text, strike.Text, heal.Text = "F", "RMB", "LMB", "G"
 		end
 	end
 	labels()
@@ -359,7 +404,34 @@ function HudController.Init()
 	local track = frame(bossGroup, UDim2.new(1, -6, 0, 4), UDim2.fromOffset(3, 50), PANEL)
 	bossPosture = frame(track, UDim2.fromScale(0, 1), UDim2.new(), Color3.fromRGB(232, 190, 90))
 
-	banner = text(gui, UDim2.new(1, 0, 0, 80), UDim2.new(0, 0, 0.34, 0), 48)
+	banner = text(gui, UDim2.new(.48,0,.079,0), UDim2.new(.26,0,.72,0), 38)
+	G.fit(banner,38)
+	local function layout()
+		local compact = G.small(gui)
+		HUDLayout.position(vitals,"Vitals",compact)
+		HUDLayout.position(essence,"Essence",compact)
+		HUDLayout.position(equipment,"Equipment",compact)
+		HUDLayout.position(posture,"Posture",compact)
+		HUDLayout.position(bossGroup,"Boss",compact)
+		equipment.Visible = not G.touch() and gui.AbsoluteSize.Y >= 415
+		statusLabel.Position = UDim2.fromOffset(0,if compact then 99 else 64)
+		local size = gui.AbsoluteSize
+		local factor = HUDLayout.scale(size.X,size.Y,compact)
+		for _,scale in scales do scale.Scale=factor end
+		if compact and not player:GetAttribute("OZ_Encounter") then
+			posture.Position = UDim2.new(.5,0,1,-10)
+		end
+		if compact then
+			banner.Position,banner.Size = UDim2.new(.32,0,1,-78),UDim2.new(.36,0,0,26)
+			essence.Position = UDim2.fromOffset(7,math.floor(64*factor)+8)
+		else
+			banner.Position,banner.Size = UDim2.fromScale(.26,.72),UDim2.fromScale(.48,.079)
+		end
+	end
+	layout()
+	janitor:Add(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
+	janitor:Add(player:GetAttributeChangedSignal("OZ_Encounter"):Connect(layout))
+	janitor:Add(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(layout))
 	banner.TextXAlignment = Enum.TextXAlignment.Center
 	banner.TextTransparency = 1
 	banner.TextStrokeTransparency = 1
@@ -369,20 +441,9 @@ function HudController.Start()
 	janitor:Add(Bridge.onBoss(onBoss))
 	janitor:Add(Bridge.onProfile(onProfile))
 	janitor:Add(RunService.RenderStepped:Connect(step))
-	local function resize()
-		local camera = workspace.CurrentCamera
-		if camera then
-			local value = HUDLayout.scale(camera.ViewportSize.X, camera.ViewportSize.Y, UserInputService.TouchEnabled)
-			for _, scale in scales do
-				scale.Scale = value
-			end
-		end
-	end
-	resize()
-	local camera = workspace.CurrentCamera
-	if camera then
-		janitor:Add(camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize))
-	end
+	pcall(function()
+		game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Health,false)
+	end)
 	-- The first snapshot may have been sent before this connection existed.
 	janitor:Add(task.spawn(function()
 		local snapshot = Bridge.getProfile()

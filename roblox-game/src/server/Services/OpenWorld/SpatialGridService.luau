@@ -6,9 +6,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Regions = require(Shared.Data.RegionDatabase)
 local Bosses = require(Shared.Data.FieldBossDatabase)
 local SpatialMath = require(Shared.World.SpatialMath)
+local groundY=require(script.Parent.Parent.Desolation.Walkable)
 local DuneMath = require(Shared.World.DuneMath)
 local WorldConfig = require(Shared.Config.WorldConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
@@ -20,6 +22,8 @@ local EnemyBase = require(Services.EnemyBase)
 local DataService = require(Services.DataService)
 local InteractionService = require(Services.InteractionService)
 local ProfileSchema = require(Services.Parent.Data.ProfileSchema)
+local Encounters=require(Services.Parent.AI.EncounterDatabase)
+local Hostile=require(Services.Parent.AI.HostileController)
 local FieldBossBase = require(Services.Parent.AI.FieldBossBase)
 
 type Node = {
@@ -57,6 +61,7 @@ local function register()
 	table.clear(chunks)
 	local size = SpatialMath.ChunkSize
 	for _, region in Regions.List do
+		if not Release.region(region.id) then continue end
 		for x = region.minX, region.maxX - size, size do
 			for z = region.minZ, region.maxZ - size, size do
 				local cx, cz = SpatialMath.chunkOf(x, z)
@@ -86,6 +91,7 @@ local function clear(x: number, z: number): boolean
 		end
 	end
 	for _, boss in Bosses.List do
+		if not Release.fieldBosses then break end
 		if (x - boss.anchor[1]) ^ 2 + (z - boss.anchor[2]) ^ 2 < 70 * 70 then
 			return false
 		end
@@ -178,18 +184,24 @@ local function populate(chunk: Chunk)
 		return
 	end
 	chunk.spawned = true
-	for index, entry in region.enemies do
-		-- regions with two kinds alternate them between neighbouring chunks
-		if #region.enemies > 1 and (chunk.cx + chunk.cz + index) % #region.enemies ~= 0 then
-			continue
+	if region.id=="Region1_Desolation" then
+		for _,site in Encounters[SpatialMath.key(chunk.cx,chunk.cz)] or {} do
+			table.insert(chunk.enemies,Hostile.spawn(site,groundY(site.x,site.z,site.layer)))
 		end
-		for i, at in SpatialGridService.plan(chunk.cx, chunk.cz, entry.perChunk, index * 31) do
-			local enemy = EnemyBase.new({
-				name = entry.name, position = at, color = Color3.fromRGB(entry.color[1], entry.color[2], entry.color[3]),
-				mobile = true, aggressive = true, autoRespawn = false, reward = entry.reward, damage = entry.damage,
-				poise = entry.poise, maxHealth = entry.health, patrol = 14 + i,
-			}, at.Y)
-			table.insert(chunk.enemies, enemy)
+	else
+		for index, entry in region.enemies do
+			-- regions with two kinds alternate them between neighbouring chunks
+			if #region.enemies > 1 and (chunk.cx + chunk.cz + index) % #region.enemies ~= 0 then
+				continue
+			end
+			for i, at in SpatialGridService.plan(chunk.cx, chunk.cz, entry.perChunk, index * 31) do
+				local enemy = EnemyBase.new({
+					name = entry.name, position = at, color = Color3.fromRGB(entry.color[1], entry.color[2], entry.color[3]),
+					mobile = true, aggressive = true, autoRespawn = false, reward = entry.reward, damage = entry.damage,
+					poise = entry.poise, maxHealth = entry.health, patrol = 14 + i,
+				}, at.Y)
+				table.insert(chunk.enemies, enemy)
+			end
 		end
 	end
 	for index, entry in region.harvestables do
@@ -231,6 +243,7 @@ function SpatialGridService:SetRegionUnlocked(regionId: string, value: boolean)
 		warn(`[SpatialGridService] unknown region "{regionId}"`)
 		return
 	end
+	value = value and Release.region(regionId)
 	if unlocked[regionId] == value then
 		return
 	end
@@ -310,7 +323,7 @@ function SpatialGridService.update()
 					despawnBoss(def.id)
 				end
 			end
-		elseif unlocked[def.regionId] then
+		elseif Release.fieldBosses and unlocked[def.regionId] then
 			local tier = tierAt(Vector3.new(def.anchor[1], 0, def.anchor[2]))
 			if tier and tier ~= "Dormant" then
 				bosses[def.id] = { enemy = FieldBossBase.new(def), slainAt = nil }
@@ -335,10 +348,8 @@ function SpatialGridService.Start()
 	folder.Name = "OzHarvest"
 	folder.Parent = workspace
 	harvestFolder = folder
-	-- OZ_UnlockAllRegions is the playtest switch until ProgressionService (phase 11) drives unlocks.
-	local all = workspace:GetAttribute("OZ_UnlockAllRegions") == true
 	for _, region in Regions.List do
-		unlocked[region.id] = all or region.unlocked
+		unlocked[region.id] = Release.region(region.id)
 	end
 	janitor:Add(RunService.Heartbeat:Connect(function(dt: number)
 		elapsed += dt

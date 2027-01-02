@@ -12,6 +12,12 @@ function ProfileService.GetProfileStore(_, template)
 	function store.LoadProfileAsync(_, key)
 		if SIM.failLoad then return nil end
 		local profile, listeners, active = { Data = copy(SIM.saves[key] or template) }, {}, true
+		profile.MetaData = {MetaTagsLatest = {}, MetaTags = {}}
+		function profile.SetMetaTag(_, key, value) profile.MetaData.MetaTags[key] = value end
+		function profile.Save()
+			SIM.saves[key] = copy(profile.Data)
+			profile.MetaData.MetaTagsLatest = copy(profile.MetaData.MetaTags)
+		end
 		function profile.AddUserId() end
 		function profile.Reconcile() for k, v in template do if profile.Data[k] == nil then profile.Data[k] = copy(v) end end end
 		function profile.ListenToRelease(_, f) table.insert(listeners, f) end

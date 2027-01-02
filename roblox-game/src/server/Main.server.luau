@@ -5,6 +5,7 @@
 local Services = script.Parent.Services
 local Security = script.Parent.Security
 local Bridge = require(game:GetService("ReplicatedStorage").Ozymandian.Shared.Network.NetworkBridge)
+local DistrictService=require(Services.DistrictService)
 local TerrainBuilder = require(Services.TerrainBuilder)
 local MonumentBuilder = require(Services.MonumentBuilder)
 local CollisionService = require(Services.CollisionService)
@@ -21,7 +22,7 @@ local CombatService = require(Services.CombatService)
 local EnemyService = require(Services.EnemyService)
 local BossAIService = require(Services.BossAIService)
 local WorldObjectService = require(Services.WorldObjectService)
-local MultiplayerService = require(Services.MultiplayerService)
+local PartyService = require(Services.PartyService)
 local LoreService = require(Services.LoreService)
 local QuestService = require(Services.QuestService)
 local WardenService = require(Services.WardenService)
@@ -39,6 +40,7 @@ DataService.Init()
 
 TerrainBuilder.Build()
 InteractionService.Start()
+DistrictService.Start()
 DiscoveryService.Start(MonumentBuilder.Build())
 MonolithService.Start()
 
@@ -52,8 +54,8 @@ WorldObjectService.Start()
 InventoryService.Start()
 LevelingService.Start()
 DeathDropService.Start()
-QuestService.Start() -- before CharacterService: both hear about kills, and rewards clear the list
-ProgressionService.Start() -- likewise: it records the Colossus kill from the contributor list
+QuestService.Start() -- quest and reward listeners share the defeat record
+ProgressionService.Start() -- build release seals before profiles load
 LoreService.Start()
 WardenService.Start()
 EndingService.Start()
@@ -62,13 +64,13 @@ WeatherService.Start()
 SpatialGridService.Start()
 CharacterService.Start()
 ArenaService.Start()
-MultiplayerService.Start()
+PartyService.Start()
 DataService.Start()
 
 local started = {
 	CombatService, AntiExploitGuard, InteractionService, DiscoveryService, MonolithService, BossAIService,
 	EnemyService, WorldObjectService, InventoryService, LevelingService, DeathDropService, CharacterService,
-	MultiplayerService, QuestService, LoreService, WardenService, EndingService, BiomeService, WeatherService, SpatialGridService,
+	PartyService, QuestService, LoreService, WardenService, EndingService, BiomeService, WeatherService, SpatialGridService,
 	ProgressionService, ArenaService, DataService,
 }
 

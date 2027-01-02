@@ -49,6 +49,11 @@ local function buildPiece(model: Model, base: CFrame, piece: Shapes.Piece)
 		if not piece.fill(x, y, z) then
 			return nil
 		end
+		-- The brass patrol emerges from two worn channels beneath the toes.
+		if model.Name=="Legs" and piece.name=="Leg" and y<7 then
+			local p=frame:PointToWorldSpace(Vector3.new(x,y,z))
+			if (p.X+152)^2+(p.Z+52)^2<19 or (p.X+161)^2+(p.Z+44)^2<19 then return nil end
+		end
 		local accent = piece.accent
 		if accent and accent(x, y, z) then
 			return 3
@@ -59,6 +64,7 @@ local function buildPiece(model: Model, base: CFrame, piece: Shapes.Piece)
 	for _, b in boxes do
 		local part = Instance.new("Part")
 		part.Name = piece.name
+		part.CanTouch = false
 		part.Anchored = true
 		part.Size = Vector3.new(b.w * v, b.h * v, b.d * v)
 		part.CFrame = frame * CFrame.new((b.x + b.w / 2 - nx / 2) * v, (b.y + b.h / 2) * v, (b.z + b.d / 2 - nz / 2) * v)

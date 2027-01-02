@@ -122,15 +122,20 @@ end
 function LoreController.Init()
 	gui = janitor:Add(StoryKit.screen("OzLore", 9))
 	gui:SetAttribute("OZ_Story", true)
-	local panel = StoryKit.frame(gui, UDim2.new(0.72, 0, 0.36, 0), UDim2.fromScale(0.14, 0.52), StoryKit.PANEL, 0.18)
+	local G = require(script.Parent.UI.Gilt)
+	G.scrim(gui)
+	local panel = StoryKit.frame(gui,UDim2.fromScale(.88,.78),UDim2.fromScale(.5,.95),StoryKit.PANEL,.08)
+	panel.AnchorPoint=Vector2.new(.5,1)
+	local bounds = Instance.new("UISizeConstraint")
+	bounds.MaxSize,bounds.Parent = Vector2.new(720,312),panel
 	StoryKit.stroke(panel)
 	heading = StoryKit.text(panel, UDim2.new(1, -32, 0, 28), UDim2.fromOffset(16, 10), 22)
 	heading.TextColor3 = StoryKit.GOLD
 	body = StoryKit.text(panel, UDim2.new(1, -48, 1, -100), UDim2.fromOffset(24, 46), 24, Enum.Font.Fondamento)
-	body.TextScaled = false
+	G.fit(body,24,11)
 	hint = StoryKit.text(panel, UDim2.fromOffset(60, 30), UDim2.new(0, 16, 1, -40), 15)
-	nextButton = StoryKit.button(panel, "Continue", UDim2.fromOffset(120, 34), UDim2.new(1, -136, 1, -44))
-	closeButton = StoryKit.button(panel, "X", UDim2.fromOffset(34, 30), UDim2.new(1, -44, 0, 8), 16)
+	nextButton = StoryKit.button(panel, "Continue", UDim2.fromOffset(120, 44), UDim2.new(1, -136, 1, -50))
+	closeButton = StoryKit.button(panel, "×", UDim2.fromOffset(44, 44), UDim2.new(1, -50, 0, 4), 16)
 	gui.Parent = player:WaitForChild("PlayerGui")
 	janitor:Add(typing)
 end

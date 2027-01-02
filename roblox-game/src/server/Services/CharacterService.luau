@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Config = require(Shared.Config.CombatConfig)
 local Progression = require(Shared.Config.ProgressionConfig)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -37,6 +38,7 @@ local deathListeners: { (Player) -> () } = {}
 local airDashed: { [Player]: boolean? } = setmetatable({}, { __mode = "k" }) :: any -- spent until they land
 local healed: { [SM.Machine]: number } = setmetatable({}, { __mode = "k" }) :: any
 
+local Scenes = require(script.Parent.Scenes)
 local CharacterService = {}
 
 local function ownedRoot(player: Player): (Model?, Humanoid?, BasePart?)
@@ -72,11 +74,12 @@ local function spawnCharacter(player: Player)
 end
 
 local function spawnPoint(monolithId: string): Vector3
-	local monolith = Progression.monolith(monolithId)
+	local monolith = Release.spawn(monolithId)
 	return Vector3.new(monolith.x, 4, monolith.z + 6)
 end
 
 local function onDied(player: Player, state: State, c: CombatService.Combatant)
+	Scenes.leave(player)
 	local m = c.machine
 	if m then
 		SM.kill(m, os.clock())
@@ -85,10 +88,7 @@ local function onDied(player: Player, state: State, c: CombatService.Combatant)
 	player:SetAttribute("OZ_PassedFog", nil)
 	-- Phantoms and invaders are visitors: their essence stays with them.
 	if c.role ~= "CoOpPhantom" and c.role ~= "Invader" then
-		DeathDropService.drop(player, c.root.Position, state.safe)
-		if #Players:GetPlayers() <= 1 then
-			EnemyBase.resetAll() -- alone, death resets the world like resting does
-		end
+		DeathDropService.drop(player, player:GetAttribute("OZ_Return") or c.root.Position, state.safe)
 	end
 	DataService.update(player, function(data)
 		data.FlaskCharges = data.FlaskMax
@@ -135,7 +135,8 @@ local function onCharacter(player: Player, character: Model)
 	if regen then
 		regen:Destroy()
 	end
-	character:PivotTo(CFrame.new(spawnPoint(data.CurrentMonolith)))
+	local tomb = data.Quest.flags.Journey19 and not data.Quest.flags.LeftTomb
+	character:PivotTo(CFrame.new(if tomb then Vector3.new(-14,4,143) else spawnPoint(data.CurrentMonolith)))
 	humanoid.MaxHealth = derived.maxHealth
 	humanoid.Health = derived.maxHealth
 	humanoid.UseJumpPower = true
@@ -155,7 +156,11 @@ local function onCharacter(player: Player, character: Model)
 	CombatService.setPlayerCombatant(player, c)
 	CombatService.giveMachine(c, derived.tier, derived.maxStamina)
 	InventoryService.recalculate(player, true)
+	trove:Add(player:GetAttributeChangedSignal("OZ_Resting"):Connect(function() InventoryService.recalculate(player) end))
 	player:SetAttribute("OZ_Role", "Solo")
+	if data.Quest.flags.Journey19 and not data.IntroCompleted then
+		Scenes.begin({player},"Opening",82)
+	end
 	Guard.register(player, character, humanoid, root, function()
 		local m = c.machine
 		return if m then m.tier else "Medium"
@@ -192,6 +197,7 @@ local function setup(player: Player)
 		onCharacter(player, character)
 	end))
 	state.janitor:Add(player.CharacterRemoving:Connect(function()
+		Scenes.leave(player)
 		state.character:Cleanup()
 	end))
 	if player.Character then
@@ -202,6 +208,15 @@ local function setup(player: Player)
 end
 
 local function teardown(player: Player)
+	airDashed[player] = nil
+	Scenes.leave(player)
+	Guard.forget(player)
+	for _, enemy in EnemyBase.all() do
+		if enemy.combatant then enemy.combatant.contributors[player] = nil enemy.combatant.credit[player]=nil end
+	end
+	for _, name in {"OZ_Cue","OZ_CueDeadline","OZ_Mana","OZ_MaxMana","OZ_Unlock_dash","OZ_Unlock_airDash","OZ_Region","OzStanzas","OZ_Role"} do
+		player:SetAttribute(name, nil)
+	end
 	local state = states[player]
 	if state then
 		states[player] = nil
@@ -221,6 +236,14 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 		return
 	end
 	local intent: SM.Intent = payload.intent
+	if (player:GetAttribute("OZ_Cue") or (c.model:GetAttribute("OZ_SafeUntil") or 0)>os.clock()) and intent~="BlockEnd" and intent~="SprintEnd" then
+		c.rejected,c.dirty=true,true
+		return
+	end
+	if player:GetAttribute("OZ_Resting") and intent ~= "BlockEnd" and intent ~= "SprintEnd" then
+		c.rejected, c.dirty = true, true
+		return
+	end
 	local direction = Guard.direction(payload.dir)
 	c.ack = math.max(c.ack, seq)
 
@@ -236,6 +259,11 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 	end
 	local now = os.clock()
 	-- Stun, stagger and recovery reject the packet outright (nothing is buffered).
+	if intent == "Art" and c.derived and (player:GetAttribute("OZ_Mana") or 0) < c.derived.artMana then
+		c.rejected, c.dirty = true, true
+		Bridge.notify(player, {kind="Denied", message="Not enough mana"})
+		return
+	end
 	if not Guard.admit(player, m, intent, now) then
 		c.rejected, c.dirty = true, true
 		return
@@ -253,26 +281,41 @@ local function onAction(player: Player, payload: Bridge.ActionPayload, seq: numb
 end
 
 -- Everyone who fought shares the kill, and so does the rest of their session.
+local Hostiles=require(Shared.Data.Hostiles)
+local Items=require(Shared.Data.ItemDatabase)
 local function reward(enemy: CombatService.Combatant, base: number)
+	if enemy.model:GetAttribute("OZ_StoryBoss") then return end
 	local earners: { [Player]: boolean } = {}
 	for player in enemy.contributors do
-		for _, ally in CombatService.allies(player) do
-			earners[ally] = true
-		end
+		if CombatService.earned(enemy,player) then earners[player]=true end
 	end
 	for player in earners do
 		local data = DataService.peek(player)
 		if data then
+			local drop:string?=nil
+			local def=Hostiles[enemy.model:GetAttribute("OZ_Hostile") or ""]
 			local amount = math.floor(base * Formulas.derive(data).essenceMultiplier)
 			if DataService.update(player, function(draft)
 				ProfileSchema.addEssence(draft, amount)
+				if def and enemy.contributors[player] then
+					local flag="Bestiary:"..def.id
+					if not draft.DiscoveredLocations[flag] then
+						local owned=ProfileSchema.countItem(draft,def.loot)>0
+						for _,slot in draft.Storage do if slot.itemId==def.loot then owned=true end end
+						if owned or ProfileSchema.addItem(draft,def.loot) then
+							draft.DiscoveredLocations[flag]=true
+							if not owned then drop=Items.Items[def.loot].name end
+						end
+					end
+				end
 				return true
 			end) then
 				Bridge.notify(player, { kind = "Essence", message = `+{amount} essence`, amount = amount })
+				if drop then Bridge.notify(player,{kind="Item",message=`{drop} obtained`}) end
 			end
 		end
 	end
-	table.clear(enemy.contributors)
+	-- Quest listeners share the same defeat record. The corpse owns its lifetime.
 end
 
 -- The vial heals partway through the drink, so being hit early wastes the charge.
@@ -287,7 +330,9 @@ local function drink(player: Player, c: CombatService.Combatant, m: SM.Machine, 
 	end
 	if m.state == "Drinking" and healed[m] ~= m.seq and now - m.enteredAt >= Config.Flask.healAt then
 		healed[m] = m.seq
-		c.humanoid.Health = math.min(c.humanoid.MaxHealth, c.humanoid.Health + c.humanoid.MaxHealth * Config.Flask.heal)
+		local maximum = player:GetAttribute("OZ_MaxMana") or 0
+		player:SetAttribute("OZ_Mana", math.min(maximum, (player:GetAttribute("OZ_Mana") or 0) + math.ceil(maximum * 0.35)))
+		c.humanoid.Health = math.min(c.humanoid.MaxHealth, c.humanoid.Health + c.humanoid.MaxHealth * Config.Flask.heal * (if c.derived then c.derived.healRate else 1))
 		c.dirty = true
 	end
 end
@@ -303,10 +348,19 @@ local function step(dt: number)
 		local character, humanoid, root = ownedRoot(player)
 		local c = CombatService.combatantOf(player)
 		if character and humanoid and root and humanoid.Health > 0 and c and c.machine then
+			-- Physical gates can stream out. Reject out-of-bounds positions before recording safe ground.
+			if not player:GetAttribute("OZ_Encounter") and (not Release.contains(root.Position.X, root.Position.Z) or root.Position.Y < -35 or root.Position.Y > 260) then
+				local back = state.safe or spawnPoint("Threshold")
+				Guard.allowTeleport(player)
+				character:PivotTo(CFrame.new(back))
+				root.AssemblyLinearVelocity = Vector3.zero
+				table.clear(c.history)
+				continue
+			end
 			if airDashed[player] and humanoid.FloorMaterial ~= Enum.Material.Air and Guard.groundBelow(character, humanoid, root) then
 				airDashed[player] = nil
 			end
-			if trackGround and Guard.groundBelow(character, humanoid, root) then
+			if trackGround and not player:GetAttribute("OZ_Encounter") and Guard.groundBelow(character, humanoid, root) then
 				state.safe = root.Position
 			end
 			drink(player, c, c.machine, now)
@@ -321,6 +375,13 @@ function CharacterService.Init()
 end
 
 function CharacterService.Start()
+	Bridge.handle("EndCue",function(player,q)
+		if player:GetAttribute("OZ_Film") then return {ok=Scenes.ack(player,q.id)} end
+		if player:GetAttribute("OZ_Cue")~=q.id then return {ok=false,error="Expired"} end
+		player:SetAttribute("OZ_Cue",nil)
+		player:SetAttribute("OZ_CueDeadline",nil)
+		return {ok=true}
+	end)
 	janitor:Add(DataService.onLoaded(setup))
 	janitor:Add(DataService.onReleasing(teardown))
 	janitor:Add(Bridge.onAction(onAction))

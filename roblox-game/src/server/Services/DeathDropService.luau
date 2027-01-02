@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local ProfileSchema = require(script.Parent.Parent.Data.ProfileSchema)
@@ -78,7 +79,7 @@ function DeathDropService.refresh(player: Player)
 		return
 	end
 	local p = data.DeathMarker.Position
-	local at = Vector3.new(p[1], p[2], p[3])
+	local at = Release.recovery(p[1], p[2], p[3])
 	local trove = Janitor.new()
 	markers[player] = trove
 

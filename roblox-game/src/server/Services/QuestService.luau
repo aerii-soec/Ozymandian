@@ -5,6 +5,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local WitnessRig = require(Shared.Assets.WitnessRig)
+local Release = require(Shared.Config.ReleaseContent)
 local DialogueTypes = require(Shared.Types.DialogueTypes)
 local Types = require(Shared.Types.GameTypes)
 local NPCs = require(Shared.Data.NPCDatabase)
@@ -19,6 +21,7 @@ local CharacterService = require(script.Parent.CharacterService)
 local InventoryService = require(script.Parent.InventoryService)
 local InteractionService = require(script.Parent.InteractionService)
 local MonolithService = require(script.Parent.MonolithService)
+local Hostile=require(script.Parent.Parent.AI.HostileController)
 local EnemyBase = require(script.Parent.EnemyBase)
 
 local TALK_RANGE = 18
@@ -47,8 +50,10 @@ local QuestService = {}
 
 function QuestService.bossCount(data: Types.ProfileData): number
 	local count = 0
-	for _ in data.Quest.kills do
-		count += 1
+	for id, defeated in data.Progression.bossesDefeated do
+		if defeated and Release.boss(id) then
+			count += 1
+		end
 	end
 	return count
 end
@@ -99,7 +104,7 @@ local function nearMonolith(player: Player): string?
 	end
 	for _, monolith in Progression.Monoliths do
 		local dx, dz = c.root.Position.X - monolith.x, c.root.Position.Z - monolith.z
-		if math.sqrt(dx * dx + dz * dz) <= MONOLITH_RANGE then
+		if Release.monolith(monolith.id) and math.sqrt(dx * dx + dz * dz) <= MONOLITH_RANGE then
 			return monolith.id
 		end
 	end
@@ -191,10 +196,10 @@ function QuestService.invade(player: Player)
 		return
 	end
 	local behind = c.root.Position - c.root.CFrame.LookVector * 18
-	local hunter = EnemyBase.new({
-		name = VAEL, position = Vector3.new(behind.X, 0, behind.Z), color = Color3.fromRGB(120, 24, 20),
-		mobile = true, aggressive = true, autoRespawn = false, reward = 1200, damage = 26, poise = 45,
-	})
+	if not Release.contains(behind.X, behind.Z) then
+		behind = c.root.Position:Lerp(Vector3.zero, 0.04)
+	end
+	local hunter=Hostile.spawn({id="forsworn_executioner",x=behind.X,z=behind.Z,squad="invasion"..player.UserId,slot=1},nil,VAEL,player)
 	hunters[player] = hunter
 	local combatant = hunter.combatant
 	if combatant then
@@ -409,12 +414,13 @@ end
 local function onDefeated(enemy: CombatService.Combatant, _reward: number)
 	local earners: { [Player]: boolean } = {}
 	for player in enemy.contributors do
-		for _, ally in CombatService.allies(player) do
-			earners[ally] = true
-		end
+		if CombatService.earned(enemy,player) then earners[player]=true end
 	end
 	local model = enemy.model
 	local bossId = model:GetAttribute("OZ_BossId")
+	if type(bossId) == "string" and not Release.wardens then
+		return
+	end
 	local name = model.Name
 	for player in earners do
 		if type(bossId) == "string" then
@@ -428,8 +434,27 @@ local function onDefeated(enemy: CombatService.Combatant, _reward: number)
 		else
 			for index, brother in BRETHREN do
 				if name == brother then
-					QuestService.setFlag(player, "brethren_" .. index)
-					Bridge.notify(player, { kind = "Essence", message = "A sentinel's watch ends" })
+					local metal = false
+					local changed = DataService.update(player, function(draft)
+						local flags = draft.Quest.flags
+						local key = "brethren_" .. index
+						local first = not flags[key]
+						flags[key] = true
+						-- Resting restores the brothers. Replace crushed metal only up to Mika's cost.
+						if not flags.mika_paid then
+							local count = ProfileSchema.countItem(draft, "star_metal")
+							for _, item in draft.Storage do
+								if item.itemId == "star_metal" then count += 1 end
+							end
+							if count >= 3 then return first end
+							metal = ProfileSchema.addItem(draft, "star_metal") ~= nil
+						end
+						return first or metal
+					end)
+					if changed then
+						local message = if metal then "A sentinel's watch ends  +1 Star-Metal Remnant" else "A sentinel's watch ends"
+						Bridge.notify(player, { kind = "Essence", message = message })
+					end
 				end
 			end
 		end
@@ -466,61 +491,72 @@ local function part(model: Model, name: string, size: Vector3, cframe: CFrame, c
 	return p
 end
 
-local function groundY(x: number, z: number): number
-	local hit = workspace:Raycast(Vector3.new(x, 60, z), Vector3.new(0, -200, 0))
-	return if hit then hit.Position.Y else 0
-end
+local groundY = require(script.Parent.Desolation.Walkable)
 
 -- One figure per NPC per spot; each client shows only the spot that is current for its player.
+local Witnesses = require(Shared.Data.Witnesses)
+function QuestService.witness(p,id,origin)
+	local w,d = Witnesses[id],DataService.peek(p)
+	if not w or not d then return end
+	if NPCs.Profiles[id] and d.Quest.flags[NPCs.Profiles[id].hostileFlag] then QuestService.talk(p,id) return end
+	local key="Witness:"..id
+	local flags,b=d.Quest.flags,d.Progression.bossesDefeated
+	local function showLine(text,choices,handler)
+		QuestService.prompt(p,{speaker=id,title=w.role,text=text,voice="",pitch=1,focus=origin,
+			choices=choices or {{id="bye",text="Leave",locked=false}}},handler or function() end)
+	end
+	local options={}
+	local function option(key,text) table.insert(options,{id=key,text=text,locked=false}) end
+	if not flags[key] then option("ask","What did you lose?")
+	elseif flags[key..":found"] and not flags[key..":paid"] then option("give","Show the "..w.relic)
+	else option("past","Before the Sundering…") end
+	if b.khem_ra then option("watch","The watch has ended.") end
+	if b.ankh_vor then option("storm","The storm has passed.") end
+	if id~="Traveller" then option("trade","Other matters") end
+	option("leave","Leave")
+	local greeting=if d.ChapterCompleted then w.last elseif not flags[key] then w.meet elseif flags[key..":paid"] then w.answer else w.relic.." · "..w.site
+	showLine(greeting,options,function(choice)
+		if choice=="trade" then QuestService.talk(p,id)
+		elseif choice=="ask" then
+			QuestService.setFlag(p,key)
+			showLine(w.secret.."  Seek the "..w.relic.." — "..w.site..".")
+		elseif choice=="give" then
+			if DataService.update(p,function(slot)
+				local f=slot.Quest.flags
+				if not f[key] or not f[key..":found"] or f[key..":paid"] then return false end
+				f[key..":paid"]=true
+				ProfileSchema.addEssence(slot,900)
+				return true
+			end) then showLine(w.answer.."  +900 Essence") end
+		elseif choice~="leave" then showLine(if choice=="watch" then w.k elseif choice=="storm" then w.a else w.secret) end
+	end)
+end
+
 local function buildNpc(folder: Folder, profile: DialogueTypes.NPCProfile, index: number)
 	local spot = profile.spots[index]
 	local y = groundY(spot.x, spot.z)
-	local model = Instance.new("Model")
-	model.Name = `{profile.id}_{index}`
+	local coat = Color3.fromRGB(profile.robe[1], profile.robe[2], profile.robe[3])
+	local accent = Color3.fromRGB(profile.accent[1], profile.accent[2], profile.accent[3])
+	local ground = CFrame.new(spot.x, y, spot.z) * CFrame.Angles(0, math.atan2(spot.x, spot.z), 0)
+	local model, torso = WitnessRig.make(profile.id, `{profile.id}_{index}`, ground, coat, accent)
 	model:SetAttribute("OZ_Npc", profile.id)
 	model:SetAttribute("OZ_Spot", index)
-	local robeColor = Color3.fromRGB(profile.robe[1], profile.robe[2], profile.robe[3])
-	local accent = Color3.fromRGB(profile.accent[1], profile.accent[2], profile.accent[3])
-	local height = if profile.id == "Kaelen" then 5 elseif profile.id == "Vael" then 3.2 else 3.6
-	local material = if profile.id == "Kaelen" then Enum.Material.Slate else Enum.Material.Fabric
-	local base = CFrame.new(spot.x, y, spot.z)
-	local robe = part(model, "Robe", Vector3.new(1.8, height, 1.3), base * CFrame.new(0, height / 2, 0), robeColor, material)
-	local head = part(model, "Head", Vector3.new(1.2, 1.2, 1.2), base * CFrame.new(0, height + 0.6, 0),
-		Color3.fromRGB(186, 156, 128), Enum.Material.SmoothPlastic)
-	head.Shape = Enum.PartType.Ball
-	part(model, "Sash", Vector3.new(1.9, 0.35, 1.4), base * CFrame.new(0, height * 0.6, 0), accent, Enum.Material.Metal)
-	if profile.id == "Mika" then
-		part(model, "Blindfold", Vector3.new(1.25, 0.25, 1.25), head.CFrame, Color3.fromRGB(30, 30, 40), Enum.Material.Fabric)
-		part(model, "Staff", Vector3.new(0.25, 5, 0.25), base * CFrame.new(1.4, 2.5, 0), accent, Enum.Material.Metal)
-	elseif profile.id == "Kaelen" then
-		part(model, "Halberd", Vector3.new(0.3, 8, 0.3), base * CFrame.new(-1.5, 4, 0), accent, Enum.Material.CorrodedMetal)
-		part(model, "Shoulders", Vector3.new(3.2, 0.9, 1.6), base * CFrame.new(0, height - 0.4, 0), robeColor, Enum.Material.Slate)
-	elseif profile.id == "Vael" then
-		part(model, "Pack", Vector3.new(2.6, 2.6, 1.6), base * CFrame.new(0, 2.4, 1.4), Color3.fromRGB(86, 58, 34), Enum.Material.Wood)
-	else
-		local halo = part(model, "Halo", Vector3.new(0.15, 2, 2), head.CFrame * CFrame.new(0, 0.2, 0.7) * CFrame.Angles(0, math.rad(90), 0),
-			accent, Enum.Material.Neon)
-		halo.Shape = Enum.PartType.Cylinder
-		halo.CanCollide = false
-		halo.Transparency = 0.4
-	end
-	model.PrimaryPart = robe
 	pcall(function()
 		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	end)
 	model.Parent = folder
 	npcParts[profile.id] = npcParts[profile.id] or {}
-	npcParts[profile.id][index] = robe
+	npcParts[profile.id][index] = torso
 
 	local id = `Npc:{profile.id}:{index}`
-	robe:SetAttribute("OZ_Npc", profile.id)
-	robe:SetAttribute("OZ_Spot", index)
-	janitor:Add(InteractionService.register(robe, {
+	torso:SetAttribute("OZ_Npc", profile.id)
+	torso:SetAttribute("OZ_Spot", index)
+	janitor:Add(InteractionService.register(torso, {
 		id = id, kind = "Dialogue", action = "Talk", title = profile.name, range = 9,
 		handler = function(player)
 			local data = DataService.peek(player)
 			if data and QuestService.spot(data, profile.id) == index then
-				QuestService.talk(player, profile.id)
+				QuestService.witness(player,profile.id,torso.Position)
 			end
 		end,
 	}))
@@ -559,17 +595,26 @@ function QuestService.Start()
 	folder.Name = "OzNPCs"
 	folder.Parent = workspace
 	janitor:Add(folder)
+	for id,w in Witnesses do
+		local key="Witness:"..id..":found"
+		local relic=part(folder,w.relic,Vector3.new(2,1,1.4),CFrame.new(w.x,(w.y or groundY(w.x,w.z))+1,w.z),Color3.fromRGB(211,167,83),Enum.Material.Metal)
+		janitor:Add(InteractionService.register(relic,{id=key,kind="Lore",title=w.relic,action="Inspect",range=7,handler=function(p)
+			QuestService.setFlag(p,key)
+			Bridge.world(p,{kind="Dialogue",title=w.relic,text=w.find.."  Return to "..id.."."})
+		end}))
+	end
 	for _, id in NPCs.Order do
 		local profile = NPCs.Profiles[id]
 		for index = 1, #profile.spots do
 			buildNpc(folder, profile, index)
 		end
 	end
+	for i,spot in {{-11,109,"dune_husk"},{-27,78,"brass_scarab"}} do
+		Hostile.spawn({id=spot[3],x=spot[1],z=spot[2],squad="sepulchre"..i,slot=1},0.5)
+	end
 	for index, spot in StoryConfig.Brethren do
-		EnemyBase.new({
-			name = BRETHREN[index], position = Vector3.new(spot.x, 0, spot.z), color = Color3.fromRGB(138, 132, 120),
-			mobile = true, aggressive = true, autoRespawn = false, reward = 300, damage = 24, poise = 60,
-		})
+		Hostile.spawn({id=if index==1 then "buried_legionary" else "tally_guard",x=spot.x,z=spot.z,
+			squad="brethren",slot=index},groundY(spot.x,spot.z),BRETHREN[index])
 	end
 
 	CombatService.onDefeated(onDefeated)
@@ -601,7 +646,12 @@ function QuestService.Start()
 		end), nil, "return" .. player.UserId)
 	end))
 	janitor:Add(DataService.onChanged(publish))
-	janitor:Add(DataService.onReleasing(dismiss))
+	janitor:Add(DataService.onReleasing(function(player)
+		dismiss(player)
+		conversations[player] = nil
+		janitor:Remove("return" .. player.UserId)
+		janitor:Remove("invade" .. player.UserId)
+	end))
 	janitor:Add(Players.PlayerRemoving:Connect(function(player)
 		conversations[player] = nil
 		dismiss(player)

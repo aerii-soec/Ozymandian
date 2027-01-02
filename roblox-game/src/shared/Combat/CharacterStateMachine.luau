@@ -32,6 +32,7 @@ export type Machine = {
 	combo: number,
 	comboExpire: number,
 	rebukeUntil: number,
+	guardRate:number?, sprintRate:number?, dodgeRate:number?, parryBonus:number?,
 	stamina: number,
 	poise: number,
 	lastSpend: number,
@@ -56,6 +57,7 @@ export type HitInfo = {
 	guard: number,
 	unblockable: boolean,
 	unparryable: boolean,
+	magic: boolean?, projectile:boolean?,
 }
 
 export type Outcome = "Evaded" | "Parried" | "Blocked" | "GuardBroken" | "Hit" | "Staggered" | "Ignored"
@@ -129,7 +131,7 @@ end
 
 function SM.canStart(m: Machine, intent: Intent, now: number): boolean
 	local state = m.state
-	if state == "Dead" or state == "Staggered" or state == "Drinking" then
+	if state == "Dead" or state == "Staggered" or state == "Casting" or state == "Drinking" then
 		return false
 	end
 	if intent == "HeavyStart" and now <= m.rebukeUntil
@@ -204,7 +206,7 @@ local function execute(m: Machine, intent: Intent, dir: any, now: number): boole
 	elseif intent == "Dodge" then
 		m.combo = 0
 		local profile = SM.profile(m)
-		spend(m, profile.dodgeCost, now)
+		spend(m, profile.dodgeCost*(m.dodgeRate or 1), now)
 		m.dir = dir
 		local action = if profile.iEnd <= profile.iStart then "Stumble" elseif dir == nil then "Backstep" else "Roll"
 		SM.enter(m, "Dodging", now, profile.dodgeDuration, action)
@@ -279,6 +281,9 @@ function SM.send(m: Machine, intent: Intent, dir: any, now: number, immediateOnl
 		return "Executed"
 	end
 
+	if m.state=="Casting" and m.action=="zenith" and intent=="Dodge" and now-m.enteredAt<m.startup+0.23 then
+		SM.enter(m,"Idle",now)
+	end
 	if intent == "BlockStart" then
 		m.blockHeld = true
 	end
@@ -336,7 +341,7 @@ function SM.step(m: Machine, now: number, dt: number, moving: boolean): Intent?
 			m.parryArmed = false
 			SM.enter(m, if m.blockHeld then "Blocking" else "Idle", now)
 		end
-	elseif state == "Dodging" or state == "Staggered" or state == "Drinking" then
+	elseif state == "Dodging" or state == "Staggered" or state == "Casting" or state == "Drinking" then
 		if elapsed >= m.duration then
 			SM.enter(m, "Idle", now)
 		end
@@ -373,7 +378,7 @@ function SM.step(m: Machine, now: number, dt: number, moving: boolean): Intent?
 	local inCombat = now - m.lastCombat < Config.CombatTimeout
 	local guarding = m.state == "Blocking" and m.action ~= "Stun"
 	if m.state == "Idle" and m.gait == "Sprint" and inCombat then
-		spend(m, Config.Stamina.sprint * dt, now)
+		spend(m, Config.Stamina.sprint * (m.sprintRate or 1) * dt, now)
 	elseif (m.state == "Idle" or guarding) and now - m.lastSpend >= Config.Stamina.delay then
 		local rate = if guarding then Config.Stamina.blockRegen else Config.Stamina.regen
 		m.stamina = math.min(m.maxStamina, m.stamina + rate * profile.staminaRegen * (m.regenScale or 1) * dt)
@@ -401,13 +406,13 @@ function SM.resolveHit(m: Machine, hit: HitInfo, now: number, facingOk: boolean,
 	local guarding = (m.state == "Parrying" or m.state == "Blocking") and facingOk
 	if guarding and not hit.unblockable then
 		local bonus = math.clamp(ping, 0, Config.Parry.maxPingBonus)
-		if m.parryArmed and not hit.unparryable and now - m.blockStart <= Config.Parry.window + bonus then
+		if m.parryArmed and not hit.unparryable and now - m.blockStart <= Config.Parry.window + (m.parryBonus or 0) + bonus then
 			m.rebukeUntil = now + Config.Parry.rebukeWindow + 0.15 + bonus
 			return "Parried", 0
 		end
 		if m.action == "Stun" or now - m.blockStart >= Config.Block.raise then
 			local reduction = if hasShield then Config.Block.shieldReduction else Config.Block.weaponReduction
-			spend(m, hit.guard * (if hasShield then 1 else Config.Block.weaponCostMult), now)
+			spend(m, hit.guard * (m.guardRate or 1) * (if hasShield then 1 else Config.Block.weaponCostMult), now)
 			local chip = math.floor(hit.damage * (1 - reduction) + 1e-6) -- 20 * (1 - 0.9) is 1.999...
 			if m.stamina <= 0 then
 				SM.stagger(m, now, Config.Stagger.guardBreak)

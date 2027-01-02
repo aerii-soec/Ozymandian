@@ -83,17 +83,28 @@ end
 local function stub() return setmetatable({}, { __call = function() return {} end }) end
 local function color(r, g, b) return { R = r or 0, G = g or 0, B = b or 0, Lerp = function(a) return a end } end
 Color3 = { fromRGB = color, new = color, fromHSV = color }
+function Color3.fromHex(value)
+	return color(tonumber(value:sub(1,2),16),tonumber(value:sub(3,4),16),tonumber(value:sub(5,6),16))
+end
 UDim2 = { fromScale = stub, fromOffset = stub, new = stub }
 UDim = { new = function() return {} end }
 NumberSequence = { new = function() return {} end }
 NumberSequenceKeypoint = { new = function() return {} end }
 NumberRange = { new = function() return {} end }
+ColorSequenceKeypoint = {new=function(t,c) return {Time=t,Value=c} end}
 ColorSequence = { new = function() return {} end }
 OverlapParams = { new = function() return {} end }
 RaycastParams = { new = function() return {} end }
 Random = { new = function()
 	local seed = 7
-	return { NextNumber = function() seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 end }
+	local function draw()
+		seed = (seed * 1103515245 + 12345) % 2147483648
+		return seed / 2147483648
+	end
+	return {
+		NextNumber=function(_,a,b) return if a then a+(b-a)*draw() else draw() end,
+		NextInteger=function(_,a,b) return a+math.floor(draw()*(b-a+1)) end,
+	}
 end }
 TweenInfo = { new = function() return {} end }
 Region3 = { new = function(a, b) return { min = a, max = b } end }
@@ -207,6 +218,9 @@ function Methods.SetNetworkOwner() end
 function Methods.SetStateEnabled() end
 function Methods.TakeDamage(s, n) s.Health = math.max(0, s.Health - n); if s.Health == 0 then s.Died:Fire() end end
 function Methods.MoveTo(s, point) s.goal = point end
+function Methods.GetPlayerByUserId(_,id)
+	for _,p in SIM.players do if p.UserId==id then return p end end
+end
 function Methods.GetPlayers(s) return table.clone(SIM.players) end
 function Methods.GetChildren(s) return table.clone(rawget(s, "children")) end
 function Methods.GetNetworkPing() return 0.05 end
@@ -226,6 +240,7 @@ function Methods.LoadAnimation() local t = Instance.new("AnimationTrack"); t.Len
 
 Instance = { new = function(class)
 	local o = setmetatable({ props = { ClassName = class, Name = class }, children = {}, attributes = {} }, Meta)
+	if class=="ScreenGui" or class=="Frame" or class=="ScrollingFrame" then o.AbsoluteSize=Vector2.new(844,390) end
 	if PARTS[class] then o.CFrame = CFrame.identity; o.Size = Vector3.one; o.CanQuery = true; o.CanCollide = true; o.Transparency = 0; o.Color = Color3.new(); o.Material = Enum.Material.Plastic end
 	if class == "Humanoid" then o.Health = 100; o.MaxHealth = 100; o.WalkSpeed = 16; o.HipHeight = 2; o.Died = signal() end
 	o.Destroying = signal()
@@ -244,7 +259,7 @@ workspace.ChildAdded = signal()
 -- Flat ground at y = 0 for straight-down rays; nothing else is solid.
 SIM.raycast = function(_, origin, direction)
 	if direction.X == 0 and direction.Z == 0 and direction.Y < 0 and origin.Y + direction.Y <= 0 then
-		return { Position = Vector3.new(origin.X, 0, origin.Z), Instance = workspace }
+		return { Position = Vector3.new(origin.X, 0, origin.Z), Normal = Vector3.yAxis, Instance = workspace }
 	end
 	return nil
 end
@@ -281,18 +296,20 @@ service("PhysicsService").RegisterCollisionGroup = function(_, name) SIM.groups 
 service("PhysicsService").CollisionGroupSetCollidable = function(_, a, b, v) SIM.groups[a][b] = v end
 service("Players").PlayerAdded = signal()
 service("Players").PlayerRemoving = signal()
-service("CollectionService").AddTag = function() end
+function Methods.AddTag(o,tag) service("CollectionService"):AddTag(o,tag) end
 service("CollectionService").RemoveTag = function() end
 service("PathfindingService").CreatePath = function()
 	local path = { Status = Enum.PathStatus.Success }
 	function path.ComputeAsync(_, a, b) path.points = { { Position = a }, { Position = b } } end
 	function path.GetWaypoints() return path.points end
+	function path.Destroy() path.points = nil end
 	return path
 end
 local tagged = {}
 service("CollectionService").AddTag = function(_, o, tag) tagged[tag] = tagged[tag] or {}; tagged[tag][o] = true end
 service("CollectionService").RemoveTag = function(_, o, tag) if tagged[tag] then tagged[tag][o] = nil end end
 service("CollectionService").GetInstanceAddedSignal = function() return signal() end
+service("CollectionService").GetInstanceRemovedSignal = function() return signal() end
 service("CollectionService").HasTag = function(_, o, tag) return tagged[tag] ~= nil and tagged[tag][o] == true end
 service("CollectionService").GetTagged = function(_, tag) local out = {}; for o in tagged[tag] or {} do table.insert(out, o) end return out end
 local run = service("RunService")
@@ -304,6 +321,7 @@ service("Players").GetPlayerFromCharacter = function(_, m) for _, p in SIM.playe
 local uis = service("UserInputService")
 uis.InputBegan, uis.InputEnded, uis.TouchEnabled = signal(), signal(), true
 uis.InputChanged = signal()
+uis.WindowFocusReleased = signal()
 uis.GetFocusedTextBox = function() return nil end
 service("TweenService").Create = function(_, object, _, goals)
 	local t = { Completed = signal() }
@@ -315,7 +333,7 @@ service("TweenService").GetValue = function(_, t) return t end
 service("Debris").AddItem = function(_, o, life) task.delay(life, function() o:Destroy() end) end
 service("ContentProvider").PreloadAsync = function() end
 workspace.Blockcast = function() return nil end
-workspace.CurrentCamera = {
+workspace.CurrentCamera = {children={}, CameraType=Enum.CameraType.Custom,
 	CFrame = CFrame.identity, FieldOfView = 70, ViewportSize = { X = 844, Y = 390 },
 	GetPropertyChangedSignal = function() return signal() end,
 	ViewportPointToRay = function() return { Origin = Vector3.zero, Direction = Vector3.new(0, 0, -1) } end,

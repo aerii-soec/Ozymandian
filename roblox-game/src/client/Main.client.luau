@@ -35,12 +35,15 @@ local DesolationBossFX = require(Controllers.FX.DesolationBossFX)
 
 -- Init builds state and instances in dependency order; Start connects. Teardown runs in reverse.
 local FirstSteps = require(Controllers.UI.FirstSteps)
+local CharacterSelect = require(Controllers.UI.CharacterSelect)
+local ScopeController=require(Controllers.ScopeController)
 local order = {
+	ScopeController,
 	SoundController, CameraController, HudController, ProfileController, InventoryController, MenuController,
 	InteractionController, VFXSoundController, CharacterController, AnimationController, InputController,
 	WeatherClientController, BiomeClientController, LockOnController, DiscoveryController, MobileHUDController, CinematicController,
 	LoreController, DialogueUIController, ItemInspectUI, CreditsRollUI, EndingController, CompassController, WorldMapController, FieldBossController,
-	BossHUDController, DesolationBossFX, FirstSteps,
+	BossHUDController, DesolationBossFX, FirstSteps, CharacterSelect,
 }
 
 for _, controller in order do

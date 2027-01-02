@@ -32,28 +32,16 @@ local sites: { Site } = {
 WorldConfig.Sites = sites
 
 -- Circles of level sand: { x, z, radius }. Dunes rise over `blend` studs outside them.
-WorldConfig.Blend = 50
+WorldConfig.Blend = 23
 function WorldConfig.flats(): { { number } }
 	local list = {
-		{ 0, 0, 48 },
-		{ WorldConfig.Arena.x, WorldConfig.Arena.z, WorldConfig.Arena.radius + 20 },
+		{0,0,41},{-20,-50,18},{-206,-12,19},{-221,128,20},{194,252,20},
+		{-16,279,21},{-440,-38,19},{180,-70,19},{0,-212,32},
+		{381,221,30},{349,327,30},{112,-359,26},{-82,-340,26},{211,-415,22},
+		{-173,-428,24},{-296,-148,26},{-312,216,30},{-402,203,18},{350,-60,18},
 	}
-	for _, site in sites do
-		table.insert(list, { site.x, site.z, 42 })
-	end
-	for _, arena in WorldConfig.BossArenas do
-		table.insert(list, { arena.x, arena.z, arena.radius + 16 })
-	end
-	-- The Sunken Throne and the three lesser boss courts.
-	table.insert(list, { 0, -212, 44 })
-	table.insert(list, { 120, 262, 34 })
-	table.insert(list, { -185, 188, 32 })
-	table.insert(list, { 222, -178, 32 })
-	-- Level ground around the four outer monoliths.
-	table.insert(list, { -640, 0, 40 })
-	table.insert(list, { 640, 0, 40 })
-	table.insert(list, { 0, 640, 40 })
-	table.insert(list, { 0, -640, 40 })
+	for _,site in sites do table.insert(list,{site.x,site.z,24}) end
+	for _,arena in WorldConfig.BossArenas do table.insert(list,{arena.x,arena.z,arena.radius+12}) end
 	return list
 end
 

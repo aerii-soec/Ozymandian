@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Release = require(Shared.Config.ReleaseContent)
 local Regions = require(Shared.Data.RegionDatabase)
 local DuneMath = require(Shared.World.DuneMath)
 local SpatialMath = require(Shared.World.SpatialMath)
@@ -43,6 +44,7 @@ end
 
 local function buildVolumes(folder: Folder)
 	for _, region in Regions.List do
+		if not Release.region(region.id) then continue end
 		local width, depth = region.maxX - region.minX, region.maxZ - region.minZ
 		local volume = part(folder, region.volumeName, Vector3.new(width, 400, depth),
 			CFrame.new(region.minX + width / 2, 100, region.minZ + depth / 2), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
@@ -67,17 +69,17 @@ end
 
 function BiomeService.regionAt(x: number, z: number, previous: string?): string
 	for _, region in Regions.List do
-		if region.id ~= previous and contains(region.id, x, z, if previous then BORDER else 0) then
+		if Release.region(region.id) and region.id ~= previous and contains(region.id, x, z, if previous then BORDER else 0) then
 			return region.id
 		end
 	end
-	return previous or Regions.Default
+	return if previous and Release.region(previous) then previous else Regions.Default
 end
 
 -- A handful of silhouettes so each region reads from a distance.
 local function landmarks(folder: Folder)
 	for index, region in Regions.List do
-		if region.id == Regions.Default then
+		if not Release.region(region.id) or region.id == Regions.Default then
 			continue
 		end
 		local random = SpatialMath.random(index * 911)
