@@ -262,7 +262,7 @@ local function footIK(self: Rig): (number, number, number)
 	local params = self.params
 	local soleY = self.root.Position.Y - self.root.Size.Y / 2 - self.humanoid.HipHeight
 	local function offset(side: number): number
-		local origin = self.root.CFrame * CFrame.new(side * 0.5, 0, 0)
+		local origin = self.root.CFrame * CFrame.new(side * self.root.Size.X * .25, 0, 0)
 		local hit = workspace:Raycast(origin.Position, Vector3.new(0, -(self.humanoid.HipHeight + 3), 0), params)
 		return if hit then math.clamp(hit.Position.Y - soleY, -0.8, 0.8) else 0
 	end
@@ -434,7 +434,9 @@ function Animator.update(self: Rig, dt: number, view: View)
 	self.run+=(math.clamp((speed-13)/14,0,1)-self.run)*damp(9,dt)
 	self.speed+=(math.min(speed,32)-self.speed)*damp(11,dt)
 	self.brake+=(math.clamp(self.speed-speed,-8,10)-self.brake)*damp(17,dt)
-	self.phase=(self.phase+dt*self.speed*math.pi*2/(12+5*self.run)*(1-self.air))%(math.pi*2)
+	-- Follow the loaded avatar's leg length, including scaling after spawn.
+	local legLength = if self.r6 then 2 else math.clamp(self.humanoid.HipHeight,1.4,2.9)
+	self.phase=(self.phase+dt*self.speed*math.pi*2/((12+5*self.run)*legLength*.5)*(1-self.air))%(math.pi*2)
 	local yaw = math.atan2(-root.CFrame.LookVector.X, -root.CFrame.LookVector.Z)
 	local turn = math.atan2(math.sin(yaw - self.lastYaw), math.cos(yaw - self.lastYaw)) / math.max(dt, 1 / 240)
 	self.lastYaw = yaw
@@ -468,7 +470,6 @@ function Animator.update(self: Rig, dt: number, view: View)
 	else
 		self.feet = self.feet:Lerp(Vector3.zero, damp(10,dt))
 	end
-	local legLength = 2
 	for _, side in { { "R" :: any, self.feet.Y :: any }, { "L" :: any, self.feet.Z :: any } } do
 		local prefix, lift = (side[1] :: any) :: string, (side[2] :: any) :: number
 		if lift > 0.02 then
@@ -505,7 +506,9 @@ function Animator.update(self: Rig, dt: number, view: View)
 	end
 	self.drop += (dropTarget + self.feet.X - self.drop) * damp(18,dt)
 	local committed=view.state=="Attack" or view.state=="Casting"
-	local rate=if committed then 47 elseif view.state=="Stagger" or view.state=="Parry" then 32 else 19
+	-- Preserve authored attack timing. Let shoulders settle before the hands in travel.
+	local rate=if committed then 47 elseif view.state=="Stagger" or view.state=="Parry" then 32
+		elseif view.state=="Free" then 13+5*self.pace else 19
 	for name, joint in self.joints do
 		local lag = if name=="RWrist" or name=="LWrist" then .72 elseif name=="RElbow" or name=="LElbow" then .87 else 1
 		local value = (self.current[name] or Vector3.zero):Lerp(target[name] or Vector3.zero,damp(rate*lag,dt))

@@ -115,6 +115,8 @@ function Motion.move(p:Pose, family:string?, phase:number, time:number, pace:num
 	end
 	local breath=math.sin(time*1.91)+.24*math.sin(time*3.17+.9)
 	local swing=math.sin(phase)*pace
+	local follow=math.sin(phase-.48)*pace
+	local trail=math.sin(phase-.82)*pace
 	local shift=math.cos(phase)*pace
 	local idle=(1-pace)*body
 	local stride=body*(1-air)
@@ -125,10 +127,15 @@ function Motion.move(p:Pose, family:string?, phase:number, time:number, pace:num
 	add("Neck",v(-breath*idle+7*lift+run*3*body,turn*.55*body+4*swing*stride,-drift))
 	add("RShoulder",v(6*swing*stride+1.6*breath*idle,turn*.2*body,1.4*drift))
 	add("LShoulder",v(-8*swing*stride-2*breath*idle,0,-2*drift))
-	add("RElbow",v((6+run*22)*body,0,0))
-	add("LElbow",v((3+run*28)*body,0,0))
-	add("RWrist",v((2*breath+turn*.53)*body,0,3*shift*stride))
-	if family=="Bow" then
+	-- Arm swing travels from the shoulder through the elbow to the wrist.
+	add("RElbow",v((6+run*22)*body+4*follow*stride,0,0))
+	add("LElbow",v((6+run*25)*body-5*follow*stride,0,0))
+	add("RWrist",v((2*breath+turn*.53)*body-3*trail*stride,0,3*shift*stride))
+	add("LWrist",v(-1.4*breath*idle+4*trail*stride,0,-2*shift*stride))
+	if not family then
+		-- Resting or unarmed. Release the weapon-ready shoulder.
+		add("RShoulder",v(-2*drift,0,2*idle))
+	elseif family=="Bow" then
 		add("RShoulder",v(15,0,28)*body)
 		add("RWrist",v(-11,0,9)*body)
 	elseif family=="Staff" or family=="Spear" then
@@ -144,7 +151,7 @@ function Motion.move(p:Pose, family:string?, phase:number, time:number, pace:num
 	end
 	for _,s in {-1,1} do
 		local k=if s==1 then "R" else "L"
-		local pass=math.max(0,shift*s)*stride
+		local pass=math.max(0,shift*s)^2*stride
 		local bend=lift*35+pass*(9+9*run)
 		add(k.."Hip",v(bend*.55,side*6*stride,s*(lift*5+side*swing*5*stride)))
 		add(k.."Knee",v(-bend,0,0))
@@ -158,6 +165,6 @@ function Motion.move(p:Pose, family:string?, phase:number, time:number, pace:num
 	add("LKnee",v(-24-20*rising,0,0)*leap)
 	add("LShoulder",v(13+18*rising,0,-44+19*rising)*leap)
 	add("RShoulder",v(-13,0,28-9*rising)*leap)
-	return -.25*lift-.04*math.abs(swing)*stride
+	return -.25*lift-.04*swing*swing*stride+.012*breath*idle*(1-air)
 end
 return Motion

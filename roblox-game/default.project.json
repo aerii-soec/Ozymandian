@@ -91,6 +91,7 @@
         }
       },
       "$properties": {
+        "GameSettingsAvatar": "R15",
         "DevTouchMovementMode": "DynamicThumbstick"
       }
     },
