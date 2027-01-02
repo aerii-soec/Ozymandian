@@ -196,3 +196,11 @@ Source checkpoint fefa6c7 replaces the old opening with nine 3D scenes timed to 
 Applied cinematic-director and asset-integrity from the supplied phase skills, AIbreakers roblox-cinematic-director, roblox-rig-analyzer, roblox-motion-synthesis and roblox-animation-polish, plus repository roblox-advanced-animation and roblox-advanced-combat-vfx. This revision uses procedural art, subtitles and existing effects. No uploaded assets or Blender export.
 
 Rojo packaged roblox-game/build/Ozymandian Latest.rbxlx locally (exit 0). Automated tests and Studio playback **NOT RUN** at the owner's request. Camera framing, character fit, lighting restoration, skip and device performance remain unverified. 19K stays paused and 19L remains open. No publish or merge.
+
+### R6 cast and silent opening
+
+Local checkpoints d3dd0f9, 385158b and 2de8e50. Removed opening sound markers, suppressed pooled effects and biome sound during playback, and removed the fallback murmur for unrecorded dialogue. The owner will supply audio later. The opening retains nine shots and 82 seconds.
+
+Ozymandias uses the shared Roblox R6 skeleton at 1.5 scale in both appearances, with head-mounted regalia, articulated arms, armor and a moving cape. Pilgrims, witnesses, citizens, the sentry, Traveller, Mika, Kaelen, Vael, Maiden and her projection use the same skeleton. The playable avatar, stone monument, legacy combat Colossus and save schema are unchanged. Quest prompts now use the torso and retain their interaction IDs.
+
+Used the supplied AIbreakers roblox-rig-analyzer and roblox-animation-polish guidance. Packaged build/Ozymandian Latest.rbxlx locally with Rojo (exit 0). Automated tests and Studio checks **NOT RUN** at the owner's request. See the [manual checklist](roblox-game/PHASE19_REVIEW.md#opening-storyboard-review) for audio, R6 posing and dialogue. No publish or merge.

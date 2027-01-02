@@ -791,6 +791,140 @@ return Animator
           </Item>
           <Item class="ModuleScript" referent="9">
             <Properties>
+              <string name="Name">R6Actor</string>
+              <string name="Source"><![CDATA[-- Classic Roblox R6 skeleton. Built locally so cut changes need neither an
+-- avatar service request nor an asset download. Origin is the ground underfoot.
+local C,R,v=CFrame.new,CFrame.Angles,Vector3.new
+local pi=math.pi
+local skin=Color3.fromRGB(184,132,93)
+local ink=Color3.fromRGB(36,27,29)
+local axial=R(-pi/2,0,pi)
+local Actor={}
+Actor.__index=Actor
+
+local function piece(model,name,size,frame,tone,material)
+	local p=Instance.new("Part")
+	p.Name=name
+	p.Size=size
+	p.CFrame=frame
+	p.Color=tone
+	p.Material=material or Enum.Material.SmoothPlastic
+	p.TopSurface,p.BottomSurface=Enum.SurfaceType.Smooth,Enum.SurfaceType.Smooth
+	p.CanCollide=false
+	p.CanTouch,p.CanQuery=false,false
+	p.Massless=true
+	p.Parent=model
+	return p
+end
+
+local function joint(parent,child,name,a,b,basis)
+	local motor=Instance.new("Motor6D")
+	motor.Name=name
+	motor.C0,motor.C1=a*basis,b*basis
+	motor.Part0,motor.Part1=parent,child
+	child.CFrame=parent.CFrame*a*b:Inverse()
+	motor.Parent=parent
+	return motor
+end
+
+-- Garments and props are rigid attachments. Leave the six body motors free.
+function Actor:wear(limb,name,offset,size,color,material)
+	local localFrame=C(offset.Position*self.scale)*offset.Rotation
+	local p=piece(self.model,name,size*self.scale,limb.CFrame*localFrame,color,material)
+	local weld=Instance.new("Weld")
+	weld.Name=name.."Mount"
+	weld.C0=localFrame
+	weld.Part0,weld.Part1=limb,p
+	weld.Parent=p
+	return p
+end
+
+function Actor.new(name,ground,k,coat,trousers,face)
+	local model=Instance.new("Model")
+	model.Name=name
+	local function body(label,size,tone)
+		return piece(model,label,size*k,ground,tone)
+	end
+	local root=body("HumanoidRootPart",v(2,2,1),coat)
+	root.Transparency=1
+	root.Anchored=true
+	root.Massless=false
+	root.CFrame=ground*C(0,3*k,0)
+	model.PrimaryPart=root
+	local torso=body("Torso",v(2,2,1),coat)
+	local head=body("Head",v(2,1,1),face or skin)
+	local mesh=Instance.new("SpecialMesh")
+	mesh.MeshType=Enum.MeshType.Head
+	mesh.Scale=v(1.25,1.25,1.25)
+	mesh.Parent=head
+	local self=setmetatable({model=model,scale=k,root=root,torso=torso,head=head,
+		arms={},legs={},shoulders={},hips={},basis={}},Actor)
+	self.spine=joint(root,torso,"RootJoint",C(),C(),axial)
+	self.neck=joint(torso,head,"Neck",C(0,k,0),C(0,-.5*k,0),axial)
+	for side=-1,1,2 do
+		local prefix=if side<0 then "Left " else "Right "
+		local arm=body(prefix.."Arm",v(1,2,1),coat)
+		local leg=body(prefix.."Leg",v(1,2,1),trousers)
+		local basis=R(0,side*pi/2,0)
+		self.arms[side],self.legs[side],self.basis[side]=arm,leg,basis
+		self.shoulders[side]=joint(torso,arm,prefix.."Shoulder",C(k*side,.5*k,0),C(-.5*k*side,.5*k,0),basis)
+		self.hips[side]=joint(torso,leg,prefix.."Hip",C(k*side,-k,0),C(.5*k*side,k,0),basis)
+	end
+	local humanoid=Instance.new("Humanoid")
+	if humanoid.RigType~=Enum.HumanoidRigType.R6 then humanoid.RigType=Enum.HumanoidRigType.R6 end
+	humanoid.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
+	humanoid.HealthDisplayType=Enum.HumanoidHealthDisplayType.AlwaysOff
+	humanoid.BreakJointsOnDeath=false
+	humanoid.AutoRotate=false
+	humanoid.EvaluateStateMachine=false
+	humanoid.Parent=model
+	return self
+end
+
+function Actor:look(pitch,yaw,roll)
+	self.neck.C0=C(0,self.scale,0)*R(pitch,yaw,roll)*axial
+end
+
+function Actor:arm(side,lift,spread)
+	self.shoulders[side].C0=C(self.scale*side,.5*self.scale,0)*R(lift,0,side*spread)*self.basis[side]
+end
+
+-- Pivot the upper body at the waist. Counter-rotate the hips so that
+-- worshippers keep their shins on the steps and standing actors stay planted.
+function Actor:pose(bow,kneel,stride)
+	local k=self.scale
+	local hipY=if kneel then .52 else 2
+	self.spine.C0=C(0,(hipY-3)*k,0)*R(-bow,0,0)*C(0,k,0)*axial
+	for side=-1,1,2 do
+		local swing=if kneel then -pi/2 else side*stride
+		self.hips[side].C0=C(k*side,-k,0)*R(bow+swing,0,0)*self.basis[side]
+	end
+end
+
+function Actor:features()
+	for side=-1,1,2 do
+		self:wear(self.head,"Eye",C(.21*side,.06,-.586),v(.078,.156,.045),ink)
+	end
+	self:wear(self.head,"Mouth",C(0,-.21,-.607),v(.24,.044,.045),ink)
+end
+
+function Actor:uniform(accent)
+	self:wear(self.torso,"Sash",C(0,-.61,0),v(2.06,.28,1.07),accent,Enum.Material.Fabric)
+	self:wear(self.torso,"Clasp",C(0,-.61,-.57)*R(0,0,pi/4),v(.32,.32,.09),ink,Enum.Material.Metal)
+	for side=-1,1,2 do
+		local arm=self.arms[side]
+		self:wear(arm,"Cuff",C(0,-.48,0),v(1.04,.19,1.04),accent,Enum.Material.Metal)
+		self:wear(arm,"Hand",C(0,-.81,0),v(1.01,.39,1.01),self.head.Color)
+		self:wear(self.legs[side],"Boot",C(0,-.69,-.035),v(1,.63,1.09),ink,Enum.Material.Fabric)
+	end
+end
+
+return Actor
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="10">
+            <Properties>
               <string name="Name">WeaponBuilder</string>
               <string name="Source"><![CDATA[--!strict
 -- Builds weapons, shields and training dummies from native instances (carried over from the FIX place).
@@ -1132,12 +1266,88 @@ return Builder
 ]]></string>
             </Properties>
           </Item>
+          <Item class="ModuleScript" referent="11">
+            <Properties>
+              <string name="Name">WitnessRig</string>
+              <string name="Source"><![CDATA[-- Costume catalogue for the five non-combat witnesses. The quest services
+-- retain ownership of placement, dialogue registration and story state.
+local Actor=require(script.Parent.R6Actor)
+local C,R,v,rgb=CFrame.new,CFrame.Angles,Vector3.new,Color3.fromRGB
+local metal,cloth,wood=Enum.Material.Metal,Enum.Material.Fabric,Enum.Material.Wood
+local dark=rgb(43,33,34)
+local Witness={}
+
+function Witness.make(id,name,ground,coat,accent)
+	local scale=if id=="Kaelen" then 1.15 elseif id=="Vael" then .91 else 1
+	local a=Actor.new(name,ground,scale,coat,coat:Lerp(dark,.47))
+	a:features()
+	a:uniform(accent)
+	local head,torso=a.head,a.torso
+	local function wear(limb,label,frame,size,tone,material)
+		return a:wear(limb,label,frame,size,tone,material or cloth)
+	end
+	-- Keep the pole attached to the hand. Only the torso is a talk target.
+	local function pole(side,label,height,color)
+		local lift=.36
+		a:arm(side,lift,.035)
+		local grip=C(0,-.78,-.47)*R(-lift,0,-side*.035)
+		local arm=a.arms[side]
+		wear(arm,label,grip*C(0,height/2-2.45,0),v(.145,height,.145),color,wood)
+		return arm,grip*C(0,height-2.45,0)
+	end
+	if id=="Mika" then
+		wear(head,"Hood",C(0,.52,.11),v(1.45,.83,1.34),coat)
+		wear(head,"Blindfold",C(0,.04,-.05),v(1.41,.25,1.28),rgb(27,23,46))
+		local arm,tip=pole(1,"Staff",5.4,accent)
+		wear(arm,"Star",tip*R(0,0,math.pi/4),v(.43,.43,.25),accent,Enum.Material.Neon)
+		for side=-1,1,2 do
+			wear(torso,"Stole",C(.68*side,.09,-.55),v(.26,1.81,.1),accent)
+		end
+	elseif id=="Kaelen" then
+		local arm,tip=pole(-1,"Halberd",6.5,dark)
+		wear(arm,"Axe",tip*C(-.28,-.52,0)*R(0,0,.28),v(.72,.93,.17),accent,metal)
+		wear(arm,"Spear",tip*R(0,0,math.pi/4),v(.44,.44,.15),accent,metal)
+		wear(head,"Helm",C(0,.45,0),v(1.49,.55,1.46),dark,metal)
+		wear(head,"Visor",C(0,.23,-.11),v(1.54,.15,1.43),accent,metal)
+		for side=-1,1,2 do
+			wear(a.arms[side],"Pauldron",C(0,.78,0),v(1.19,.61,1.32),accent,metal)
+			wear(head,"Cheek guard",C(.65*side,-.11,0),v(.2,.86,1.21),dark,metal)
+		end
+	elseif id=="Vael" then
+		wear(torso,"Pack",C(0,.12,1.02),v(1.94,2.31,1.05),rgb(87,54,33),wood)
+		wear(head,"Headwrap",C(0,.41,0),v(1.45,.6,1.37),coat)
+		wear(head,"Scarf",C(0,-.34,0),v(1.46,.54,1.37),dark)
+		for side=-1,1,2 do
+			wear(torso,"Strap",C(.68*side,.15,-.53),v(.17,1.86,.11),dark)
+			wear(torso,"Buckle",C(.68*side,.05,-.62),v(.25,.21,.06),accent,metal)
+		end
+	elseif id=="Maiden" then
+		wear(head,"Veil",C(0,-.38,.63),v(1.53,2.17,.2),coat)
+		wear(head,"Circlet",C(0,.35,0),v(1.39,.22,1.36),accent,metal)
+		for j=1,16 do
+			local angle=math.pi*j/8
+			wear(head,"Halo",C(0,.23,.89)*R(0,0,angle)*C(0,1.03,0),v(.42,.064,.065),accent,Enum.Material.Neon)
+		end
+	else
+		wear(head,"Hood",C(0,.35,.12),v(1.48,.85,1.51),coat)
+		wear(torso,"Scarf",C(0,.88,0),v(2.19,.44,1.24),accent)
+		wear(torso,"Satchel",C(.72,-.76,-.7),v(.77,.76,.4),dark)
+		wear(torso,"Map case",C(0,0,.81)*R(0,0,.72),v(.42,3,.42),accent,wood)
+	end
+	a.torso.CanQuery=true
+	return a.model,a.torso
+end
+
+return Witness
+]]></string>
+            </Properties>
+          </Item>
         </Item>
-        <Item class="Folder" referent="10">
+        <Item class="Folder" referent="12">
           <Properties>
             <string name="Name">Combat</string>
           </Properties>
-          <Item class="ModuleScript" referent="11">
+          <Item class="ModuleScript" referent="13">
             <Properties>
               <string name="Name">CharacterStateMachine</string>
               <string name="Source"><![CDATA[--!strict
@@ -1579,7 +1789,7 @@ return SM
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="12">
+          <Item class="ModuleScript" referent="14">
             <Properties>
               <string name="Name">Geometry</string>
               <string name="Source"><![CDATA[--!strict
@@ -1617,7 +1827,7 @@ return Geometry
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="13">
+          <Item class="ModuleScript" referent="15">
             <Properties>
               <string name="Name">HitboxService</string>
               <string name="Source"><![CDATA[--!strict
@@ -1770,11 +1980,11 @@ return HitboxService
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="14">
+        <Item class="Folder" referent="16">
           <Properties>
             <string name="Name">Config</string>
           </Properties>
-          <Item class="ModuleScript" referent="15">
+          <Item class="ModuleScript" referent="17">
             <Properties>
               <string name="Name">AssetIds</string>
               <string name="Source"><![CDATA[--!strict
@@ -1877,7 +2087,7 @@ return Assets
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="16">
+          <Item class="ModuleScript" referent="18">
             <Properties>
               <string name="Name">BossConfig</string>
               <string name="Source"><![CDATA[--!strict
@@ -1997,7 +2207,7 @@ return Boss
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="17">
+          <Item class="ModuleScript" referent="19">
             <Properties>
               <string name="Name">ChapterSound</string>
               <string name="Source"><![CDATA[-- Placeholder mix: wind pitch, ambient gain and entry cue. Empty score keys are intentionally silent.
@@ -2024,7 +2234,7 @@ return ChapterSound
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="18">
+          <Item class="ModuleScript" referent="20">
             <Properties>
               <string name="Name">CombatConfig</string>
               <string name="Source"><![CDATA[--!strict
@@ -2140,7 +2350,7 @@ return Config
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="19">
+          <Item class="ModuleScript" referent="21">
             <Properties>
               <string name="Name">CombatPresentation</string>
               <string name="Source"><![CDATA[--!strict
@@ -2199,7 +2409,7 @@ return Presentation
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="20">
+          <Item class="ModuleScript" referent="22">
             <Properties>
               <string name="Name">Districts</string>
               <string name="Source"><![CDATA[--!strict
@@ -2232,7 +2442,7 @@ return Districts
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="21">
+          <Item class="ModuleScript" referent="23">
             <Properties>
               <string name="Name">EquipLoadConfig</string>
               <string name="Source"><![CDATA[--!strict
@@ -2286,7 +2496,7 @@ return EquipLoadConfig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="22">
+          <Item class="ModuleScript" referent="24">
             <Properties>
               <string name="Name">ItemCatalog</string>
               <string name="Source"><![CDATA[--!strict
@@ -2341,7 +2551,7 @@ return ItemCatalog
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="23">
+          <Item class="ModuleScript" referent="25">
             <Properties>
               <string name="Name">ProgressionConfig</string>
               <string name="Source"><![CDATA[--!strict
@@ -2387,7 +2597,7 @@ return ProgressionConfig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="24">
+          <Item class="ModuleScript" referent="26">
             <Properties>
               <string name="Name">ReleaseContent</string>
               <string name="Source"><![CDATA[--!strict
@@ -2445,7 +2655,7 @@ return table.freeze(Release)
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="25">
+          <Item class="ModuleScript" referent="27">
             <Properties>
               <string name="Name">StoryConfig</string>
               <string name="Source"><![CDATA[--!strict
@@ -2546,7 +2756,7 @@ return StoryConfig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="26">
+          <Item class="ModuleScript" referent="28">
             <Properties>
               <string name="Name">WorldConfig</string>
               <string name="Source"><![CDATA[--!strict
@@ -2622,7 +2832,7 @@ return WorldConfig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="27">
+          <Item class="ModuleScript" referent="29">
             <Properties>
               <string name="Name">WorldObjectConfig</string>
               <string name="Source"><![CDATA[--!strict
@@ -2679,11 +2889,11 @@ return WorldObjectConfig
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="28">
+        <Item class="Folder" referent="30">
           <Properties>
             <string name="Name">Data</string>
           </Properties>
-          <Item class="ModuleScript" referent="29">
+          <Item class="ModuleScript" referent="31">
             <Properties>
               <string name="Name">Avatars</string>
               <string name="Source"><![CDATA[--!strict
@@ -2708,7 +2918,7 @@ return Avatars
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="30">
+          <Item class="ModuleScript" referent="32">
             <Properties>
               <string name="Name">BiomeDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2847,7 +3057,7 @@ return BiomeDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="31">
+          <Item class="ModuleScript" referent="33">
             <Properties>
               <string name="Name">BossDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -2969,7 +3179,7 @@ return BossDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="32">
+          <Item class="ModuleScript" referent="34">
             <Properties>
               <string name="Name">ClassDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -3000,7 +3210,7 @@ return Classes
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="33">
+          <Item class="ModuleScript" referent="35">
             <Properties>
               <string name="Name">Echoes</string>
               <string name="Source"><![CDATA[-- Stable names tie two halves of a public record to a personal discovery.
@@ -3017,7 +3227,7 @@ return {
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="34">
+          <Item class="ModuleScript" referent="36">
             <Properties>
               <string name="Name">EndingCutscenes</string>
               <string name="Source"><![CDATA[--!strict
@@ -3180,7 +3390,7 @@ return EndingCutscenes
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="35">
+          <Item class="ModuleScript" referent="37">
             <Properties>
               <string name="Name">FieldBossDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -3304,7 +3514,7 @@ return FieldBossDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="36">
+          <Item class="ModuleScript" referent="38">
             <Properties>
               <string name="Name">Films</string>
               <string name="Source"><![CDATA[-- seconds, camera start, end, subject, narration, marker, title
@@ -3340,53 +3550,50 @@ return {
 		{4,v(-5,8,14),v(-7,10,24),v(0,5,0),nil,"Victory","CHAPTER I COMPLETE",true},
 	},
 	-- Opening rows keep the duration in position one. The camera rail and aim
-	-- move independently. Subtitle and sound markers are seconds from the cut.
+	-- move independently. Subtitle markers are seconds from the cut.
 	Opening = {
 		{5, set="bell", lens=42,
 			rail={v(-4,7,17),v(-3,7,15),v(-1,8.4,12),v(.6,9,11)},
 			aim={v(-.7,10,0),v(-.85,10.1,0)},
-			lines={{.5,"There was an age when kings feared death."}}, cues={{.15,"Chime",.53},{2.5,"Whisper",.54}}},
+			lines={{.5,"There was an age when kings feared death."}}},
 		{11, set="capital", lens=48,
 			rail={v(-15,28,52),v(-11,34,43),v(-4,36,29),v(2,33,15)},
 			aim={v(0,22,-38),v(1,27,-62)},
-			lines={{2.7,"But one king feared something greater."}},cues={{.6,"Discover",.64},{6.8,"Chime",.75}}},
+			lines={{2.7,"But one king feared something greater."}}},
 		{7, set="balcony", lens=39,
 			rail={v(-4,2.4,13),v(-2.5,2.9,12),v(1.5,4.4,9),v(3,5,8.3)},
 			aim={v(0,5.6,0),v(0,6.6,0)},
-			lines={{2.45,"To be forgotten."}},cues={{1,"StoneDraw",.56}}},
+			lines={{2.45,"To be forgotten."}}},
 		{14, set="oath", lens=54,
 			rail={v(-3,3.2,25),v(-2,3.2,21),v(1.3,4,18),v(1,5,17)},
 			aim={v(0,7,-7),v(0,11,-8)},
-			lines={{.3,"He raised monuments taller than mountains."},{4.4,"Bound the memories of his people to stone."},{9.25,"And commanded eternity itself to kneel."}},
-			cues={{.4,"Murmur",.6},{3,"Inscribe",.67},{6.1,"Chime",.75},{10.5,"Windup",.53},{13.35,"SandRumble",.62}}},
+			lines={{.3,"He raised monuments taller than mountains."},{4.4,"Bound the memories of his people to stone."},{9.25,"And commanded eternity itself to kneel."}}},
 		{10, set="fracture", lens=59,
 			rail={v(-3,4,27),v(0,3,23),v(1,2,21),v(2,2.4,18)},
 			aim={v(0,12,-38),v(0,17,-42)},
-			lines={{.45,"The heavens answered."},{5.5,"Not with salvation, but silence."}},
-			cues={{.8,"GuardBreak",.66},{2,"StoneHit",.6},{3.62,"SentrySlam",.75},{4.43,"Crumble",.8}}},
+			lines={{.45,"The heavens answered."},{5.5,"Not with salvation, but silence."}}},
 		{11, set="silence", lens=46,
 			rail={v(-10,6,26),v(-7,5,26),v(-1,3.5,22),v(1,3,19)},
 			aim={v(-9,8,-15),v(0,5,-6)},
-			lines={{.75,"Kingdoms fell. Names vanished."},{5.1,"The dead forgot why they had lived."}},cues={{6.2,"Whisper",.44}}},
+			lines={{.75,"Kingdoms fell. Names vanished."},{5.1,"The dead forgot why they had lived."}}},
 		{12, set="tomb", lens=48,
 			rail={v(-9,9,-12),v(-7,8,-8),v(-5,6,-5),v(-4.4,4.5,-4.9)},
 			aim={v(0,1.8,2),v(0,2.65,.23)},
-			lines={{.65,"Yet beneath the ruins of his ambition, something stirs."},{6.15,"One whose name the Covenant could not keep."}},
-			cues={{.5,"Inscribe",.59},{5.4,"Chime",.68},{8.76,"BodyThud",.47}}},
+			lines={{.65,"Yet beneath the ruins of his ambition, something stirs."},{6.15,"One whose name the Covenant could not keep."}}},
 		{7, set="name", lens=51,
 			rail={v(0,1.8,6.1),v(0,2.4,7.4),v(0,3,9.7),v(0,3.15,11)},
 			aim={v(0,4.2,-1),v(0,7.1,-6)},
-			lines={{.94,"Rise, Unremembered."}},cues={{.55,"Discover",.72},{2.4,"Title",.65}}},
+			lines={{.94,"Rise, Unremembered."}}},
 		{5, set="road", lens=55,
 			rail={v(0,2.6,7),v(0,3.5,8),v(0,5,10),v(0,5.6,10.5)},
 			aim={v(0,4.9,-4),v(0,4.6,-5)},
-			lines={{.16,"And behold what remains of eternity."}},cues={{.45,"Whisper",.64}}},
+			lines={{.16,"And behold what remains of eternity."}}},
 	},
 }
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="37">
+          <Item class="ModuleScript" referent="39">
             <Properties>
               <string name="Name">Hostiles</string>
               <string name="Source"><![CDATA[--!strict
@@ -3464,7 +3671,7 @@ return roster
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="38">
+          <Item class="ModuleScript" referent="40">
             <Properties>
               <string name="Name">InscriptionData</string>
               <string name="Source"><![CDATA[--!strict
@@ -3580,7 +3787,7 @@ return InscriptionData
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="39">
+          <Item class="ModuleScript" referent="41">
             <Properties>
               <string name="Name">ItemDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -3835,7 +4042,7 @@ return ItemDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="40">
+          <Item class="ModuleScript" referent="42">
             <Properties>
               <string name="Name">ItemLoreDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -4156,7 +4363,7 @@ return ItemLoreDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="41">
+          <Item class="ModuleScript" referent="43">
             <Properties>
               <string name="Name">Journey</string>
               <string name="Source"><![CDATA[local people = require(script.Parent.Witnesses)
@@ -4203,7 +4410,7 @@ return Journey
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="42">
+          <Item class="ModuleScript" referent="44">
             <Properties>
               <string name="Name">NPCDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -4607,14 +4814,14 @@ end
 NPCDatabase.Voice = voice
 
 -- Paste uploaded audio ids here as they are recorded: ["VO_Mika_Early_meet"] = "rbxassetid://...".
--- Lines without one play a pitched murmur.
+-- Unrecorded lines use subtitles only.
 NPCDatabase.VoiceAssets = {} :: { [string]: string }
 
 return NPCDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="43">
+          <Item class="ModuleScript" referent="45">
             <Properties>
               <string name="Name">ProgressionFlags</string>
               <string name="Source"><![CDATA[--!strict
@@ -4813,7 +5020,7 @@ return ProgressionFlags
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="44">
+          <Item class="ModuleScript" referent="46">
             <Properties>
               <string name="Name">RegionDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -4966,7 +5173,7 @@ return RegionDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="45">
+          <Item class="ModuleScript" referent="47">
             <Properties>
               <string name="Name">Skills</string>
               <string name="Source"><![CDATA[--!strict
@@ -5042,7 +5249,7 @@ return Skills
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="46">
+          <Item class="ModuleScript" referent="48">
             <Properties>
               <string name="Name">WeatherDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -5168,7 +5375,7 @@ return WeatherDatabase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="47">
+          <Item class="ModuleScript" referent="49">
             <Properties>
               <string name="Name">Witnesses</string>
               <string name="Source"><![CDATA[-- Optional personal recollections. Physical evidence survives meeting its owner late.
@@ -5228,11 +5435,11 @@ return {
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="48">
+        <Item class="Folder" referent="50">
           <Properties>
             <string name="Name">Interaction</string>
           </Properties>
-          <Item class="ModuleScript" referent="49">
+          <Item class="ModuleScript" referent="51">
             <Properties>
               <string name="Name">Targeting</string>
               <string name="Source"><![CDATA[--!strict
@@ -5264,11 +5471,11 @@ return Targeting
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="50">
+        <Item class="Folder" referent="52">
           <Properties>
             <string name="Name">LockOn</string>
           </Properties>
-          <Item class="ModuleScript" referent="51">
+          <Item class="ModuleScript" referent="53">
             <Properties>
               <string name="Name">LockMath</string>
               <string name="Source"><![CDATA[--!strict
@@ -5380,11 +5587,11 @@ return LockMath
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="52">
+        <Item class="Folder" referent="54">
           <Properties>
             <string name="Name">Movement</string>
           </Properties>
-          <Item class="ModuleScript" referent="53">
+          <Item class="ModuleScript" referent="55">
             <Properties>
               <string name="Name">Locomotion</string>
               <string name="Source"><![CDATA[--!strict
@@ -5420,11 +5627,11 @@ return Locomotion
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="54">
+        <Item class="Folder" referent="56">
           <Properties>
             <string name="Name">Multiplayer</string>
           </Properties>
-          <Item class="ModuleScript" referent="55">
+          <Item class="ModuleScript" referent="57">
             <Properties>
               <string name="Name">Factions</string>
               <string name="Source"><![CDATA[--!strict
@@ -5476,7 +5683,7 @@ return Factions
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="56">
+          <Item class="ModuleScript" referent="58">
             <Properties>
               <string name="Name">LagCompensation</string>
               <string name="Source"><![CDATA[--!strict
@@ -5550,11 +5757,11 @@ return LagCompensation
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="57">
+        <Item class="Folder" referent="59">
           <Properties>
             <string name="Name">Network</string>
           </Properties>
-          <Item class="ModuleScript" referent="58">
+          <Item class="ModuleScript" referent="60">
             <Properties>
               <string name="Name">Guard</string>
               <string name="Source"><![CDATA[--!strict
@@ -5644,7 +5851,7 @@ return Guard
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="59">
+          <Item class="ModuleScript" referent="61">
             <Properties>
               <string name="Name">NetworkBridge</string>
               <string name="Source"><![CDATA[--!strict
@@ -6178,7 +6385,7 @@ return NetworkBridge
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="60">
+          <Item class="ModuleScript" referent="62">
             <Properties>
               <string name="Name">RateLimiter</string>
               <string name="Source"><![CDATA[--!strict
@@ -6253,11 +6460,11 @@ return RateLimiter
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="61">
+        <Item class="Folder" referent="63">
           <Properties>
             <string name="Name">Security</string>
           </Properties>
-          <Item class="ModuleScript" referent="62">
+          <Item class="ModuleScript" referent="64">
             <Properties>
               <string name="Name">IntegrityRules</string>
               <string name="Source"><![CDATA[--!strict
@@ -6335,11 +6542,11 @@ return IntegrityRules
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="63">
+        <Item class="Folder" referent="65">
           <Properties>
             <string name="Name">Stats</string>
           </Properties>
-          <Item class="ModuleScript" referent="64">
+          <Item class="ModuleScript" referent="66">
             <Properties>
               <string name="Name">Formulas</string>
               <string name="Source"><![CDATA[--!strict
@@ -6536,7 +6743,7 @@ return Formulas
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="65">
+          <Item class="ModuleScript" referent="67">
             <Properties>
               <string name="Name">Mastery</string>
               <string name="Source"><![CDATA[--!strict
@@ -6613,11 +6820,11 @@ return Mastery
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="66">
+        <Item class="Folder" referent="68">
           <Properties>
             <string name="Name">Types</string>
           </Properties>
-          <Item class="ModuleScript" referent="67">
+          <Item class="ModuleScript" referent="69">
             <Properties>
               <string name="Name">DialogueTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -6758,7 +6965,7 @@ return nil
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="68">
+          <Item class="ModuleScript" referent="70">
             <Properties>
               <string name="Name">GameTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -6946,11 +7153,11 @@ return nil
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="69">
+        <Item class="Folder" referent="71">
           <Properties>
             <string name="Name">UI</string>
           </Properties>
-          <Item class="ModuleScript" referent="70">
+          <Item class="ModuleScript" referent="72">
             <Properties>
               <string name="Name">GhostBar</string>
               <string name="Source"><![CDATA[--!strict
@@ -6994,7 +7201,7 @@ return GhostBar
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="71">
+          <Item class="ModuleScript" referent="73">
             <Properties>
               <string name="Name">TouchLayout</string>
               <string name="Source"><![CDATA[--!strict
@@ -7033,11 +7240,11 @@ return TouchLayout
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="72">
+        <Item class="Folder" referent="74">
           <Properties>
             <string name="Name">Util</string>
           </Properties>
-          <Item class="ModuleScript" referent="73">
+          <Item class="ModuleScript" referent="75">
             <Properties>
               <string name="Name">Janitor</string>
               <string name="Source"><![CDATA[--!strict
@@ -7170,7 +7377,7 @@ return Janitor
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="74">
+          <Item class="ModuleScript" referent="76">
             <Properties>
               <string name="Name">Maid</string>
               <string name="Source"><![CDATA[--!strict
@@ -7223,7 +7430,7 @@ return Maid
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="75">
+          <Item class="ModuleScript" referent="77">
             <Properties>
               <string name="Name">Spring</string>
               <string name="Source"><![CDATA[--!strict
@@ -7264,11 +7471,11 @@ return Spring
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="76">
+        <Item class="Folder" referent="78">
           <Properties>
             <string name="Name">World</string>
           </Properties>
-          <Item class="ModuleScript" referent="77">
+          <Item class="ModuleScript" referent="79">
             <Properties>
               <string name="Name">DuneMath</string>
               <string name="Source"><![CDATA[--!strict
@@ -7369,7 +7576,7 @@ return DuneMath
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="78">
+          <Item class="ModuleScript" referent="80">
             <Properties>
               <string name="Name">MonumentShapes</string>
               <string name="Source"><![CDATA[--!strict
@@ -7591,7 +7798,7 @@ return Shapes
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="79">
+          <Item class="ModuleScript" referent="81">
             <Properties>
               <string name="Name">SpatialMath</string>
               <string name="Source"><![CDATA[--!strict
@@ -7670,7 +7877,7 @@ return SpatialMath
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="80">
+          <Item class="ModuleScript" referent="82">
             <Properties>
               <string name="Name">VoxelMesher</string>
               <string name="Source"><![CDATA[--!strict
@@ -7751,7 +7958,7 @@ return VoxelMesher
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="81">
+          <Item class="ModuleScript" referent="83">
             <Properties>
               <string name="Name">WastesRoutes</string>
               <string name="Source"><![CDATA[--!strict
@@ -7828,7 +8035,7 @@ return Routes
         </Item>
       </Item>
     </Item>
-    <Item class="ModuleScript" referent="82">
+    <Item class="ModuleScript" referent="84">
       <Properties>
         <string name="Name">StanzaData</string>
         <string name="Source"><![CDATA[--!strict
@@ -7870,23 +8077,23 @@ return StanzaData
       </Properties>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="83">
+  <Item class="ServerScriptService" referent="85">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="84">
+    <Item class="Folder" referent="86">
       <Properties>
         <string name="Name">Ozymandian</string>
       </Properties>
-      <Item class="Folder" referent="85">
+      <Item class="Folder" referent="87">
         <Properties>
           <string name="Name">Server</string>
         </Properties>
-        <Item class="Folder" referent="86">
+        <Item class="Folder" referent="88">
           <Properties>
             <string name="Name">AI</string>
           </Properties>
-          <Item class="ModuleScript" referent="87">
+          <Item class="ModuleScript" referent="89">
             <Properties>
               <string name="Name">BossBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -8489,7 +8696,7 @@ return BossBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="88">
+          <Item class="ModuleScript" referent="90">
             <Properties>
               <string name="Name">BossPhase</string>
               <string name="Source"><![CDATA[--!strict
@@ -8560,7 +8767,7 @@ return BossPhase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="89">
+          <Item class="ModuleScript" referent="91">
             <Properties>
               <string name="Name">BossTypes</string>
               <string name="Source"><![CDATA[--!strict
@@ -8664,11 +8871,11 @@ return nil
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="90">
+          <Item class="Folder" referent="92">
             <Properties>
               <string name="Name">Bosses</string>
             </Properties>
-            <Item class="ModuleScript" referent="91">
+            <Item class="ModuleScript" referent="93">
               <Properties>
                 <string name="Name">AnkhVor</string>
                 <string name="Source"><![CDATA[--!strict
@@ -9202,7 +9409,7 @@ return AnkhVor
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="92">
+            <Item class="ModuleScript" referent="94">
               <Properties>
                 <string name="Name">KhemRa</string>
                 <string name="Source"><![CDATA[--!strict
@@ -9671,7 +9878,7 @@ return KhemRa
               </Properties>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="93">
+          <Item class="ModuleScript" referent="95">
             <Properties>
               <string name="Name">EncounterDatabase</string>
               <string name="Source"><![CDATA[--!strict
@@ -9719,7 +9926,7 @@ return cells
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="94">
+          <Item class="ModuleScript" referent="96">
             <Properties>
               <string name="Name">FieldBossBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -10213,7 +10420,7 @@ return FieldBossBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="95">
+          <Item class="ModuleScript" referent="97">
             <Properties>
               <string name="Name">HostileController</string>
               <string name="Source"><![CDATA[--!strict
@@ -10649,7 +10856,7 @@ return Controller
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="96">
+          <Item class="ModuleScript" referent="98">
             <Properties>
               <string name="Name">HostileNavigation</string>
               <string name="Source"><![CDATA[--!strict
@@ -10749,7 +10956,7 @@ return Nav
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="97">
+          <Item class="ModuleScript" referent="99">
             <Properties>
               <string name="Name">HostileRig</string>
               <string name="Source"><![CDATA[--!strict
@@ -10900,7 +11107,7 @@ return Rig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="98">
+          <Item class="ModuleScript" referent="100">
             <Properties>
               <string name="Name">VoxelRig</string>
               <string name="Source"><![CDATA[--!strict
@@ -11150,11 +11357,11 @@ return VoxelRig
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="99">
+        <Item class="Folder" referent="101">
           <Properties>
             <string name="Name">Data</string>
           </Properties>
-          <Item class="ModuleScript" referent="100">
+          <Item class="ModuleScript" referent="102">
             <Properties>
               <string name="Name">AccountSchema</string>
               <string name="Source"><![CDATA[--!strict
@@ -11247,7 +11454,7 @@ return AccountSchema
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="101">
+          <Item class="ModuleScript" referent="103">
             <Properties>
               <string name="Name">ProfileSchema</string>
               <string name="Source"><![CDATA[--!strict
@@ -11698,7 +11905,7 @@ return ProfileSchema
             </Properties>
           </Item>
         </Item>
-        <Item class="Script" referent="102">
+        <Item class="Script" referent="104">
           <Properties>
             <string name="Name">Main</string>
             <token name="RunContext">0</token>
@@ -11796,11 +12003,11 @@ script.Destroying:Connect(teardown)
 ]]></string>
           </Properties>
         </Item>
-        <Item class="Folder" referent="103">
+        <Item class="Folder" referent="105">
           <Properties>
             <string name="Name">Security</string>
           </Properties>
-          <Item class="ModuleScript" referent="104">
+          <Item class="ModuleScript" referent="106">
             <Properties>
               <string name="Name">AntiExploitGuard</string>
               <string name="Source"><![CDATA[--!strict
@@ -12049,11 +12256,11 @@ return Guard
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="105">
+        <Item class="Folder" referent="107">
           <Properties>
             <string name="Name">Services</string>
           </Properties>
-          <Item class="ModuleScript" referent="106">
+          <Item class="ModuleScript" referent="108">
             <Properties>
               <string name="Name">ArenaBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -12163,7 +12370,7 @@ return ArenaBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="107">
+          <Item class="ModuleScript" referent="109">
             <Properties>
               <string name="Name">BossAIService</string>
               <string name="Source"><![CDATA[--!strict
@@ -12759,7 +12966,7 @@ return BossAIService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="108">
+          <Item class="ModuleScript" referent="110">
             <Properties>
               <string name="Name">BossRig</string>
               <string name="Source"><![CDATA[--!strict
@@ -12891,7 +13098,7 @@ return BossRig
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="109">
+          <Item class="ModuleScript" referent="111">
             <Properties>
               <string name="Name">CharacterService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13306,7 +13513,7 @@ return CharacterService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="110">
+          <Item class="ModuleScript" referent="112">
             <Properties>
               <string name="Name">CollisionService</string>
               <string name="Source"><![CDATA[--!strict
@@ -13357,11 +13564,11 @@ return CollisionService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="111">
+          <Item class="Folder" referent="113">
             <Properties>
               <string name="Name">Combat</string>
             </Properties>
-            <Item class="ModuleScript" referent="112">
+            <Item class="ModuleScript" referent="114">
               <Properties>
                 <string name="Name">ArenaService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -13674,7 +13881,7 @@ return ArenaService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="113">
+            <Item class="ModuleScript" referent="115">
               <Properties>
                 <string name="Name">ArenaTypes</string>
                 <string name="Source"><![CDATA[--!strict
@@ -13702,11 +13909,11 @@ return nil
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="114">
+            <Item class="Folder" referent="116">
               <Properties>
                 <string name="Name">Arenas</string>
               </Properties>
-              <Item class="ModuleScript" referent="115">
+              <Item class="ModuleScript" referent="117">
                 <Properties>
                   <string name="Name">ArenaKit</string>
                   <string name="Source"><![CDATA[--!strict
@@ -13738,7 +13945,7 @@ return ArenaKit
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="116">
+              <Item class="ModuleScript" referent="118">
                 <Properties>
                   <string name="Name">BoneDunesArena</string>
                   <string name="Source"><![CDATA[--!strict
@@ -13857,7 +14064,7 @@ return definition
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="117">
+              <Item class="ModuleScript" referent="119">
                 <Properties>
                   <string name="Name">GatesOfDustArena</string>
                   <string name="Source"><![CDATA[--!strict
@@ -13989,7 +14196,7 @@ return definition
               </Item>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="118">
+          <Item class="ModuleScript" referent="120">
             <Properties>
               <string name="Name">CombatService</string>
               <string name="Source"><![CDATA[--!strict
@@ -14849,7 +15056,7 @@ return CombatService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="119">
+          <Item class="ModuleScript" referent="121">
             <Properties>
               <string name="Name">DataService</string>
               <string name="Source"><![CDATA[--!strict
@@ -15172,7 +15379,7 @@ return DataService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="120">
+          <Item class="ModuleScript" referent="122">
             <Properties>
               <string name="Name">DeathDropService</string>
               <string name="Source"><![CDATA[--!strict
@@ -15320,11 +15527,11 @@ return DeathDropService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="121">
+          <Item class="Folder" referent="123">
             <Properties>
               <string name="Name">Desolation</string>
             </Properties>
-            <Item class="ModuleScript" referent="122">
+            <Item class="ModuleScript" referent="124">
               <Properties>
                 <string name="Name">DistrictArt</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15539,7 +15746,7 @@ end
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="123">
+            <Item class="ModuleScript" referent="125">
               <Properties>
                 <string name="Name">Dungeons</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15666,7 +15873,7 @@ end
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="124">
+            <Item class="ModuleScript" referent="126">
               <Properties>
                 <string name="Name">Horizon</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15729,7 +15936,7 @@ end
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="125">
+            <Item class="ModuleScript" referent="127">
               <Properties>
                 <string name="Name">Masonry</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15867,7 +16074,7 @@ return K
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="126">
+            <Item class="ModuleScript" referent="128">
               <Properties>
                 <string name="Name">Passages</string>
                 <string name="Source"><![CDATA[--!strict
@@ -15930,7 +16137,7 @@ end
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="127">
+            <Item class="ModuleScript" referent="129">
               <Properties>
                 <string name="Name">Sepulchre</string>
                 <string name="Source"><![CDATA[-- A continuous tomb in the unused pocket between the two southern paths.
@@ -15984,7 +16191,7 @@ end
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="128">
+            <Item class="ModuleScript" referent="130">
               <Properties>
                 <string name="Name">Walkable</string>
                 <string name="Source"><![CDATA[--!strict
@@ -16002,7 +16209,7 @@ end
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="129">
+            <Item class="ModuleScript" referent="131">
               <Properties>
                 <string name="Name">Waystations</string>
                 <string name="Source"><![CDATA[--!strict
@@ -16124,7 +16331,7 @@ end
               </Properties>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="130">
+          <Item class="ModuleScript" referent="132">
             <Properties>
               <string name="Name">DiscoveryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16213,7 +16420,7 @@ return DiscoveryService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="131">
+          <Item class="ModuleScript" referent="133">
             <Properties>
               <string name="Name">DistrictService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16370,7 +16577,7 @@ return DistrictService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="132">
+          <Item class="ModuleScript" referent="134">
             <Properties>
               <string name="Name">DummyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16469,7 +16676,7 @@ return DummyService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="133">
+          <Item class="ModuleScript" referent="135">
             <Properties>
               <string name="Name">EndingService</string>
               <string name="Source"><![CDATA[--!strict
@@ -16820,7 +17027,7 @@ return EndingService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="134">
+          <Item class="ModuleScript" referent="136">
             <Properties>
               <string name="Name">EnemyBase</string>
               <string name="Source"><![CDATA[--!strict
@@ -17214,7 +17421,7 @@ return EnemyBase
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="135">
+          <Item class="ModuleScript" referent="137">
             <Properties>
               <string name="Name">EnemyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -17259,7 +17466,7 @@ return EnemyService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="136">
+          <Item class="ModuleScript" referent="138">
             <Properties>
               <string name="Name">InteractionService</string>
               <string name="Source"><![CDATA[--!strict
@@ -17382,7 +17589,7 @@ return InteractionService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="137">
+          <Item class="ModuleScript" referent="139">
             <Properties>
               <string name="Name">InventoryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -17674,7 +17881,7 @@ return InventoryService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="138">
+          <Item class="ModuleScript" referent="140">
             <Properties>
               <string name="Name">LevelingService</string>
               <string name="Source"><![CDATA[--!strict
@@ -17733,7 +17940,7 @@ return LevelingService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="139">
+          <Item class="ModuleScript" referent="141">
             <Properties>
               <string name="Name">LoreService</string>
               <string name="Source"><![CDATA[--!strict
@@ -17865,7 +18072,7 @@ return LoreService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="140">
+          <Item class="ModuleScript" referent="142">
             <Properties>
               <string name="Name">MasteryService</string>
               <string name="Source"><![CDATA[--!strict
@@ -17927,7 +18134,7 @@ return Service
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="141">
+          <Item class="ModuleScript" referent="143">
             <Properties>
               <string name="Name">MonolithService</string>
               <string name="Source"><![CDATA[--!strict
@@ -18210,7 +18417,7 @@ return MonolithService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="142">
+          <Item class="ModuleScript" referent="144">
             <Properties>
               <string name="Name">MonumentBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -18378,7 +18585,7 @@ return MonumentBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="143">
+          <Item class="ModuleScript" referent="145">
             <Properties>
               <string name="Name">MultiplayerService</string>
               <string name="Source"><![CDATA[--!strict
@@ -18794,11 +19001,11 @@ return MultiplayerService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="144">
+          <Item class="Folder" referent="146">
             <Properties>
               <string name="Name">OpenWorld</string>
             </Properties>
-            <Item class="ModuleScript" referent="145">
+            <Item class="ModuleScript" referent="147">
               <Properties>
                 <string name="Name">BiomeService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -18992,7 +19199,7 @@ return BiomeService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="146">
+            <Item class="ModuleScript" referent="148">
               <Properties>
                 <string name="Name">SpatialGridService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -19376,7 +19583,7 @@ return SpatialGridService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="147">
+            <Item class="ModuleScript" referent="149">
               <Properties>
                 <string name="Name">WeatherService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -19646,7 +19853,7 @@ return WeatherService
               </Properties>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="148">
+          <Item class="ModuleScript" referent="150">
             <Properties>
               <string name="Name">PartyService</string>
               <string name="Source"><![CDATA[--!strict
@@ -19782,11 +19989,11 @@ return Party
 ]]></string>
             </Properties>
           </Item>
-          <Item class="Folder" referent="149">
+          <Item class="Folder" referent="151">
             <Properties>
               <string name="Name">Progression</string>
             </Properties>
-            <Item class="ModuleScript" referent="150">
+            <Item class="ModuleScript" referent="152">
               <Properties>
                 <string name="Name">ProgressionService</string>
                 <string name="Source"><![CDATA[--!strict
@@ -20121,7 +20328,7 @@ return ProgressionService
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="151">
+            <Item class="ModuleScript" referent="153">
               <Properties>
                 <string name="Name">RegionGates</string>
                 <string name="Source"><![CDATA[--!strict
@@ -20218,7 +20425,7 @@ return RegionGates
               </Properties>
             </Item>
           </Item>
-          <Item class="ModuleScript" referent="152">
+          <Item class="ModuleScript" referent="154">
             <Properties>
               <string name="Name">QuestService</string>
               <string name="Source"><![CDATA[--!strict
@@ -20228,6 +20435,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local WitnessRig = require(Shared.Assets.WitnessRig)
 local Release = require(Shared.Config.ReleaseContent)
 local DialogueTypes = require(Shared.Types.DialogueTypes)
 local Types = require(Shared.Types.GameTypes)
@@ -20757,52 +20965,28 @@ end
 local function buildNpc(folder: Folder, profile: DialogueTypes.NPCProfile, index: number)
 	local spot = profile.spots[index]
 	local y = groundY(spot.x, spot.z)
-	local model = Instance.new("Model")
-	model.Name = `{profile.id}_{index}`
+	local coat = Color3.fromRGB(profile.robe[1], profile.robe[2], profile.robe[3])
+	local accent = Color3.fromRGB(profile.accent[1], profile.accent[2], profile.accent[3])
+	local ground = CFrame.new(spot.x, y, spot.z) * CFrame.Angles(0, math.atan2(spot.x, spot.z), 0)
+	local model, torso = WitnessRig.make(profile.id, `{profile.id}_{index}`, ground, coat, accent)
 	model:SetAttribute("OZ_Npc", profile.id)
 	model:SetAttribute("OZ_Spot", index)
-	local robeColor = Color3.fromRGB(profile.robe[1], profile.robe[2], profile.robe[3])
-	local accent = Color3.fromRGB(profile.accent[1], profile.accent[2], profile.accent[3])
-	local height = if profile.id == "Kaelen" then 5 elseif profile.id == "Vael" then 3.2 else 3.6
-	local material = if profile.id == "Kaelen" then Enum.Material.Slate else Enum.Material.Fabric
-	local base = CFrame.new(spot.x, y, spot.z)
-	local robe = part(model, "Robe", Vector3.new(1.8, height, 1.3), base * CFrame.new(0, height / 2, 0), robeColor, material)
-	local head = part(model, "Head", Vector3.new(1.2, 1.2, 1.2), base * CFrame.new(0, height + 0.6, 0),
-		Color3.fromRGB(186, 156, 128), Enum.Material.SmoothPlastic)
-	head.Shape = Enum.PartType.Ball
-	part(model, "Sash", Vector3.new(1.9, 0.35, 1.4), base * CFrame.new(0, height * 0.6, 0), accent, Enum.Material.Metal)
-	if profile.id == "Mika" then
-		part(model, "Blindfold", Vector3.new(1.25, 0.25, 1.25), head.CFrame, Color3.fromRGB(30, 30, 40), Enum.Material.Fabric)
-		part(model, "Staff", Vector3.new(0.25, 5, 0.25), base * CFrame.new(1.4, 2.5, 0), accent, Enum.Material.Metal)
-	elseif profile.id == "Kaelen" then
-		part(model, "Halberd", Vector3.new(0.3, 8, 0.3), base * CFrame.new(-1.5, 4, 0), accent, Enum.Material.CorrodedMetal)
-		part(model, "Shoulders", Vector3.new(3.2, 0.9, 1.6), base * CFrame.new(0, height - 0.4, 0), robeColor, Enum.Material.Slate)
-	elseif profile.id == "Vael" then
-		part(model, "Pack", Vector3.new(2.6, 2.6, 1.6), base * CFrame.new(0, 2.4, 1.4), Color3.fromRGB(86, 58, 34), Enum.Material.Wood)
-	else
-		local halo = part(model, "Halo", Vector3.new(0.15, 2, 2), head.CFrame * CFrame.new(0, 0.2, 0.7) * CFrame.Angles(0, math.rad(90), 0),
-			accent, Enum.Material.Neon)
-		halo.Shape = Enum.PartType.Cylinder
-		halo.CanCollide = false
-		halo.Transparency = 0.4
-	end
-	model.PrimaryPart = robe
 	pcall(function()
 		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	end)
 	model.Parent = folder
 	npcParts[profile.id] = npcParts[profile.id] or {}
-	npcParts[profile.id][index] = robe
+	npcParts[profile.id][index] = torso
 
 	local id = `Npc:{profile.id}:{index}`
-	robe:SetAttribute("OZ_Npc", profile.id)
-	robe:SetAttribute("OZ_Spot", index)
-	janitor:Add(InteractionService.register(robe, {
+	torso:SetAttribute("OZ_Npc", profile.id)
+	torso:SetAttribute("OZ_Spot", index)
+	janitor:Add(InteractionService.register(torso, {
 		id = id, kind = "Dialogue", action = "Talk", title = profile.name, range = 9,
 		handler = function(player)
 			local data = DataService.peek(player)
 			if data and QuestService.spot(data, profile.id) == index then
-				QuestService.witness(player,profile.id,robe.Position)
+				QuestService.witness(player,profile.id,torso.Position)
 			end
 		end,
 	}))
@@ -20924,7 +21108,7 @@ return QuestService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="153">
+          <Item class="ModuleScript" referent="155">
             <Properties>
               <string name="Name">Scenes</string>
               <string name="Source"><![CDATA[-- One personal scene or one locked encounter roster. Never trust a client with the clock.
@@ -21010,7 +21194,7 @@ return Scenes
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="154">
+          <Item class="ModuleScript" referent="156">
             <Properties>
               <string name="Name">TerrainBuilder</string>
               <string name="Source"><![CDATA[--!strict
@@ -21078,7 +21262,7 @@ return TerrainBuilder
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="155">
+          <Item class="ModuleScript" referent="157">
             <Properties>
               <string name="Name">ValidationService</string>
               <string name="Source"><![CDATA[--!strict
@@ -21156,7 +21340,7 @@ return ValidationService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="156">
+          <Item class="ModuleScript" referent="158">
             <Properties>
               <string name="Name">WardenService</string>
               <string name="Source"><![CDATA[--!strict
@@ -21637,7 +21821,7 @@ return WardenService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="157">
+          <Item class="ModuleScript" referent="159">
             <Properties>
               <string name="Name">WorldObjectService</string>
               <string name="Source"><![CDATA[--!strict
@@ -21648,6 +21832,7 @@ local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local WitnessRig = require(Shared.Assets.WitnessRig)
 local Release = require(Shared.Config.ReleaseContent)
 local World = require(Shared.Config.WorldConfig)
 local Objects = require(Shared.Config.WorldObjectConfig)
@@ -21872,18 +22057,15 @@ end
 local function buildTraveller(folder: Folder)
 	local t = Objects.Traveller
 	local y = groundY(t.x, t.z)
-	local model = Instance.new("Model")
-	model.Name = "Traveller"
-	local robe = part(model, "Robe", Vector3.new(1.8, 3.6, 1.2), CFrame.new(t.x, y + 1.8, t.z), Color3.fromRGB(70, 58, 90), Enum.Material.Fabric)
-	local head = part(model, "Head", Vector3.new(1.2, 1.2, 1.2), CFrame.new(t.x, y + 4.2, t.z), Color3.fromRGB(190, 150, 120), Enum.Material.SmoothPlastic)
-	head.Shape = Enum.PartType.Ball
-	model.PrimaryPart = robe
+	local ground = CFrame.new(t.x, y, t.z) * CFrame.Angles(0, math.pi, 0)
+	local model, torso = WitnessRig.make("Traveller", "Traveller", ground, Color3.fromRGB(70, 58, 90), Color3.fromRGB(196, 146, 80))
+	torso.CanCollide = true
 	pcall(function()
 		(model :: any).ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	end)
 	model.Parent = folder
-	janitor:Add(InteractionService.register(robe, {
-		id = "Talk:Traveller", kind = "Dialogue", action = "Talk", title = "The Traveller", range = 9, handler = function(p) require(script.Parent.QuestService).witness(p,"Traveller",robe.Position) end,
+	janitor:Add(InteractionService.register(torso, {
+		id = "Talk:Traveller", kind = "Dialogue", action = "Talk", title = "The Traveller", range = 9, handler = function(p) require(script.Parent.QuestService).witness(p,"Traveller",torso.Position) end,
 	}))
 end
 
@@ -21938,11 +22120,11 @@ return WorldObjectService
             </Properties>
           </Item>
         </Item>
-        <Item class="Folder" referent="158">
+        <Item class="Folder" referent="160">
           <Properties>
             <string name="Name">Vendor</string>
           </Properties>
-          <Item class="StringValue" referent="159">
+          <Item class="StringValue" referent="161">
             <Properties>
               <string name="Name">ProfileService.LICENSE</string>
               <string name="Value"><![CDATA[                                 Apache License
@@ -22149,7 +22331,7 @@ return WorldObjectService
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="160">
+          <Item class="ModuleScript" referent="162">
             <Properties>
               <string name="Name">ProfileService</string>
               <string name="Source">-- local Madwork = _G.Madwork
@@ -24572,28 +24754,28 @@ return ProfileService</string>
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="161">
+  <Item class="StarterPlayer" referent="163">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <token name="DevTouchMovementMode">6</token>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="162">
+    <Item class="StarterPlayerScripts" referent="164">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="163">
+      <Item class="Folder" referent="165">
         <Properties>
           <string name="Name">Ozymandian</string>
         </Properties>
-        <Item class="Folder" referent="164">
+        <Item class="Folder" referent="166">
           <Properties>
             <string name="Name">Client</string>
           </Properties>
-          <Item class="Folder" referent="165">
+          <Item class="Folder" referent="167">
             <Properties>
               <string name="Name">Controllers</string>
             </Properties>
-            <Item class="ModuleScript" referent="166">
+            <Item class="ModuleScript" referent="168">
               <Properties>
                 <string name="Name">AnimationController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -24901,7 +25083,7 @@ return AnimationController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="167">
+            <Item class="ModuleScript" referent="169">
               <Properties>
                 <string name="Name">AtmosphereController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25051,7 +25233,7 @@ return AtmosphereController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="168">
+            <Item class="ModuleScript" referent="170">
               <Properties>
                 <string name="Name">BossAnimator</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25193,7 +25375,7 @@ return BossAnimator
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="169">
+            <Item class="ModuleScript" referent="171">
               <Properties>
                 <string name="Name">CameraController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25291,7 +25473,7 @@ return CameraController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="170">
+            <Item class="ModuleScript" referent="172">
               <Properties>
                 <string name="Name">CharacterController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -25703,7 +25885,7 @@ return CharacterController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="171">
+            <Item class="ModuleScript" referent="173">
               <Properties>
                 <string name="Name">CinematicController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -26101,7 +26283,7 @@ return CinematicController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="172">
+            <Item class="ModuleScript" referent="174">
               <Properties>
                 <string name="Name">CombatVFXController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -26507,7 +26689,7 @@ return CombatVFXController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="173">
+            <Item class="ModuleScript" referent="175">
               <Properties>
                 <string name="Name">DiscoveryController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -26674,7 +26856,7 @@ return DiscoveryController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="174">
+            <Item class="ModuleScript" referent="176">
               <Properties>
                 <string name="Name">EndingController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -26786,11 +26968,11 @@ return EndingController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="175">
+            <Item class="Folder" referent="177">
               <Properties>
                 <string name="Name">FX</string>
               </Properties>
-              <Item class="ModuleScript" referent="176">
+              <Item class="ModuleScript" referent="178">
                 <Properties>
                   <string name="Name">DesolationBossFX</string>
                   <string name="Source"><![CDATA[--!strict
@@ -27256,7 +27438,7 @@ return DesolationBossFX
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="177">
+            <Item class="ModuleScript" referent="179">
               <Properties>
                 <string name="Name">FilmStage</string>
                 <string name="Source"><![CDATA[-- Private presentation for boss scenes and the chapter conclusion.
@@ -27342,19 +27524,19 @@ function Stage.make(folder,id,short,focus,maid)
 		end
 	end
 	if id=="Canal" then
-		local npcFolder=workspace:FindFirstChild("OzNPCs")
-		local speaker=npcFolder and npcFolder:FindFirstChild("Maiden_3")
-		if speaker and speaker.PrimaryPart then
-			local echo=speaker:Clone()
-			for _,b in echo:GetDescendants() do
-				if b:IsA("BasePart") then b.CanCollide=false b.CanQuery=false b.LocalTransparencyModifier=.16
-				elseif b:IsA("BillboardGui") then b:Destroy() end
+		-- Use the same R6 costume without duplicating a live talk prompt or tag.
+		local shared=game:GetService("ReplicatedStorage").Ozymandian.Shared
+		local profile=require(shared.Data.NPCDatabase).Profiles.Maiden
+		local ground=cf(origin-v(0,3,0))*CFrame.Angles(0,math.pi,0)
+		local echo=require(shared.Assets.WitnessRig).make("Maiden","Maiden Echo",ground,
+			rgb(table.unpack(profile.robe)),rgb(table.unpack(profile.accent)))
+		for _,b in echo:GetChildren() do
+			if b:IsA("BasePart") then
+				b.CanQuery=false
+				b.LocalTransparencyModifier=.16
 			end
-			echo:PivotTo(cf(origin)*CFrame.Angles(0,math.pi,0))
-			echo.Parent=folder
-		else
-			part("Maiden • placeholder veil",v(1.8,4,1.5),v(0,0,0),rgb(214,202,160))
 		end
+		echo.Parent=folder
 		focus=v(0,1600,0)
 		local delta=focus-origin
 		local pool=part("Reflection",v(90,1,100),delta,rgb(47,120,112))
@@ -27388,7 +27570,7 @@ return Stage
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="178">
+            <Item class="ModuleScript" referent="180">
               <Properties>
                 <string name="Name">HudController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -27631,7 +27813,7 @@ return HudController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="179">
+            <Item class="ModuleScript" referent="181">
               <Properties>
                 <string name="Name">InputController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -27710,7 +27892,7 @@ return InputController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="180">
+            <Item class="ModuleScript" referent="182">
               <Properties>
                 <string name="Name">InteractionController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -28021,7 +28203,7 @@ return InteractionController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="181">
+            <Item class="ModuleScript" referent="183">
               <Properties>
                 <string name="Name">InventoryController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -28353,7 +28535,7 @@ return InventoryController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="182">
+            <Item class="ModuleScript" referent="184">
               <Properties>
                 <string name="Name">JournalGui</string>
                 <string name="Source"><![CDATA[--!strict
@@ -28496,7 +28678,7 @@ return JournalGui
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="183">
+            <Item class="ModuleScript" referent="185">
               <Properties>
                 <string name="Name">LockOnController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -28998,7 +29180,7 @@ return LockOnController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="184">
+            <Item class="ModuleScript" referent="186">
               <Properties>
                 <string name="Name">LockState</string>
                 <string name="Source"><![CDATA[--!strict
@@ -29087,7 +29269,7 @@ return LockState
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="185">
+            <Item class="ModuleScript" referent="187">
               <Properties>
                 <string name="Name">LoreController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -29259,7 +29441,7 @@ return LoreController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="186">
+            <Item class="ModuleScript" referent="188">
               <Properties>
                 <string name="Name">MobileHUDController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -29569,11 +29751,11 @@ return MobileHUDController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="187">
+            <Item class="Folder" referent="189">
               <Properties>
                 <string name="Name">OpenWorld</string>
               </Properties>
-              <Item class="ModuleScript" referent="188">
+              <Item class="ModuleScript" referent="190">
                 <Properties>
                   <string name="Name">BiomeClientController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -29795,18 +29977,20 @@ end
 
 local windMix=1
 local borrowingLight = false
+local lastPulse: Sound? = nil
 local function update(dt: number)
 	-- Do not carry the player's biome into the prologue's private sets.
 	if player:GetAttribute("OZ_MemoryStage") then
 		if not borrowingLight then
 			borrowingLight = true
+			if lastPulse then lastPulse:Stop() end
 			incoming.emitter:Clear()
 			outgoing.emitter:Clear()
 			grade.Enabled, bloom.Enabled, rays.Enabled = false, false, false
 		end
 		incoming.emitter.Rate, outgoing.emitter.Rate = 0, 0
 		incoming.loop.Volume, outgoing.loop.Volume = 0, 0
-		windLoop.Volume = .04
+		windLoop.Volume = 0
 		depth.Enabled, blur.Size = false, 0
 		dirty = true
 		return
@@ -29860,6 +30044,10 @@ local function update(dt: number)
 	incoming.loop.Volume = incoming.volume * share * windMix
 	outgoing.loop.Volume = outgoing.volume * (1 - t)
 	windLoop.Volume = n.wind * math.min(1,windMix)
+	local silent = player:GetAttribute("OZ_SilentOpening")
+	if silent then
+		incoming.loop.Volume, outgoing.loop.Volume, windLoop.Volume = 0, 0, 0
+	end
 
 	-- heat distortion: Roblox has no refraction, so breathe the blur and depth of field
 	local wobble = (math.sin(os.clock() * 5.3) + math.sin(os.clock() * 8.9)) * 0.5
@@ -29870,15 +30058,18 @@ local function update(dt: number)
 
 	local pulse = Biomes.get(regionId).pulse
 	local now = os.clock()
-	if pulse and now >= nextPulse then
+	if not silent and pulse and now >= nextPulse then
 		nextPulse = now + pulse.interval + math.random() * pulse.jitter
 		local sound = Instance.new("Sound")
 		sound.SoundId = pulse.id
 		sound.Volume = pulse.volume * t
 		sound.PlaybackSpeed = pulse.speed * (if pulse.jitter > 0 then 0.85 + math.random() * 0.3 else 1)
 		sound.Parent = SoundService
+		if lastPulse then lastPulse:Destroy() end
+		lastPulse = sound
 		sound:Play()
 		janitor:Add(task.delay(2, function()
+			if lastPulse == sound then lastPulse = nil end
 			sound:Destroy()
 		end), nil, "pulse")
 	end
@@ -30023,6 +30214,8 @@ end
 function BiomeClientController.Destroy()
 	janitor:Cleanup()
 	borrowingLight = false
+	if lastPulse then lastPulse:Destroy() end
+	lastPulse = nil
 	regionId, weatherKey, alpha, dirty, dusk = "", "", 1, true, false
 	table.clear(lastCard)
 end
@@ -30031,7 +30224,7 @@ return BiomeClientController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="189">
+              <Item class="ModuleScript" referent="191">
                 <Properties>
                   <string name="Name">FieldBossController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -30156,7 +30349,7 @@ return FieldBossController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="190">
+              <Item class="ModuleScript" referent="192">
                 <Properties>
                   <string name="Name">WeatherClientController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -30431,14 +30624,15 @@ return WeatherClientController
                 </Properties>
               </Item>
             </Item>
-            <Item class="Folder" referent="191">
+            <Item class="Folder" referent="193">
               <Properties>
                 <string name="Name">Opening</string>
               </Properties>
-              <Item class="ModuleScript" referent="192">
+              <Item class="ModuleScript" referent="194">
                 <Properties>
                   <string name="Name">Actors</string>
-                  <string name="Source"><![CDATA[local v,C,R=Vector3.new,CFrame.new,CFrame.Angles
+                  <string name="Source"><![CDATA[local R6=require(game:GetService("ReplicatedStorage").Ozymandian.Shared.Assets.R6Actor)
+local v,C,R=Vector3.new,CFrame.new,CFrame.Angles
 local pi,sin=math.pi,math.sin
 local A={}
 local function ease(t)
@@ -30447,15 +30641,25 @@ local function ease(t)
 end
 
 -- The same funeral mask appears on the emperor and the toppled monument.
-function A.mask(s,base,k,stone)
+function A.mask(s,base,k,stone,actor)
 	local metal=if stone then Enum.Material.Sandstone else s.metal
 	local gold=if stone then s.sand else s.gold
 	local dark=if stone then s.rock else s.bronze
-	local pieces={}
 	local function lay(name,pos,size,color,angle,ball)
 		local rel=C(pos*k)*(angle or CFrame.identity)
 		local b=s:part(name,base*rel,size*k,color,metal,if ball then Enum.PartType.Ball else nil)
-		table.insert(pieces,{b,rel})
+		if actor then
+			-- The sculpt faces +Z. The R6 head faces -Z.
+			local mount=C(0,0,-.24)*R(0,pi,0)*rel
+			b.Anchored=false
+			b.Massless=true
+			b.CFrame=actor.head.CFrame*mount
+			b.Parent=actor.model
+			local weld=Instance.new("Weld")
+			weld.C0=mount
+			weld.Part0,weld.Part1=actor.head,b
+			weld.Parent=b
+		end
 	end
 	lay("Brow",v(0,.15,0),v(1.7,2.05,1.42),gold,nil,true)
 	lay("Chin",v(0,-.61,.19),v(1.21,1,.97),gold,nil,true)
@@ -30480,85 +30684,110 @@ function A.mask(s,base,k,stone)
 			lay("Onyx",turn:VectorToWorldSpace(v(0,.85,.9)),v(.19,.19,.1),s.ink,turn*R(0,0,pi/4))
 		end
 	end
-	return function(pose)
-		local world=s.base*base*pose
-		for _,p in pieces do p[1].CFrame=world*p[2] end
-	end
 end
 
 function A.king(s,base)
-	local function plate(name,offset,size,color,material)
-		return s:part(name,base*offset,size,color,material or s.metal)
-	end
-	local mask=A.mask(s,base*C(0,6.96,0),1,false)
-	plate("Vestment",C(0,3.12,0),v(3,5.7,1.65),s.ink,s.cloth)
-	for j=-3,3 do
-		plate("Pleat",C(j*.42,1.68,.86)*R(0,0,j*.021),v(.42,3,.17),if j==0 then s.gold else s.bronze)
-	end
-	for _,side in {-1,1} do
+	local king=R6.new("Ozymandias",s.base*base*R(0,pi,0),1.5,s.ink,s.ink,s.bronze)
+	A.mask(s,base,1.09,false,king)
+	local torso=king.torso
+	king:wear(torso,"Belt",C(0,-.78,0),v(2.09,.31,1.18),s.gold,s.metal)
+	king:wear(torso,"Seal",C(0,-.78,-.65)*R(0,0,pi/4),v(.39,.39,.12),s.ink,s.metal)
+	for side=-1,1,2 do
+		local arm,leg=king.arms[side],king.legs[side]
 		for j=0,4 do
-			plate("Pectoral",C(.72*side,5.42-.26*j,1)*R(0,0,.54*side),v(1.75,.16,.25),if j%2==0 then s.gold else s.bronze)
+			king:wear(torso,"Pectoral",C(.47*side,.72-.18*j,-.55)*R(0,0,.54*side),
+				v(1.12,.105,.14),if j%2==0 then s.gold else s.bronze,s.metal)
 		end
-		s:round("Mantle",base*C(side*1.49,5.72,-.25),v(2.27,1.21,2.34),s.red,s.cloth)
-		s:disc("Sun clasp",base*C(side*1.48,5.58,.99)*R(pi/2,0,0),.43,.19,s.gold,s.metal)
-	end
-	plate("Belt",C(0,3.23,0),v(3.28,.51,2.05),s.gold)
-	plate("Seal",C(0,3.23,1.12)*R(0,0,pi/4),v(.59,.59,.21),s.ink)
-	local arms,cape={},{}
-	for _,side in {-1,1} do
-		local pieces={}
-		for j=1,5 do
-			pieces[j]=plate("Lamellar",CFrame.identity,v(.88,.66,1.1),if j%2==1 then s.bronze else s.gold)
+		king:wear(arm,"Mantle",C(0,.77,0),v(1.12,.57,1.23),s.red,s.cloth)
+		king:wear(arm,"Sun clasp",C(0,.72,-.65)*R(0,0,pi/4),v(.36,.36,.1),s.gold,s.metal)
+		for j=0,3 do
+			king:wear(arm,"Lamellar",C(0,.34-j*.274,0),v(1.04,.25,1.05),if j%2==0 then s.bronze else s.gold,s.metal)
 		end
-		pieces[6]=plate("Hand",CFrame.identity,v(.63,.76,.69),s.bronze)
-		arms[side]=pieces
+		king:wear(arm,"Gauntlet",C(0,-.81,0),v(1.03,.4,1.04),s.bronze,s.metal)
+		king:wear(leg,"Greave",C(0,-.38,0),v(1,1.19,1.07),s.bronze,s.metal)
+		king:wear(leg,"Gold trim",C(0,.23,0),v(1,.11,1.09),s.gold,s.metal)
 	end
+	-- Attach every strip to the torso and vary the fold down its length.
+	local cape={}
 	for j=-4,4 do
 		cape[j]={}
 		for k=1,5 do
-			cape[j][k]=plate("Wine silk",CFrame.identity,v(.72,1.33,.16),if math.abs(j)==4 then s.bronze elseif j%2==0 then s.red else Color3.fromRGB(78,12,19),s.cloth)
+			local tone=if math.abs(j)==4 then s.bronze elseif j%2==0 then s.red else Color3.fromRGB(78,12,19)
+			local p=king:wear(torso,"Wine silk",C(j*.32,.42-k*.66,.82),v(.48,.88,.1),tone,s.cloth)
+			cape[j][k]=p:FindFirstChildOfClass("Weld")
 		end
 	end
-	local root=s.base*base
+	king.model.Parent=s.folder
 	return function(time,ritual)
 		local rise=if ritual then ease((time-2)/5) else 0
-		mask(R(-.13+.28*rise+.055*sin(time*.8),.27-.53*ease((time-1)/4),-.035))
-		for side,parts in arms do
-			local lift=if side<0 then rise else rise*.28
-			local joint=root*C(side*1.93,5.34,0)*R(-lift*1.96,0,side*(.11+.44*lift))
-			for j,p in parts do
-				if j==4 then joint*=R(-.25-.47*lift,0,0) end
-				p.CFrame=joint*C(0,-.27,0)
-				joint*=C(0,-.56,0)
-			end
-		end
+		king:look(.13-.28*rise-.055*sin(time*.8),.27-.53*ease((time-1)/4),.035)
+		king:arm(1,.1+rise*2.14,.055+.32*rise)
+		king:arm(-1,.1+rise*.48,.055+.2*rise)
 		for j,ribbon in cape do
-			local top=root*C(j*.48,5.76,-1.03)
-			for k,p in ribbon do
+			local top=C(j*.47,1.27,.97)
+			for k,weld in ribbon do
 				local fold=.07*k+.09*sin(time*2.15-k*.82+j*.5)
-				local frame=top*R(fold,.06*sin(k+j),j*.027+.08*sin(time*1.8-k*.53))
-				p.CFrame=frame*C(0,-.585,0)
-				top=C((frame*C(0,-1.17,0)).Position)*root.Rotation
+				local frame=top*R(-fold,.06*sin(k+j),j*.027+.08*sin(time*1.8-k*.53))
+				weld.C0=frame*C(0,-.585,0)
+				top=C((frame*C(0,-1.17,0)).Position)
 			end
 		end
 	end
 end
 
 function A.figure(s,at,k,robe,kneel)
-	local height=if kneel then 2.35 else 3.65
-	local torso=s:part("Robe",at*C(0,height*k/2,0),v(1.55,height,1.16)*k,robe,s.cloth)
-	local hood=s:round("Hood",at*C(0,(height+.47)*k,0),v(1.27,1.5,1.23)*k,s.rock,s.cloth)
-	local sleeves={}
-	for _,side in {-1,1} do
-		sleeves[side]=s:part("Sleeve",at,v(.47,1.83,.55)*k,robe,s.cloth)
-	end
-	local home=s.base*at
+	local a=R6.new(if kneel then "Witness" else "Citizen",s.base*at,k,robe,robe:Lerp(s.ink,.4))
+	a:wear(a.head,"Headwrap",C(0,.42,.05),v(1.43,.59,1.36),s.rock,s.cloth)
+	a:wear(a.torso,"Sash",C(0,-.57,0),v(2.05,.24,1.05),s.bronze,s.cloth)
+	a:pose(0,kneel,0)
+	a.model.Parent=s.folder
 	return function(bow,reach)
-		local body=home*R(-bow,0,0)
-		torso.CFrame=body*C(0,height*k/2,0)
-		hood.CFrame=body*C(0,(height+.47)*k,-.15*k)*R(-bow*.5,0,0)
-		for side,p in sleeves do
-			p.CFrame=body*C(.93*k*side,(height-.32)*k,0)*R(.27+reach*2.15,0,side*(.14+.25*reach))*C(0,-.77*k,0)
+		a:pose(bow,kneel,0)
+		a:look(-bow*.4,0,0)
+		for side=-1,1,2 do
+			a:arm(side,.27+reach*2.15,.14+.25*reach)
+		end
+	end
+end
+
+function A.pilgrim(s,x,z,k,tone,speed,phase)
+	local a=R6.new("Pilgrim",s.base*C(x,.12,z),k,tone,s.ink)
+	a.model.Parent=s.folder
+	return function(t)
+		local swing=.26*sin(t*speed/(.34*k)+phase)
+		a.root.CFrame=s.base*C(x,.12+k*(3-.12*math.abs(swing)),z-speed*t)
+		for side=-1,1,2 do
+			a:arm(side,-side*swing,.04)
+			a.hips[side].C0=C(k*side,-k,0)*R(side*swing,0,0)*a.basis[side]
+		end
+	end
+end
+
+function A.guard(s,at)
+	local a=R6.new("Last Sentry",s.base*at,1.18,s.ink,s.rock)
+	a:features()
+	a:uniform(s.gold)
+	a:wear(a.head,"Helmet",C(0,.41,0),v(1.51,.63,1.46),s.bronze,s.metal)
+	a:wear(a.head,"Helmet band",C(0,.19,0),v(1.54,.14,1.5),s.gold,s.metal)
+	for side=-1,1,2 do
+		a:wear(a.arms[side],"Shoulder",C(0,.77,0),v(1.14,.56,1.24),s.bronze,s.metal)
+	end
+	a:arm(1,.38,0)
+	local grip=C(0,-.78,-.44)*R(-.38,0,0)
+	a:wear(a.arms[1],"Pike",grip*C(0,1.37,0),v(.14,7.37,.14),s.bronze,s.metal)
+	a:wear(a.arms[1],"Spear",grip*C(0,5.09,0)*R(0,0,pi/4),v(.55,.55,.15),s.gold,s.metal)
+	local banner={}
+	for j=1,9 do
+		local p=a:wear(a.arms[1],"Last colours",grip,v(.45,1.53-.1*j,.06),s.red,s.cloth)
+		banner[j]=p:FindFirstChildOfClass("Weld")
+	end
+	a.model.Parent=s.folder
+	return function(t)
+		a:look(-.13+.022*sin(t*1.6),.09*sin(t*.64),0)
+		a:arm(-1,.06+.04*sin(t*1.6),.09)
+		for j,weld in banner do
+			local wave=t*3-j*.59
+			weld.C0=C(grip.Position*a.scale)*grip.Rotation*C(-j*.43,4.47-j*.07+.15*sin(wave),.37*sin(wave))*R(0,-.44*math.cos(wave),0)
 		end
 	end
 end
@@ -30566,7 +30795,7 @@ return A
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="193">
+              <Item class="ModuleScript" referent="195">
                 <Properties>
                   <string name="Name">Awakening</string>
                   <string name="Source"><![CDATA[local Actors=require(script.Parent.Actors)
@@ -30814,7 +31043,7 @@ return Awakening
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="194">
+              <Item class="ModuleScript" referent="196">
                 <Properties>
                   <string name="Name">Director</string>
                   <string name="Source"><![CDATA[-- Private, disposable sets. CinematicController remains the only camera owner.
@@ -30957,11 +31186,18 @@ function Director.make(folder,rows,focus,maid)
 		table.insert(shots,{duration=row[1],p0=origin+r[1],p1=origin+r[2],p2=origin+r[3],p3=origin+r[4],
 			lookFrom=origin+row.aim[1],lookTo=origin+row.aim[2],fov=row.lens})
 	end
-	local active,motion,cue=0,nil,1
+	-- Remain silent through the final cut back to the playable world.
+	Sound.silenceOpening(true)
+	player:SetAttribute("OZ_SilentOpening",true)
+	maid:Add(function()
+		Sound.silenceOpening(false)
+		player:SetAttribute("OZ_SilentOpening",nil)
+	end)
+	local active,motion=0,nil
 	local function animate(i,eased,t)
 		local row=rows[i]
 		if active~=i then
-			active,cue=i,1
+			active=i
 			folder:ClearAllChildren()
 			local p=palette[row.set]
 			Lighting.ClockTime,Lighting.Brightness=p[1],p[2]
@@ -30984,11 +31220,6 @@ function Director.make(folder,rows,focus,maid)
 			end
 		end
 		draw(row,t,black)
-		while row.cues[cue] and row.cues[cue][1]<=t do
-			local event=row.cues[cue]
-			Sound.play(event[2],nil,event[3])
-			cue+=1
-		end
 		motion(t)
 	end
 	return shots,animate
@@ -30997,7 +31228,7 @@ return Director
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="195">
+              <Item class="ModuleScript" referent="197">
                 <Properties>
                   <string name="Name">Empire</string>
                   <string name="Source"><![CDATA[local Actors=require(script.Parent.Actors)
@@ -31092,15 +31323,17 @@ function Empire.capital(s)
 	s:part("Aqueduct",C(0,16,-15)*R(0,.16,0),v(148,2.2,5),s.rock)
 	s:part("Sun road",C(0,.05,-23),v(15,.15,110),s.salt)
 	local procession={}
-	for j=1,(s.lite and 28 or 60) do
-		local x=s.rng:NextNumber(-6.5,6.5)
-		local z=s.rng:NextNumber(-46,20)
-		local b=s:round("Pilgrim",C(x,1,z),v(.74,2.4,.76),if j%4==0 then s.red else s.rock,s.cloth)
-		table.insert(procession,{b,x,z})
+	-- Stagger the lanes so the R6 silhouettes do not overlap as they walk.
+	for j=1,(s.lite and 16 or 36) do
+		local lane=(j-1)%4
+		local x=(lane-1.5)*3.38+s.rng:NextNumber(-.27,.27)
+		local z=18-math.floor((j-1)/4)*7.4-lane*1.21+s.rng:NextNumber(-.65,.65)
+		local tone=if j%4==0 then s.red elseif j%3==1 then s.sand else s.rock
+		procession[j]=Actors.pilgrim(s,x,z,.51,tone,.72+lane*.055,j*2.3)
 	end
 	s:motes(v(-13,14,0),v(100,6,72),s.salt,true,9,10,1)
 	return function(t)
-		for j,p in procession do p[1].CFrame=s.base*C(p[2],1+.07*sin(j+t*4),p[3]-t*(.7+j%3*.08)) end
+		for _,walk in procession do walk(t) end
 	end
 end
 
@@ -31175,7 +31408,7 @@ return Empire
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="196">
+              <Item class="ModuleScript" referent="198">
                 <Properties>
                   <string name="Name">Ruin</string>
                   <string name="Source"><![CDATA[local Actors=require(script.Parent.Actors)
@@ -31265,29 +31498,16 @@ function Ruin.silence(s)
 	end
 	s:arch(C(9,0,-35),6,8,s.rock)
 	s:part("Last needle",C(4,15,-61)*R(0,0,.03),v(3.1,34,3.1),s.rock)
-	local guard=Actors.figure(s,C(5,-.15,4)*R(0,pi-.45,0),1.3,s.ink,false)
-	s:disc("Helmet",C(5,5.47,4),.95,.4,s.bronze,s.metal)
-	s:disc("Helmet band",C(5,5.26,4),.94,.13,s.gold,s.metal)
-	s:disc("Pike",C(3.63,4,4.38),.09,9,s.bronze,s.metal)
-	s:part("Spear",C(3.63,8.44,4.38)*R(0,0,pi/4),v(.66,.66,.19),s.gold,s.metal)
-	local banner={}
-	for j=1,9 do
-		banner[j]=s:part("Last colours",CFrame.identity,v(.52,1.8-.13*j,.07),s.red,s.cloth)
-	end
+	local guard=Actors.guard(s,C(5,-.28,4)*R(0,pi-.45,0))
 	s:motes(v(0,1,-7),v(46,3,25),s.sand,true,12,5,.7)
 	s:motes(v(0,3,7),v(23,7,13),s.salt,false,12,.1,.6)
-	return function(t)
-		guard(.08+.017*sin(t*1.6),.12)
-		for j,p in banner do
-			p.CFrame=s.base*C(3.64+j*.43,7-j*.07+.17*sin(t*3-j*.5),4.4+.37*sin(t*3-j*.7))*R(0,.44*cos(t*3-j*.7),0)
-		end
-	end
+	return guard
 end
 return Ruin
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="197">
+              <Item class="ModuleScript" referent="199">
                 <Properties>
                   <string name="Name">Set</string>
                   <string name="Source"><![CDATA[-- All scenery belongs to the current cut. Coordinates are local to the stage.
@@ -31475,7 +31695,7 @@ return Set
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="198">
+            <Item class="ModuleScript" referent="200">
               <Properties>
                 <string name="Name">ProfileController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -31558,7 +31778,7 @@ return ProfileController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="199">
+            <Item class="ModuleScript" referent="201">
               <Properties>
                 <string name="Name">ScopeController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -31628,7 +31848,7 @@ return Scope
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="200">
+            <Item class="ModuleScript" referent="202">
               <Properties>
                 <string name="Name">SoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -31647,6 +31867,18 @@ local interface: { Voice } = {}
 local group: SoundGroup? = nil
 local preload: thread? = nil
 local RANGE = 165
+local silentOpening = false
+
+-- Discard old one-shots, including menu sounds still loading. Never queue
+-- missed effects for playback when the player skips or returns to the world.
+function SoundController.silenceOpening(silent: boolean)
+	silentOpening = silent
+	if silent then
+		for _, pool in {world, interface} do
+			for _, voice in pool do voice.sound:Stop() end
+		end
+	end
+end
 
 local function reserve(spatial: boolean, now: number): Voice
 	local pool = if spatial then world else interface
@@ -31681,6 +31913,7 @@ local function reserve(spatial: boolean, now: number): Voice
 end
 
 function SoundController.play(cue: string, position: Vector3?, pitch: number?)
+	if silentOpening then return end
 	local layers = Assets.Sounds[cue]
 	if not layers then return end
 	local camera = workspace.CurrentCamera
@@ -31748,7 +31981,7 @@ return SoundController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="ModuleScript" referent="201">
+            <Item class="ModuleScript" referent="203">
               <Properties>
                 <string name="Name">TargetLockController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -32087,11 +32320,11 @@ return TargetLockController
 ]]></string>
               </Properties>
             </Item>
-            <Item class="Folder" referent="202">
+            <Item class="Folder" referent="204">
               <Properties>
                 <string name="Name">UI</string>
               </Properties>
-              <Item class="ModuleScript" referent="203">
+              <Item class="ModuleScript" referent="205">
                 <Properties>
                   <string name="Name">ArchiveArt</string>
                   <string name="Source"><![CDATA[--!strict
@@ -32191,7 +32424,7 @@ return Art
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="204">
+              <Item class="ModuleScript" referent="206">
                 <Properties>
                   <string name="Name">BossHUDController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -32514,7 +32747,7 @@ return BossHUDController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="205">
+              <Item class="ModuleScript" referent="207">
                 <Properties>
                   <string name="Name">CharacterSelect</string>
                   <string name="Source"><![CDATA[--!strict
@@ -32873,7 +33106,7 @@ return Select
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="206">
+              <Item class="ModuleScript" referent="208">
                 <Properties>
                   <string name="Name">CompassController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -33160,7 +33393,7 @@ return CompassController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="207">
+              <Item class="ModuleScript" referent="209">
                 <Properties>
                   <string name="Name">CreditsRollUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -33304,7 +33537,7 @@ return CreditsRollUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="208">
+              <Item class="ModuleScript" referent="210">
                 <Properties>
                   <string name="Name">DialogueUIController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -33427,7 +33660,7 @@ local function showChoices(current: Types.DialogueView)
 	end
 end
 
-local function playVoice(current: Types.DialogueView): (() -> ())?
+local function playVoice(current: Types.DialogueView)
 	for _, listener in table.clone(voiceListeners) do
 		task.spawn(listener, current.voice, current.text)
 	end
@@ -33439,11 +33672,6 @@ local function playVoice(current: Types.DialogueView): (() -> ())?
 		sound.Parent = SoundService
 		sound:Play()
 		voiceSound = sound
-		return nil
-	end
-	-- No recording yet: a soft murmur, pitched per speaker.
-	return function()
-		SoundController.play("Murmur", nil, current.pitch)
 	end
 end
 
@@ -33461,8 +33689,8 @@ local function open(current: Types.DialogueView)
 	local framed = CinematicController.framing(current.focus + Vector3.new(0, 1, 0), from, 10, 2)
 	CinematicController.hold("dialogue", framed * CFrame.Angles(math.rad(-9), math.rad(6), 0))
 
-	local murmur = playVoice(current)
-	finishLine = StoryKit.typewriter(line, body, current.text, 42, murmur, function()
+	playVoice(current)
+	finishLine = StoryKit.typewriter(line, body, current.text, 42, nil, function()
 		typed = true
 		showChoices(current)
 	end)
@@ -33484,26 +33712,27 @@ local function refreshNpcs()
 	end
 	for _, model in folder:GetChildren() do
 		local id = model:GetAttribute("OZ_Npc")
-		local present = type(id) == "string" and player:GetAttribute("OZ_Npc_" .. id) == model:GetAttribute("OZ_Spot")
+		if type(id) ~= "string" then continue end
+		local present = player:GetAttribute("OZ_Npc_" .. id) == model:GetAttribute("OZ_Spot")
 		if model:GetAttribute("OZ_Shown") ~= present then
 			model:SetAttribute("OZ_Shown", present)
 			for _, part in model:GetChildren() do
 				if part:IsA("BasePart") then
 					part.LocalTransparencyModifier = if present then 0 else 1
-					part.CanCollide = present and part.Name ~= "Halo"
+					part.CanCollide = present and part.Name == "Torso"
 				end
 			end
-			local robe = model:FindFirstChild("Robe")
-			local tag = robe and robe:FindFirstChild("Nameplate")
+			local torso = model:FindFirstChild("Torso")
+			local tag = torso and torso:FindFirstChild("Nameplate")
 			if tag and tag:IsA("BillboardGui") then
 				tag.Enabled = present
-			elseif robe and present then
+			elseif torso and present then
 				local board = Instance.new("BillboardGui")
 				board.Name = "Nameplate"
 				board.Size = UDim2.fromOffset(126, 21)
-				board.StudsOffset = Vector3.new(0, 4.2, 0)
+				board.StudsOffset = Vector3.new(0, 3.45, 0)
 				board.MaxDistance = 40
-				board.Parent = robe
+				board.Parent = torso
 				local profile = NPCs.Profiles[id :: string]
 				local name = StoryKit.text(board, UDim2.fromScale(1, 1), UDim2.new(), 18)
 				name.Text = profile.name
@@ -33548,30 +33777,34 @@ function DialogueUIController.Init()
 	janitor:Add(line)
 end
 
+-- Pose the R6 motors locally. Moving the head part directly would drag
+-- the entire welded assembly, including its server-owned talk target.
 local rest=setmetatable({},{__mode="k"})
 local function lookAtVisitor(model,now)
-	local head=model:FindFirstChild("Head")
+	local torso=model:FindFirstChild("Torso")
+	local base=model:FindFirstChild("HumanoidRootPart")
 	local hero=player.Character
-	local root=hero and hero:FindFirstChild("HumanoidRootPart")
-	if not head or not root then return end
-	local distance=(root.Position-head.Position).Magnitude
+	local visitor=hero and hero:FindFirstChild("HumanoidRootPart")
+	if not torso or not base or not visitor then return end
+	local neck,spine=torso:FindFirstChild("Neck"),base:FindFirstChild("RootJoint")
+	if not neck or not spine then return end
+	local delta=base.CFrame:PointToObjectSpace(visitor.Position)
+	local distance=delta.Magnitude
 	if distance>55 then return end
-	local home=rest[head] or head.CFrame
-	rest[head]=home
-	local attentive=view and (view.focus-head.Position).Magnitude<6
-	local phase=now*1.65+home.Position.X
-	local delta=root.Position-home.Position
-	local yaw=if distance<13 then math.clamp(math.atan2(-delta.X,-delta.Z),-1.05,1.05) else .09*math.sin(phase)
-	local nod=if attentive then .09*math.sin(phase*3)-.14 else .036*math.cos(phase)
-	local target=home*CFrame.Angles(nod,yaw,.03*math.sin(phase))
-	head.CFrame=head.CFrame:Lerp(target,.25)
-	for _,name in {"Blindfold","Halo"} do
-		local accessory=model:FindFirstChild(name)
-		if accessory then
-			rest[accessory]=rest[accessory] or home:ToObjectSpace(accessory.CFrame)
-			accessory.CFrame=head.CFrame*rest[accessory]
-		end
+	local home=rest[model]
+	if not home then
+		home={spine.C0,neck.C0}
+		rest[model]=home
 	end
+	local attentive=view and (view.focus-base.Position).Magnitude<6
+	local phase=now*1.65+base.Position.X
+	local yaw=if distance<13 then math.atan2(-delta.X,-delta.Z) else 0
+	local glance=math.clamp(yaw,-.58,.58)
+	local nod=if attentive then .09*math.sin(phase*3)-.14 else .036*math.cos(phase)
+	local turn=CFrame.Angles(0,yaw-glance,0)
+	local look=CFrame.Angles(nod,glance+.04*math.sin(phase),.03*math.sin(phase))
+	spine.C0=spine.C0:Lerp(turn*home[1],.18)
+	neck.C0=neck.C0:Lerp(CFrame.new(home[2].Position)*look*home[2].Rotation,.25)
 end
 
 function DialogueUIController.Start()
@@ -33625,7 +33858,7 @@ return DialogueUIController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="209">
+              <Item class="ModuleScript" referent="211">
                 <Properties>
                   <string name="Name">FirstSteps</string>
                   <string name="Source"><![CDATA[--!strict
@@ -33780,7 +34013,7 @@ return FirstSteps
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="210">
+              <Item class="ModuleScript" referent="212">
                 <Properties>
                   <string name="Name">Gilt</string>
                   <string name="Source"><![CDATA[--!strict
@@ -33951,7 +34184,7 @@ return Gilt
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="211">
+              <Item class="ModuleScript" referent="213">
                 <Properties>
                   <string name="Name">HUDController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -34417,7 +34650,7 @@ return HudController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="212">
+              <Item class="ModuleScript" referent="214">
                 <Properties>
                   <string name="Name">HUDLayout</string>
                   <string name="Source"><![CDATA[--!strict
@@ -34472,7 +34705,7 @@ return HUDLayout
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="213">
+              <Item class="ModuleScript" referent="215">
                 <Properties>
                   <string name="Name">ItemInspectUI</string>
                   <string name="Source"><![CDATA[--!strict
@@ -34806,7 +35039,7 @@ return ItemInspectUI
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="214">
+              <Item class="ModuleScript" referent="216">
                 <Properties>
                   <string name="Name">MenuController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -35280,7 +35513,7 @@ return MenuController
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="215">
+              <Item class="ModuleScript" referent="217">
                 <Properties>
                   <string name="Name">PartyPrompt</string>
                   <string name="Source"><![CDATA[--!strict
@@ -35377,7 +35610,7 @@ return Prompt
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="216">
+              <Item class="ModuleScript" referent="218">
                 <Properties>
                   <string name="Name">SkillPalette</string>
                   <string name="Source"><![CDATA[--!strict
@@ -35546,7 +35779,7 @@ return Palette
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="217">
+              <Item class="ModuleScript" referent="219">
                 <Properties>
                   <string name="Name">StoryKit</string>
                   <string name="Source"><![CDATA[--!strict
@@ -35688,7 +35921,7 @@ return StoryKit
 ]]></string>
                 </Properties>
               </Item>
-              <Item class="ModuleScript" referent="218">
+              <Item class="ModuleScript" referent="220">
                 <Properties>
                   <string name="Name">WorldMapController</string>
                   <string name="Source"><![CDATA[--!strict
@@ -36199,7 +36432,7 @@ return WorldMapController
                 </Properties>
               </Item>
             </Item>
-            <Item class="ModuleScript" referent="219">
+            <Item class="ModuleScript" referent="221">
               <Properties>
                 <string name="Name">VFXSoundController</string>
                 <string name="Source"><![CDATA[--!strict
@@ -36887,7 +37120,7 @@ return VFXSoundController
               </Properties>
             </Item>
           </Item>
-          <Item class="LocalScript" referent="220">
+          <Item class="LocalScript" referent="222">
             <Properties>
               <string name="Name">Main</string>
               <string name="Source"><![CDATA[--!strict
@@ -36963,7 +37196,7 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="221">
+  <Item class="Workspace" referent="223">
     <Properties>
       <string name="Name">Workspace</string>
       <BinaryString name="AttributesSerialize">AgAAABUAAABPWl9PcGVuVW5idWlsdFJlZ2lvbnMDABMAAABPWl9VbmxvY2tBbGxSZWdpb25zAwA=</BinaryString>
@@ -36972,7 +37205,7 @@ end)
       <int name="StreamingMinRadius">192</int>
       <int name="StreamingTargetRadius">640</int>
     </Properties>
-    <Item class="SpawnLocation" referent="222">
+    <Item class="SpawnLocation" referent="224">
       <Properties>
         <string name="Name">SpawnLocation</string>
         <bool name="Anchored">true</bool>

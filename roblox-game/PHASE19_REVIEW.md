@@ -16,6 +16,10 @@ The nine panels supplied by the owner guide the framing and timing. Shot labels 
 
 All checks below are **NOT RUN**. Use an unused slot in an isolated copy. Keep existing characters intact.
 
+The opening has no sound cues. Confirm that menu and weather sounds stop, that no sound plays during the last transition and that normal game audio returns after both skip and completion. Future narration can use the line timings in Films. The sound controller suppresses pooled game effects until the director releases the scene.
+
+During the balcony and oath shots, inspect Ozymandias under Workspace → Memory. Confirm the R6 Humanoid, six body parts, anchored root, neck and shoulders. Check the mask and crown during the head turn, armor during the arm lift and mantle during the bow. Watch for overlapping pilgrims and check the guard’s grip. At camp, approach each witness from both sides, check head tracking, single nameplate and Talk, then change quest stage. Verify no duplicate figures or interaction prompts. Unrecorded dialogue should show subtitles without murmurs.
+
 | Time | What to look for in Studio |
 |---|---|
 | 0:00–0:05 | The swinging bronze bell reads against lit inscriptions and airborne gold dust. |
@@ -42,9 +46,9 @@ All checks below are **NOT RUN**. Use an unused slot in an isolated copy. Keep e
 
 | Asset | Current fallback and replacement point | Review |
 |---|---|---|
-| Opening environments, emperor, ruins, witnesses and cloth | Stylized procedural stand-ins in client/Controllers/Opening. An unavailable avatar falls back to a shroud or robed silhouette. | Authored meshes, textures and cloth detail remain open. Check framing, light, glyphs and set creation cost on phones. |
-| Gardens and Maiden | Local projection and a fallback veil in client/Controllers/FilmStage. | Review art, scale and pop-in. |
-| Narrator, witnesses, boss lines | Subtitles, existing sound cues and NPC murmurs. Films and NPCDatabase supply dialogue. | Supply authorized recordings and time against lines on all inputs. |
+| Opening environments, emperor, ruins, witnesses and cloth | R6 actors with procedural costumes and scenery. An unavailable avatar falls back to a shroud or R6 silhouette. | Authored meshes, textures and cloth detail remain open. Check framing, light, glyphs and set creation cost on phones. |
+| Gardens and Maiden | Local projection with the shared Maiden R6 costume in client/Controllers/FilmStage. | Review art, scale and pop-in. |
+| Narrator, witnesses, boss lines | Opening audio is intentionally empty. Unrecorded NPC lines are silent. Films and NPCDatabase supply dialogue. | Supply authorized recordings and time against lines on all inputs. |
 | District, danger, boss and chapter score | Empty ChapterSound.score and existing boss music slots. Wind and registry effects supply ambience. | Supply approved audio IDs, check permissions, transitions and mix. |
 | Actor and creature performances | Procedural poses, segmented cloth, a temporary character copy and a live character reveal. | Full-body awakening, joint contacts, collapse, restraint break, camera framing and transitions need art review. |
 | Prior asset report 203785492 | Historical 18R type mismatch. No new ID assigned. | Check current Studio Output before attributing it to this place. |
