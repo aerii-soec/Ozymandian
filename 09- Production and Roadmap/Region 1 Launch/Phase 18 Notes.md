@@ -18,3 +18,6 @@ The eight districts are a terrain greybox. The Gates fortress and underground Sa
 Verify visibility and friendly-fire prevention with more than four players on one server, simultaneous attempts at the same boss, both boss clears, late responses, disconnects, death and cleanup. Check slot rewards, old saves, rejoining, all eight checkpoints, dungeon access, shortcuts and map edges. Studio reported unavailable API services, so persistence could not be assumed in the reported session. The reported asset ID 203785492 was not found in the project.
 
 The client startup fix removes an extra end in HostileAnimator. Reopen the rebuilt place for the updated source. The open Studio session was left untouched.
+
+## World rebuild (planned)
+See [Phase 18R world reconstruction](World%20Rebuild/README.md) for replacement of the visual greybox while preserving multiplayer, saved IDs and release gates. This is a design handoff; Studio acceptance remains open.

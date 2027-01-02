@@ -2,6 +2,9 @@
 Status: owner-approved topology, Region 1 scope; locations/quantities provisional.
 Reference source: roblox-game/src/shared/Data/RegionDatabase.luau, WorldConfig, TerrainBuilder, MonumentBuilder, SpatialGridService, RegionGates.
 
+## Region 1 detailed rebuild references
+The dedicated [Phase 18R Region 1 world reconstruction](World%20Rebuild/README.md) includes the latest source-coordinate manifest and detailed navigation, encounter, quest, dungeon and art references. Use it for actual Region 1 work rather than the five-region concept map.
+
 ## Visual references
 
 ![Top-down terrain design map](World%20Map%20-%20Top%20View.jpg)

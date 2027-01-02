@@ -33,6 +33,9 @@ R1-011 Typed enemy definitions and shared state machine/controller/attack schedu
 
 R1-018 Party service plus UI; public visibility and non-friendly-fire; validate >4 players on same server. R1-019 scoped instance service + isolated boss arena runtime, ready roster, local cutscene isolation, cleanup/return; integrate existing BossBase. R1-020 per-slot rewards, public spawn timers, personal rest, global weather; verify simultaneous independent boss attempts. R1-021 terrain greybox eight districts, two continuous dungeons, eight monolith targets, visible landmarks, routes, boundary validation. R1-022 authored enemies/loot/camps/shortcuts, vertical traversal and Sand Tide. Exit: shared public routes, unrelated players visible, bosses scoped, dungeons public, both bosses accessible and defeat both; no map edge bypass or orphaned save.
  
+### Phase 18R — world rebuild (current next work)
+See [Phase 18R world reconstruction](World%20Rebuild/README.md). Replace greybox R1-021/R1-022 via slices 18R-A–F; retain R1-018–020 multiplayer architecture and runtime acceptance. Do not proceed to Phase 19 until world, source anchor validation and public/private separation are reviewed.
+
 ## Phase 19 — narrative and full loop (P0)
 R1-023 first-time opening cinematic after atomic creation, skip/continue/fail handling, accessibility. R1-024 class onboarding, questline revisions for 5 quests, journal and story encounters; ensure old flags not required. R1-025 personal chapter completion after both bosses, gated canal and optional post-completion activities, no forced NG+. Exit: new and legacy players can complete Region 1 without external test cheats, no inaccessible objectives, save on rejoin.
  
