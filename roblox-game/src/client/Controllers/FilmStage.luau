@@ -96,6 +96,29 @@ function Stage.make(folder,id,short,focus,maid)
 			end
 		end
 	end
+	if id:find("ankh_vor") then
+		local chains,dust={},{}
+		local defeat=id=="ankh_vorDefeat"
+		local intro=id=="ankh_vorIntro"
+		for j=1,16 do
+			chains[j]=part("Wind fetter",v(1.8,.75,1),v(0,0,0),gold)
+			dust[j]=part("Sand streamer",v(.35,.18,6),v(0,0,0),stone)
+		end
+		animation=function(i,t)
+			local u=if short then t else (i-1+t)/#rows
+			local release=if intro then 0 else math.clamp((u-.28)*2.4,0,1)
+			grade.Saturation=if defeat then -.65*(1-u) else -.32*u
+			for j,link in chains do
+				local a=j*math.pi/8
+				local r=6+release*14
+				link.CFrame=cf(origin+v(r*math.sin(a),if intro then 1 else 7-6*release^2,r*math.cos(a)))*CFrame.Angles(release*j,a,0)
+				link.Transparency=release
+				local d=if intro then 35-28*u else 10+18*u
+				dust[j].CFrame=cf(origin)*CFrame.Angles(0,a+5*u,0)*cf(d,1+(j%5)*u,0)
+				dust[j].Transparency=if defeat then u else .32
+			end
+		end
+	end
 	local shots = {}
 	for i,row in rows do
 		if short and i>1 then break end

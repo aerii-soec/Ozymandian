@@ -94,6 +94,13 @@ end
 
 local function bones(root:Instance)
 	local m=K.group(root,"The leviathan road")
+	for j=1,12 do
+		local p=K.at(-229-2.7*j,102-1.5*j)
+		K.part(m,"Snapped mooring",p*cf(0,1.2,0)*rot(j%2,0,-.45),v(2.9,.8,1.3),K.iron,true)
+	end
+	local wreck=K.at(-239,113)
+	K.part(m,"Overturned cart",wreck*cf(0,2,0)*rot(0,.4,1),v(8,2,5),K.dusk,true)
+	K.disc(m,wreck*cf(3,2,2)*rot(0,0,1),2.2,.6,K.gold,true)
 	for i=1,8 do
 		local x=-367+11*i
 		local h=19+8*math.sin(i*pi/9)

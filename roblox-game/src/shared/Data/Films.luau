@@ -1,6 +1,17 @@
 -- seconds, camera start, end, subject, narration, marker, title
 local v = Vector3.new
 return {
+	ankh_vorIntro={
+		{8,v(16,4,41),v(-12,3,37),v(0,2,8),nil,"Whisper"},
+		{8,v(-22,14,31),v(-8,23,18),v(0,0,0),nil,"Inscribe"},
+		{11,v(6,3,29),v(16,11,33),v(0,10,0),nil,"Roar"},
+		{7,v(2,6,34),v(-8,8,43),v(0,10,0),nil,"Slam","ANKH-VOR  •  Scourge of the Dune-Sea"},
+	},
+	ankh_vorPhase={
+		{4,v(-18,5,20),v(-7,10,24),v(0,8,0),nil,"Inscribe"},
+		{6,v(9,7,32),v(0,12,40),v(0,9,0),nil,"Roar","THE SCREAMING SKY"},
+	},
+	ankh_vorDefeat={{4,v(7,6,27),v(-9,18,34),v(0,6,0),"The wind belongs to no one.","Whisper"}},
 	khem_raIntro={
 		{7,v(19,4,37),v(7,8,31),v(0,5,0),nil,"Slam"},
 		{9,v(-14,5,22),v(-10,11,25),v(0,10,0),"The gates remain sealed.","Whisper"},

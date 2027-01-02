@@ -444,7 +444,12 @@ local function think(boss: Boss, now: number)
 	boss.lastStep = now
 	local elapsed = now - boss.since
 	if boss.state == "Intro" then
+		if boss.definition.id=="ankh_vor" then
+			local rise=math.clamp((elapsed/(boss.memory.length or 34)-.45)*3,0,1)
+			boss.altitude=-19*(1-rise)^2+math.sin(math.pi*rise)*6
+		end
 		if ready(boss,elapsed,BossBase.IntroSeconds) then
+			boss.altitude=0
 			boss.nextCast = now + 0.8
 			setState(boss, "Fighting")
 		end

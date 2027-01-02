@@ -185,8 +185,14 @@ local function pose(boss: Boss, now: number): { [string]: CFrame }
 	if boss.state == "Dormant" then
 		flap, fold, neck = -0.35, 0.9, -0.5
 	elseif boss.state == "Intro" or boss.state == "Transition" then
-		local t = math.sin(math.clamp((now - boss.since) / 3.5, 0, 1) * math.pi)
-		raise, neck = 0.8 * t, 0.5 * t
+		local u=math.clamp((now-boss.since)/(boss.memory.length or 10),0,1)
+		local open=if boss.state=="Intro" then math.clamp((u-.45)*3,0,1) else u
+		local t=math.sin(open*math.pi)
+		fold,raise,neck=1.1*(1-open),.92*t,.61*t-.42*(1-open)
+		flap+=.16*math.sin(4*math.pi*u)*open
+	elseif boss.state=="Dying" then
+		local release=math.clamp((now-boss.since)/3,0,1)
+		raise,fold,neck=math.sin(release*math.pi)*.6,release,-.8*release
 	elseif boss.state == "Staggered" then
 		flap, neck = -0.45, -0.8
 	end

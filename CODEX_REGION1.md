@@ -164,3 +164,7 @@ Implemented. AccountSchema now distinguishes new Journey19 slots from old false 
 ### 19G · Stage the last watch and synchronize private encounter scenes
 
 19F 880ad66. BossBase, ArenaService, KhemRa, BossHUDController, Films, FilmStage and Dungeons. World18r 371 including concurrent groups, skip barrier and 60% floor, release 77. Kill simulation uses damage injection. Studio NOT RUN for poses, pillar occlusion, telegraphs and full fights. Next 19H.
+
+### 19H · Animate the bound storm and defer hazards to combat resume
+
+19G aeb9b39. AnkhVor, BossBase, Films, FilmStage and DistrictArt add wreckage, 34s emergence, 10s transition and release. World18r 378 including 70% floor and vortex deferral. Studio NOT RUN for composition, natural combat and audio. Next 19I.
