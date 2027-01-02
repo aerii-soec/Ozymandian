@@ -132,10 +132,8 @@ local function playVoice(current: Types.DialogueView): (() -> ())?
 		voiceSound = sound
 		return nil
 	end
-	-- No recording yet: a soft murmur, pitched per speaker.
-	return function()
-		SoundController.play("Murmur", nil, current.pitch)
-	end
+	-- Unrecorded lines are subtitles only.
+	return nil
 end
 
 local function open(current: Types.DialogueView)

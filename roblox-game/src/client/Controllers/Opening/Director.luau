@@ -138,11 +138,18 @@ function Director.make(folder,rows,focus,maid)
 		table.insert(shots,{duration=row[1],p0=origin+r[1],p1=origin+r[2],p2=origin+r[3],p3=origin+r[4],
 			lookFrom=origin+row.aim[1],lookTo=origin+row.aim[2],fov=row.lens})
 	end
-	local active,motion,cue=0,nil,1
+	-- Remain silent through the final cut back to the playable world.
+	Sound.silenceOpening(true)
+	player:SetAttribute("OZ_SilentOpening",true)
+	maid:Add(function()
+		Sound.silenceOpening(false)
+		player:SetAttribute("OZ_SilentOpening",nil)
+	end)
+	local active,motion=0,nil
 	local function animate(i,eased,t)
 		local row=rows[i]
 		if active~=i then
-			active,cue=i,1
+			active=i
 			folder:ClearAllChildren()
 			local p=palette[row.set]
 			Lighting.ClockTime,Lighting.Brightness=p[1],p[2]
@@ -165,11 +172,6 @@ function Director.make(folder,rows,focus,maid)
 			end
 		end
 		draw(row,t,black)
-		while row.cues[cue] and row.cues[cue][1]<=t do
-			local event=row.cues[cue]
-			Sound.play(event[2],nil,event[3])
-			cue+=1
-		end
 		motion(t)
 	end
 	return shots,animate

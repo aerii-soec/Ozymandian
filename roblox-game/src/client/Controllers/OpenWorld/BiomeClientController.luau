@@ -228,7 +228,7 @@ local function update(dt: number)
 		end
 		incoming.emitter.Rate, outgoing.emitter.Rate = 0, 0
 		incoming.loop.Volume, outgoing.loop.Volume = 0, 0
-		windLoop.Volume = .04
+		windLoop.Volume = 0
 		depth.Enabled, blur.Size = false, 0
 		dirty = true
 		return
@@ -282,6 +282,10 @@ local function update(dt: number)
 	incoming.loop.Volume = incoming.volume * share * windMix
 	outgoing.loop.Volume = outgoing.volume * (1 - t)
 	windLoop.Volume = n.wind * math.min(1,windMix)
+	local silent = player:GetAttribute("OZ_SilentOpening")
+	if silent then
+		incoming.loop.Volume, outgoing.loop.Volume, windLoop.Volume = 0, 0, 0
+	end
 
 	-- heat distortion: Roblox has no refraction, so breathe the blur and depth of field
 	local wobble = (math.sin(os.clock() * 5.3) + math.sin(os.clock() * 8.9)) * 0.5
@@ -292,7 +296,7 @@ local function update(dt: number)
 
 	local pulse = Biomes.get(regionId).pulse
 	local now = os.clock()
-	if pulse and now >= nextPulse then
+	if not silent and pulse and now >= nextPulse then
 		nextPulse = now + pulse.interval + math.random() * pulse.jitter
 		local sound = Instance.new("Sound")
 		sound.SoundId = pulse.id
