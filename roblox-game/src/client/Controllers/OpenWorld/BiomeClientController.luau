@@ -216,7 +216,27 @@ local function enter(id: string)
 end
 
 local windMix=1
+local borrowingLight = false
 local function update(dt: number)
+	-- Do not carry the player's biome into the prologue's private sets.
+	if player:GetAttribute("OZ_MemoryStage") then
+		if not borrowingLight then
+			borrowingLight = true
+			incoming.emitter:Clear()
+			outgoing.emitter:Clear()
+			grade.Enabled, bloom.Enabled, rays.Enabled = false, false, false
+		end
+		incoming.emitter.Rate, outgoing.emitter.Rate = 0, 0
+		incoming.loop.Volume, outgoing.loop.Volume = 0, 0
+		windLoop.Volume = .04
+		depth.Enabled, blur.Size = false, 0
+		dirty = true
+		return
+	end
+	if borrowingLight then
+		borrowingLight = false
+		grade.Enabled, bloom.Enabled, rays.Enabled = true, true, true
+	end
 	local camera = workspace.CurrentCamera
 	local id = WeatherClient.regionId()
 	local position = if camera then camera.CFrame.Position else nil
@@ -424,6 +444,7 @@ end
 
 function BiomeClientController.Destroy()
 	janitor:Cleanup()
+	borrowingLight = false
 	regionId, weatherKey, alpha, dirty, dusk = "", "", 1, true, false
 	table.clear(lastCard)
 end

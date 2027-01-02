@@ -325,11 +325,23 @@ local function render(dt: number)
 		elapsed += dt
 		local t = math.clamp(elapsed / shot.duration, 0, 1)
 		local eased = TweenService:GetValue(t, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-		if animate then animate(index,eased) end
 		local position = bezier(shot.p0, shot.p1, shot.p2, shot.p3, eased)
+		local aim = shot.lookFrom:Lerp(shot.lookTo, eased)
+		local fov = shot.fov
+		if animate then
+			-- Actors follow shot time independently of the eased camera rail.
+			local ok, eye, subject, lens = pcall(animate, index, eased, math.min(elapsed, shot.duration))
+			if not ok then
+				warn("Film presentation failed", index, eye)
+				finish()
+				return
+			elseif eye then
+				position, aim, fov = eye, subject, lens
+			end
+		end
 		camera.CameraType = Enum.CameraType.Scriptable
-		camera.CFrame = CFrame.lookAt(position, shot.lookFrom:Lerp(shot.lookTo, eased))
-		camera.FieldOfView = shot.fov
+		camera.CFrame = CFrame.lookAt(position, aim)
+		camera.FieldOfView = fov
 		if t >= 1 then
 			if index < #sequence.shots then
 				index += 1
