@@ -44,9 +44,11 @@ end
 
 function Formulas.weight(inventory: { Types.InventorySlot }, equipment: Types.EquipmentData): number
 	local total = 0
+	local main=itemIn(inventory,equipment.MainHand)
 	local worn = equipment :: { [string]: string? }
 	for _, slotName in ItemDatabase.SlotOrder do
 		local item = itemIn(inventory, worn[slotName])
+		if slotName=="OffHand" and main and main.weapon and not ItemDatabase.canShield(main.weapon.class) then continue end
 		total += if item then item.weight else 0
 	end
 	return total
@@ -101,6 +103,10 @@ function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
 	local essence = 1 + 0.02 * Formulas.effective(stats.Resonance)
 	local defense, poise = 0, 100
 	local damage, speed, class, art = 1, 1, "Blade", "ArtCleave"
+	local upgrade,focus,guard,parry,mana,dodge,sprint,heal=1,1,1,0,1,1,1,1
+	for _,slot in data.Inventory do
+		if slot.uid==worn.MainHand then upgrade+=0.06*math.min(5,slot.upgradeLevel) end
+	end
 	local weaponMet, shieldMet = true, false
 	local unmet: { Types.EquipmentSlotName } = {}
 
@@ -109,6 +115,15 @@ function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
 		if not item then
 			continue
 		end
+		if slotName=="OffHand" and not ItemDatabase.canShield(class) then continue end
+		if item.id=="mirage_thread" then mana=0.9
+		elseif item.id=="sentry_oath" then guard*=0.9
+		elseif item.id=="windstep_sigil" then dodge=0.9
+		elseif item.id=="dune_runner_sash" then sprint=0.9
+		elseif item.id=="sandheart_knot" then heal=1.1
+		elseif item.id=="tally_bulwark" then guard*=0.75
+		elseif item.id=="dustwalker_buckler" then guard*=1.18 parry=0.045
+		elseif item.id=="sanctum_ward" then guard*=0.95 end
 		local met = Formulas.meets(stats, item)
 		local power = if met then 1 else Formulas.UnmetEffectiveness
 		if not met then
@@ -126,7 +141,8 @@ function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
 		end
 		local weapon = item.weapon
 		if weapon and slotName == "MainHand" then
-			damage = weapon.base / 20
+			focus=weapon.base/17
+			damage = upgrade * weapon.base / 20
 				* (1 + weapon.strength * Formulas.effective(stats.Strength) + weapon.dexterity * Formulas.effective(stats.Dexterity))
 				* power
 			speed = weapon.speed * (if met then 1 else Formulas.UnmetSpeed)
@@ -140,9 +156,10 @@ function Formulas.derive(data: Types.ProfileData): Types.DerivedStats
 	local weight = Formulas.weight(data.Inventory, data.Equipment)
 	return {
 		maxHealth = math.floor(health),
-		artMana = if class == "Mace" then 12 elseif class == "Staff" or class == "Catalyst" then 15 else 0,
+		manaRate=mana,guardRate=guard,dodgeRate=dodge,sprintRate=sprint,healRate=heal,parryBonus=parry,
+		artMana = math.round(mana*(if class == "Mace" then 12 elseif class == "Staff" or class == "Catalyst" then 15 else 0)),
 		maxMana = math.floor(50 + intellect * 5),
-		magicMultiplier = (1 + 0.035 * intellect) * (if weaponMet then 1 else Formulas.UnmetEffectiveness),
+		magicMultiplier = upgrade * focus * (1 + 0.035 * intellect) * (if weaponMet then 1 else Formulas.UnmetEffectiveness),
 		resistance = resistance,
 		critChance = math.min(0.35, 0.05 + critical * 0.004),
 		critMultiplier = math.min(2.25, 1.5 + critical * 0.01),

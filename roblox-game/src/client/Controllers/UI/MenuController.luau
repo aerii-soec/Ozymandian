@@ -1,5 +1,5 @@
 --!strict
--- The two menus: at a monolith (level up, storage, travel) and "worlds" (M) for summons and invasions.
+-- The two menus: at a monolith (level up, storage, travel) and party management (M).
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -107,7 +107,7 @@ local function request(name: string, payload: any)
 			end
 			SoundController.play("Journal")
 		else
-			status.Text = REASONS[result.error or ""] or "That did not work."
+			status.Text = REASONS[result.error or ""] or result.error or "That did not work."
 		end
 		render()
 	end), nil, "request")
@@ -147,7 +147,12 @@ function render()
 	end
 	local data = snapshot and snapshot.data
 	local atMonolith = mode ~= "Worlds"
-	heading.Text = if atMonolith then string.upper((monolith and monolith.title) or "Monolith") else "WORLDS"
+	for _,child in list.Parent:GetChildren() do
+		if child:IsA("TextButton") and child.Name:sub(1,3)=="Tab" then child.Visible=atMonolith end
+	end
+	list.Position=UDim2.fromOffset(12,if atMonolith then 122 else 68)
+	list.Size=UDim2.new(1,-24,1,if atMonolith then -152 else -98)
+	heading.Text = if atMonolith then string.upper((monolith and monolith.title) or "Monolith") else "PARTY"
 	summary.Text = if data then `Level {data.Level}   Essence {data.Essence}` else ""
 
 	if mode == "Level" and data and snapshot then
@@ -215,6 +220,32 @@ function render()
 			end
 			row(if family == name then 0 else i, `{if family == name then "◆ " else ""}{name}    Rank {record.rank}    ·    {progress}\n{count} / 3 family thresholds{special}`)
 		end
+	elseif mode=="Forge" and data and snapshot then
+		local revision=snapshot.revision
+		local _,main=Mastery.equipped(data)
+		if main and main.upgradeLevel<5 then
+			local level=main.upgradeLevel+1
+			row(1,`{nameOf(main.itemId)} +{level}   {100*level} Essence (+6% base power)`,"UPGRADE",function()
+				request("Forge",{action="Upgrade",id=main.uid,socket="MainHand",revision=revision})
+			end)
+		end
+		local owned={} :: {[string]:boolean}
+		for _,bag in {data.Inventory,data.Storage} do for _,slot in bag do owned[slot.itemId]=true end end
+		local stock={}
+		for id in ItemDatabase.Stock do if not owned[id] then table.insert(stock,id) end end
+		table.sort(stock,function(a,b)
+			local x,y=ItemDatabase.Items[a],ItemDatabase.Items[b]
+			return x.category..x.name<y.category..y.name
+		end)
+		for i,id in stock do
+			local item=ItemDatabase.Items[id]
+			local kind=if item.weapon then item.weapon.class else item.category
+			local req=item.requirements
+			local need=if req then `  STR {req.Strength or 0} DEX {req.Dexterity or 0} INT {req.Intelligence or 0}` else ""
+			row(i+1,`{item.name} / {kind}  {item.weight} wt{need}` ,`BUY {ItemDatabase.Stock[id]}`,function()
+				request("Forge",{action="Buy",id=id,socket="Stock",revision=revision})
+			end)
+		end
 	elseif mode == "Storage" and data then
 		local order = 0
 		for _, slot in data.Inventory do
@@ -239,32 +270,52 @@ function render()
 			row(1, "Nothing to store or take.")
 		end
 	elseif mode == "Travel" then
+		local routes=require(Shared.Config.Districts).Routes
+		local hint=monolith and monolith.id and routes[monolith.id]
+		if hint then row(0,hint) end
 		for i, destination in (monolith and monolith.destinations) or {} do
 			row(i, destination.title, "TRAVEL", function()
 				request("Travel", { id = destination.id })
 			end)
 		end
-	elseif mode == "Worlds" then
-		local role = (session and session.role) or "Solo"
-		summary.Text = `You are: {role}` .. (if session and session.open then "   (open to invasion)" else "")
-		local function act(order: number, caption: string, verb: string, action: string)
-			row(order, caption, verb, function()
-				request("Multiplayer", { action = action })
+	elseif mode=="Worlds" then
+		local team=player:GetAttribute("OZ_Party")
+		local leader=not team or player:GetAttribute("OZ_Leader")==player.UserId
+		local revision=player:GetAttribute("OZ_PartyRevision") or 0
+		local function act(i:number,text:string,verb:string,action:string,target:Player)
+			row(i,text,verb,function()
+				request("Party",{action=action,target=target.UserId,token=revision})
 			end)
 		end
-		if role == "Solo" then
-			act(1, "Write a summon sign where you stand", "SIGN", "PlaceSign")
-			act(2, "Wipe your sign away", "ERASE", "RemoveSign")
-			if Release.invasions then
-				act(3, "Invade another world", "INVADE", "Invade")
-				act(4, "Open your world to invaders", "TOGGLE", "Open")
+		local size=0
+		local others=Players:GetPlayers()
+		table.sort(others,function(a,b) return a.UserId<b.UserId end)
+		for i,p in others do
+			if p==player or (team and team==p:GetAttribute("OZ_Party")) then
+				size+=1
+				local role=if p:GetAttribute("OZ_Leader")==p.UserId then "Leader" else "Member"
+				local where=p:GetAttribute("OZ_Arena") or p:GetAttribute("OZ_District") or "Camp"
+				local hp=p:GetAttribute("OZ_PartyHP") or 0
+				local desc=`{p.Name} / {role}  {hp}% HP\n{where}`
+				if leader and p~=player then
+					act(i*2,desc,"PROMOTE","Promote",p)
+					act(i*2+1,"Remove "..p.Name,"KICK","Kick",p)
+				else row(i*2,desc) end
 			end
-		else
-			act(1, if role == "Host" then "Send everyone home" else "Return to your own world", "LEAVE", "Leave")
 		end
-		for i, member in (session and session.members) or {} do
-			row(10 + i, `{member.name} · {member.role}`)
+		summary.Text=`{size}/4  ·  Gather within 36 studs of the fog to join`
+		if team then
+			act(500,"Leave this party","LEAVE","Leave",player)
+			if leader then act(501,"End this party","DISBAND","Disband",player) end
 		end
+		if leader and size<4 then
+			for i,p in others do
+				if p~=player and p:GetAttribute("OZ_SlotEpoch") and not p:GetAttribute("OZ_Party") and not p:GetAttribute("OZ_Arena") then
+					act(600+i,p.Name.." / "..(p:GetAttribute("OZ_District") or "Camp"),"INVITE","Invite",p)
+				end
+			end
+		end
+		if #others==1 then row(700,"No other players in this server.") end
 	end
 end
 
@@ -336,8 +387,9 @@ function MenuController.Init()
 	summary = label(panel, UDim2.fromOffset(16, 40), UDim2.new(1, -32, 0, 22), 15)
 	status = label(panel, UDim2.new(0, 16, 1, -26), UDim2.new(1, -32, 0, 20), 15)
 	status.TextColor3 = Color3.fromRGB(232, 170, 90)
-	for i, tab in { "Level", "Mastery", "Storage", "Travel" } do
-		local b = button(panel, string.upper(tab), UDim2.new((i-1)/4,5,0,66), UDim2.new(0.25,-10,0,48))
+	for i, tab in { "Level", "Mastery", "Forge", "Storage", "Travel" } do
+		local b = button(panel, string.upper(tab), UDim2.new((i-1)/5,2,0,66), UDim2.new(0.2,-4,0,48))
+		b.TextScaled=true
 		b.Name = "Tab" .. tab
 		janitor:Add(b.Activated:Connect(function()
 			if monolith then
@@ -368,6 +420,21 @@ function MenuController.Init()
 end
 
 function MenuController.Start()
+	require(script.Parent.PartyPrompt).mount(janitor)
+	local function refresh()
+		if mode=="Worlds" then render() end
+	end
+	local function track(p:Player)
+		local sub=Janitor.new()
+		janitor:Add(sub,nil,"Party"..p.UserId)
+		for _,key in {"OZ_PartyRevision","OZ_PartyHP","OZ_District","OZ_Arena","OZ_SlotEpoch"} do
+			sub:Add(p:GetAttributeChangedSignal(key):Connect(refresh))
+		end
+		refresh()
+	end
+	for _,p in Players:GetPlayers() do track(p) end
+	janitor:Add(Players.PlayerAdded:Connect(track))
+	janitor:Add(Players.PlayerRemoving:Connect(function(p) janitor:Remove("Party"..p.UserId) task.defer(refresh) end))
 	janitor:Add(Bridge.onWorld(onWorld))
 	janitor:Add(Bridge.onProfile(function(value)
 		if snapshot and value.revision < snapshot.revision then return end

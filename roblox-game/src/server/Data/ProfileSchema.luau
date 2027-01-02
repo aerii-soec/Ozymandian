@@ -86,10 +86,10 @@ local function find(data: Types.ProfileData, uid: string): (Types.InventorySlot?
 	return nil, nil
 end
 
--- A talisman definition names Talisman1, but it may sit in either relic slot.
+-- Accessories share two sockets.
 local function fits(item: Types.ItemDefinition, slotName: string): boolean
-	if item.category == "Talisman" then
-		return slotName == "Talisman1" or slotName == "Talisman2"
+	if item.category == "Accessory" then
+		return slotName == "Accessory1" or slotName == "Accessory2"
 	end
 	return item.slot == slotName
 end
@@ -169,15 +169,26 @@ function ProfileSchema.sanitize(data: Types.ProfileData)
 	end
 
 	local equipment = data.Equipment :: any
+	for _,key in {"Chest","Helm","Gauntlets","Greaves","Talisman1","Talisman2"} do
+		local old = equipment[key] and find(data,equipment[key])
+		local item = old and ItemDatabase.get(old.itemId)
+		if item and item.slot then
+			local dest = if item.category=="Accessory" and equipment.Accessory1 then "Accessory2" else item.slot
+			equipment[dest] = equipment[dest] or equipment[key]
+		end
+		equipment[key]=nil
+	end
 	local worn: { [string]: boolean } = {}
+	local seen = {} :: {[string]:boolean}
 	for _, slotName in ItemDatabase.SlotOrder do
 		local uid = equipment[slotName]
 		local slot = if type(uid) == "string" then find(data, uid) else nil
 		local item = slot and ItemDatabase.get(slot.itemId)
-		if not item or not fits(item, slotName) or worn[uid] then
+		if not item or not fits(item, slotName) or worn[uid] or seen[item.id] then
 			equipment[slotName] = nil
 		else
 			worn[uid] = true
+			seen[item.id]=true
 		end
 	end
 	for key in table.clone(equipment) do
@@ -197,6 +208,11 @@ function ProfileSchema.sanitize(data: Types.ProfileData)
 		end
 	end
 
+	for _,item in data.Inventory do
+		if item.upgradeLevel>0 and ItemDatabase.get(item.itemId).weapon then
+			data.DiscoveredLocations["Signature:"..item.itemId]=true
+		end
+	end
 	local quest = data.Quest :: any
 	for key, value in base.Quest :: any do
 		if type(quest[key]) ~= type(value) then
@@ -298,18 +314,21 @@ function ProfileSchema.equip(data: Types.ProfileData, uid: string): (boolean, st
 		return false, "NotEquippable"
 	end
 	local equipment = data.Equipment :: any
-	if item.category == "Talisman" then
-		if equipment.Talisman1 == uid or equipment.Talisman2 == uid then
+	if item.category == "Accessory" then
+		if equipment.Accessory1 == uid or equipment.Accessory2 == uid then
 			return false, "AlreadyEquipped"
 		end
-		target = if not equipment.Talisman1 then "Talisman1" elseif not equipment.Talisman2 then "Talisman2" else "Talisman1"
+		target = if not equipment.Accessory1 then "Accessory1" elseif not equipment.Accessory2 then "Accessory2" else "Accessory1"
 	end
-	if target == "OffHand" then
-		local family = Mastery.equipped(data)
-		if family == "Bow" or family == "Staff" or family == "Catalyst" then return false, "TwoHanded" end
-	elseif item.weapon then
-		local family = item.weapon.class
-		if family == "Bow" or family == "Staff" or family == "Catalyst" then equipment.OffHand = nil end
+	if item.category=="Accessory" then
+		for _,key in {"Accessory1","Accessory2"} do
+			local other = equipment[key] and find(data,equipment[key])
+			if other and other.itemId==item.id then return false,"AlreadyEquipped" end
+		end
+	end
+	if item.weapon then
+		local prior=Mastery.equipped(data)
+		if prior~=item.weapon.class then data.Avatar.MainHand=nil end
 	end
 	equipment[target] = uid
 	return true, nil
@@ -324,6 +343,7 @@ function ProfileSchema.unequip(data: Types.ProfileData, slotName: Types.Equipmen
 		return false, "Empty"
 	end
 	equipment[slotName] = nil
+	data.Avatar[slotName]=nil
 	return true, nil
 end
 

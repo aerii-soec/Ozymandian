@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Districts=require(Shared.Config.Districts)
 local Regions = require(Shared.Data.RegionDatabase)
 local Weather = require(Shared.Data.WeatherDatabase)
 local Progression = require(Shared.Config.ProgressionConfig)
@@ -71,6 +72,11 @@ local function apply(regionId: string, index: number, now: number)
 		state:SetAttribute("Storm_" .. regionId, nil)
 	end
 	state:SetAttribute("StormRadius_" .. regionId, radius or 0)
+	if regionId=="Region1_Desolation" then
+		workspace:SetAttribute("OZ_SandTide",weather.id=="SandTide")
+		workspace:SetAttribute("OZ_WeatherEnds",workspace:GetServerTimeNow()+weather.duration)
+		workspace:SetAttribute("OZ_Weather",weather.id)
+	end
 	state:SetAttribute("Weather_" .. regionId, weather.id)
 	fronts[regionId] = fresh
 end
@@ -103,6 +109,10 @@ function WeatherService.exposed(regionId: string, position: Vector3): boolean
 end
 
 local function sheltered(player: Player, position: Vector3): boolean
+	if player:GetAttribute("OZ_Resting") or position.Y<0 then return true end
+	for _,point in Districts.Camps do
+		if (position.X-point.X)^2+(position.Z-point.Z)^2<15^2 then return true end
+	end
 	if player:GetAttribute("OZ_Resting") then
 		return true
 	end
@@ -132,7 +142,7 @@ end
 local function afflict(c: CombatService.Combatant, dt: number, now: number)
 	local player = c.player
 	local machine = c.machine
-	if not player or not machine then
+	if not player or not machine or player:GetAttribute("OZ_Arena") or player:GetAttribute("OZ_Cue") then
 		return
 	end
 	local exposure = exposures[player]
@@ -227,6 +237,7 @@ function WeatherService.Start()
 	-- Eclipse Surge and Dust of Ages empower every enemy that strikes someone inside the region.
 	CombatService.setThreatScale(function(_attacker, victim)
 		local player = victim.player
+		if player and player:GetAttribute("OZ_Arena") then return 1 end
 		local regionId = player and player:GetAttribute("OZ_Region")
 		return if type(regionId) == "string" then WeatherService.current(regionId).enemyPower else 1
 	end)

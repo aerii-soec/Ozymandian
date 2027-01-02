@@ -50,6 +50,7 @@ end
 
 -- The weather of a region and how strongly it should show from `position` (0..1).
 function WeatherClientController.effective(regionId: string, position: Vector3?): (Weather.State, number)
+	if game:GetService("Players").LocalPlayer:GetAttribute("OZ_Arena") then return Weather.state(regionId,nil),0 end
 	local state = worldState
 	local id = if state then state:GetAttribute("Weather_" .. regionId) else nil
 	local weather = Weather.state(regionId, if type(id) == "string" then id else nil)

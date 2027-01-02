@@ -28,6 +28,7 @@ export type CombatState =
 	| "Blocking"
 	| "Staggered"
 	| "Riposting"
+	| "Casting"
 	| "Drinking"
 	| "Dead"
 
@@ -38,10 +39,10 @@ export type EquipLoadTier = "Light" | "Medium" | "Heavy" | "Overloaded"
 export type DodgeDirection = "Forward" | "Back" | "Left" | "Right"
 
 export type EquipmentSlotName =
-	"MainHand" | "OffHand" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman1" | "Talisman2"
+	"MainHand" | "OffHand" | "Body" | "Accessory1" | "Accessory2" | "Talisman"
 
 export type ItemCategory =
-	"Weapon" | "Shield" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman" | "Consumable" | "KeyItem" | "Remembrance"
+	"Body" | "Accessory" | "Weapon" | "Shield" | "Helm" | "Chest" | "Gauntlets" | "Greaves" | "Talisman" | "Consumable" | "KeyItem" | "Remembrance"
 
 export type Requirements = { Strength: number?, Dexterity: number?, Intelligence: number? }
 
@@ -89,12 +90,7 @@ export type InventorySlot = {
 export type EquipmentData = {
 	MainHand: string?,
 	OffHand: string?,
-	Helm: string?,
-	Chest: string?,
-	Gauntlets: string?,
-	Greaves: string?,
-	Talisman1: string?,
-	Talisman2: string?,
+	Body: string?, Accessory1: string?, Accessory2: string?, Talisman: string?,
 }
 
 export type DeathMarker = {
@@ -134,6 +130,7 @@ export type ProfileData = {
 }
 
 export type DerivedStats = {
+	manaRate:number, guardRate:number, dodgeRate:number, sprintRate:number, healRate:number, parryBonus:number,
 	maxMana: number,
 	artMana: number,
 	magicMultiplier: number,
@@ -159,6 +156,7 @@ export type DerivedStats = {
 
 -- What a client is told about its own profile.
 export type ProfileSnapshot = {
+	ownedSkins:{[string]:boolean}?,
 	revision: number,
 	epoch: number,
 	slot: number,

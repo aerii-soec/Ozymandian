@@ -20,6 +20,7 @@ local CharacterService = require(script.Parent.CharacterService)
 local InventoryService = require(script.Parent.InventoryService)
 local InteractionService = require(script.Parent.InteractionService)
 local MonolithService = require(script.Parent.MonolithService)
+local Hostile=require(script.Parent.Parent.AI.HostileController)
 local EnemyBase = require(script.Parent.EnemyBase)
 
 local TALK_RANGE = 18
@@ -197,10 +198,7 @@ function QuestService.invade(player: Player)
 	if not Release.contains(behind.X, behind.Z) then
 		behind = c.root.Position:Lerp(Vector3.zero, 0.04)
 	end
-	local hunter = EnemyBase.new({
-		name = VAEL, position = Vector3.new(behind.X, 0, behind.Z), color = Color3.fromRGB(120, 24, 20),
-		mobile = true, aggressive = true, autoRespawn = false, reward = 1200, damage = 26, poise = 45,
-	})
+	local hunter=Hostile.spawn({id="forsworn_executioner",x=behind.X,z=behind.Z,squad="invasion"..player.UserId,slot=1},nil,VAEL,player)
 	hunters[player] = hunter
 	local combatant = hunter.combatant
 	if combatant then
@@ -415,9 +413,7 @@ end
 local function onDefeated(enemy: CombatService.Combatant, _reward: number)
 	local earners: { [Player]: boolean } = {}
 	for player in enemy.contributors do
-		for _, ally in CombatService.allies(player) do
-			earners[ally] = true
-		end
+		if CombatService.earned(enemy,player) then earners[player]=true end
 	end
 	local model = enemy.model
 	local bossId = model:GetAttribute("OZ_BossId")
@@ -594,10 +590,8 @@ function QuestService.Start()
 		end
 	end
 	for index, spot in StoryConfig.Brethren do
-		EnemyBase.new({
-			name = BRETHREN[index], position = Vector3.new(spot.x, 0, spot.z), color = Color3.fromRGB(138, 132, 120),
-			mobile = true, aggressive = true, autoRespawn = false, reward = 300, damage = 24, poise = 60,
-		})
+		Hostile.spawn({id=if index==1 then "buried_legionary" else "tally_guard",x=spot.x,z=spot.z,
+			squad="brethren",slot=index},nil,BRETHREN[index])
 	end
 
 	CombatService.onDefeated(onDefeated)

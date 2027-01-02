@@ -1,5 +1,5 @@
 --!strict
--- Monoliths: discovery, resting (restore, refill, reset the world), and the menus resting unlocks.
+-- Monoliths: discovery, resting (personal restoration and refill), and the menus resting unlocks.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
@@ -81,7 +81,7 @@ function MonolithService.rest(player: Player, monolithId: string): boolean
 		return true
 	end)
 	InventoryService.recalculate(player, true) -- full health, stamina, posture and vials
-	EnemyBase.resetAll()
+	-- Public spawns have independent timers.
 	resting[player] = c.humanoid.Health
 	player:SetAttribute("OZ_Resting", monolithId)
 	Bridge.notify(player, { kind = "Rested", message = `{monolith.title} {if discovered then "warms you" else "kindled"}` })
@@ -124,7 +124,7 @@ function MonolithService.travel(player: Player, monolithId: string): Types.Reque
 end
 
 -- Travel from the world map: no need to be resting, but never out of a fight or a joined world.
--- Arrival runs the ordinary rest, so the world resets exactly as it would by hand.
+-- Arrival runs the ordinary rest, and restores this character only.
 function MonolithService.mapTravel(player: Player, monolithId: string): Types.RequestResult
 	if not Release.monolith(monolithId) then
 		return { ok = false, error = "RegionSealed" }

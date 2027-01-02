@@ -27,6 +27,12 @@ end
 
 -- Enemies are always lockable; other players only when the rules let you hurt them.
 local function lockable(model: Model): boolean
+	if model:GetAttribute("OZ_Encounter")~=Players.LocalPlayer:GetAttribute("OZ_Encounter") then return false end
+	if model:GetAttribute("OZ_Hostile") then
+		local owner=model:GetAttribute("OZ_Owner")
+		return not model:GetAttribute("OZ_Concealed") and not Players.LocalPlayer:GetAttribute("OZ_Arena")
+			and (not owner or owner==Players.LocalPlayer.UserId)
+	end
 	local other = Players:GetPlayerFromCharacter(model)
 	if not other then
 		return true

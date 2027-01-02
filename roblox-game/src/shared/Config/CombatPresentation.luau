@@ -13,6 +13,8 @@ local styles: { [string]: Style } = {
 	Great = { wind = 1.22, carry = 1.32, sink = 0.29, pitch = 0.85, trail = 0.195, swing = "GreatCut" },
 }
 
+styles.Axe=styles.Great
+styles.Warhammer=styles.Great
 styles.Staff = styles.Spear
 styles.Bow = styles.Dagger
 styles.Mace = styles.Great

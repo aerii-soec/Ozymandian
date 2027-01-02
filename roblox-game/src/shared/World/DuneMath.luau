@@ -35,6 +35,9 @@ end
 
 -- Height the terrain surface should be drawn at: the dunes, dipped under the Colossus' court.
 function DuneMath.ground(x: number, z: number): number
+	-- Descend through either mouth of the public sanctum. Keep the floor above voxel bedrock.
+	local trench=math.min((43-math.abs(x+92))/10,(91-math.abs(z-330))/35)
+	if trench>0 then return -11*math.min(1,trench) end
 	local a = Config.Arena
 	if (x - a.x) ^ 2 + (z - a.z) ^ 2 < a.radius ^ 2 then
 		return DuneMath.height(x, z) - Config.Terrain.courtSink

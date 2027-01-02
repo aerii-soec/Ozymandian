@@ -7,6 +7,9 @@ Mastery.Thresholds = {10,20,30,40}
 Mastery.Max = 50
 -- Provisional discovery routes use existing personal monuments, independent of acquisition order.
 Mastery.Discovery = {
+	sovereign_khopesh="Legs", sunweaver_needle="Obelisk",gate_halberd="Colonnade",glass_cleaver="Obelisk",
+	dune_reaver_axe="Visage",twin_sun_axe="Legs",quarry_maul="Pedestal",bell_of_ash="Legs",
+	bonewind_bow="Visage",dawnkeeper_mace="Colonnade",orrery_shard_staff="Obelisk",mirror_scripture="Obelisk",
 	ruin_sword = "Pedestal", sand_dagger = "Visage", pilgrim_spear = "Colonnade",
 	colossus_greatsword = "Legs", threshold_bow = "Obelisk", pilgrim_censer_mace = "Visage",
 	glass_apprentice_staff = "Obelisk", rite_of_embers = "Colonnade",
@@ -60,7 +63,7 @@ function Mastery.allowed(data: Types.ProfileData, weaponId: string, index: numbe
 	local site = Mastery.Discovery[weaponId]
 	local row = data.Mastery[family]
 	return row ~= nil and row.rank >= required and (index ~= 4 or slot.upgradeLevel >= 1
-		or (site ~= nil and data.DiscoveredLocations[site] == true)
+		or (site ~= nil and (data.DiscoveredLocations[site] == true or data.DiscoveredLocations["Monolith:"..site]==true))
 		or data.DiscoveredLocations["Signature:" .. weaponId] == true)
 end
 

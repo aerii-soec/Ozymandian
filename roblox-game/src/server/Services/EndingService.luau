@@ -141,7 +141,7 @@ local function statistics(data: Types.ProfileData): DialogueTypes.EndingStats
 		dexterity = a(data.Stats.Dexterity),
 		resonance = a(data.Stats.Resonance),
 		weapon = wornName(data, "MainHand"),
-		armor = wornName(data, "Chest"),
+		armor = wornName(data, "Body"),
 		nextCycle = math.min(StoryConfig.MaxCycle, data.Quest.cycle + 1),
 	}
 end

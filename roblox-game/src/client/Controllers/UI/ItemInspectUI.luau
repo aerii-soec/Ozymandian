@@ -9,6 +9,8 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local ItemDatabase = require(Shared.Data.ItemDatabase)
+local Skills=require(Shared.Data.Skills)
+local Mastery=require(Shared.Stats.Mastery)
 local Lore = require(Shared.Data.ItemLoreDatabase)
 local Formulas = require(Shared.Stats.Formulas)
 local Types = require(Shared.Types.GameTypes)
@@ -77,10 +79,19 @@ function ItemInspectUI.statsText(item: Types.ItemDefinition, data: Types.Profile
 	if weapon then
 		table.insert(lines, `Attack {weapon.base}   Speed x{weapon.speed}   {weapon.class}`)
 		table.insert(lines, `Scaling: STR {math.floor(weapon.strength * 1000 + 0.5) / 10}%/pt   DEX {math.floor(weapon.dexterity * 1000 + 0.5) / 10}%/pt`)
-		table.insert(lines, `Weapon art: {weapon.artName}`)
+		table.insert(lines, `Basic art: {weapon.artName}`)
+		local rank=data.Mastery[weapon.class].rank
+		local rate=Formulas.derive(data).manaRate
+		for i=1,4 do
+			local s=Skills.get(weapon.class,item.id,i)
+			if not s then continue end
+			local need=if i==4 then ` + {Mastery.Discovery[item.id]} or upgrade` else ""
+			local state=if Mastery.allowed(data,item.id,i) then "Ready" elseif rank<i*10 then "Locked" else "Check gear"
+			table.insert(lines,`\n{i}. {s.name} / {state} / Rank {i*10}{need}\n{s.stamina} STA  {math.round(s.mana*rate)} MP  {s.cooldown}s  {s.description}`)
+		end
 	end
-	if item.defense then
-		table.insert(lines, `Defence {item.defense}   Poise {item.poise or 0}   Resistance {item.resistance or 0}`)
+	if item.defense or item.resistance or item.poise then
+		table.insert(lines, `Defence {item.defense or 0}   Poise {item.poise or 0}   Resistance {item.resistance or 0}`)
 	end
 	local effects = item.effects
 	if effects then

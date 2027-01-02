@@ -267,7 +267,9 @@ function CinematicController.cue(cue: Types.CinematicCue)
 		shot = one(44, 58, 6, 14, 2.4)
 		SoundController.play("Whisper")
 	end
-	CinematicController.play({ shot })
+	CinematicController.play({ shot },function()
+		task.spawn(function() require(Shared.Network.NetworkBridge).call("EndCue",{id=cue.id}) end)
+	end)
 end
 
 local function render(dt: number)

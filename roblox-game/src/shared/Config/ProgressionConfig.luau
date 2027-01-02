@@ -15,6 +15,11 @@ local monoliths: { Monolith } = {
 	{ id = "Threshold", title = "Threshold Monolith", x = 16, z = 10 },
 	{ id = "CourtGate", title = "Monolith of the Court", x = -20, z = -50 },
 	{ id = "Pilgrim", title = "Pilgrim's Monolith", x = 180, z = -70 },
+	{id="Colossi",title="Broken Colossi",x=-206,z=-12},
+	{id="Bones",title="Bone Dunes",x=-221,z=128},
+	{id="Glass",title="Glass Ravines",x=194,z=252},
+	{id="Sanctum",title="Buried Sanctum",x=-16,z=279},
+	{id="Canal",title="Inner Empire Canal",x=-440,z=-38},
 	-- one shrine just inside each outer region
 	{ id = "Aethelgard", title = "Monolith of Aethelgard", x = -640, z = 0 },
 	{ id = "Forges", title = "Monolith of the First Kiln", x = 640, z = 0 },

@@ -10,6 +10,8 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
+local Hostiles=require(Shared.Data.Hostiles)
+local Skills=require(Shared.Data.Skills)
 local Assets = require(Shared.Config.AssetIds)
 local Config = require(Shared.Config.CombatConfig)
 local Presentation = require(Shared.Config.CombatPresentation)
@@ -314,7 +316,7 @@ local function telegraph(p: Bridge.BossPayload)
 		return
 	end
 	local duration = p.duration or 1
-	local color = if p.unblockable then RED else AMBER
+	local color = if p.type=="Skill" then Color3.fromRGB(119,211,234) elseif p.unblockable then RED else AMBER
 	local holder = Instance.new("Folder")
 	holder.Name = "Telegraph"
 	holder.Parent = telegraphs
@@ -448,8 +450,48 @@ local function onHit(p: Bridge.HitPayload)
 		end
 	end
 
-	if kind == "Swing" then
-		if not byMe then SoundController.swing(attacker, position, p.action, p.heavy == true) end
+	if kind=="HostileShot" and p.direction and attacker then
+		local dir=p.direction
+		local length=p.amount or 55
+		local params=RaycastParams.new()
+		params.FilterDescendantsInstances={attacker}
+		params.RespectCanCollide=true
+		local wall=workspace:Raycast(position,dir*length,params)
+		if wall then length=wall.Distance end
+		local bolt=part(Vector3.new(0.16,0.16,2),CFrame.lookAt(position,position+dir),if p.action=="Glass dart" then PALE else AMBER,0.08)
+		bolt.Parent=workspace
+		TweenService:Create(bolt,TweenInfo.new(length/54,Enum.EasingStyle.Linear),{CFrame=bolt.CFrame+dir*length}):Play()
+		Debris:AddItem(bolt,length/54)
+	elseif kind=="Telegraph" and attacker and attacker:GetAttribute("OZ_Hostile") then
+		local def=Hostiles[attacker:GetAttribute("OZ_Hostile")]
+		local camera=workspace.CurrentCamera
+		if not def or not camera or (camera.CFrame.Position-position).Magnitude>155 then return end
+		local direction=p.direction or attacker:GetPivot().LookVector
+		local sound="Windup"
+		for _,a in def.attacks do
+			if a.id~=p.action then continue end
+			sound=a.sound
+			telegraph({type="Hostile",shape=a.cue,cframe=CFrame.lookAt(position,position+direction),
+				radius=a.range+a.travel,width=3.6,angle=a.arc,duration=p.amount or a.wind})
+			break
+		end
+		if p.action=="Reveal" then
+			telegraph({type="Hostile",shape="Circle",radius=5,cframe=CFrame.new(position),duration=1.25})
+			VFXSoundController.sparks(position,AMBER,15)
+		end
+		VFXSoundController.flash(attacker,RED,p.amount or 0.7)
+		HudController.number(position+Vector3.yAxis*3,p.action or "!",AMBER,true)
+		SoundController.play(sound,position)
+	elseif kind=="Telegraph" and attacker and p.action and Skills.ById[p.action] then
+		local s=Skills.ById[p.action]
+		local dir=attacker:GetPivot().LookVector
+		local center=position-Vector3.new(0,2.8,0)
+		telegraph({type="Skill",shape=if s.arc==360 then "Circle" elseif s.range>=70 then "Line" else "Arc",
+			cframe=CFrame.lookAt(center,center+dir),radius=math.min(s.range,22),angle=s.arc,width=1.4,
+			duration=s.wind+(s.hits-1)*s.gap})
+		SoundController.play("Windup",position)
+	elseif kind == "Swing" then
+		if not byMe or Skills.ById[p.action or ""] then SoundController.swing(attacker, position, p.action, p.heavy == true) end
 	elseif kind == "Roll" then
 		local root = attacker and attacker:FindFirstChild("HumanoidRootPart")
 		if not byMe and attacker and root and root:IsA("BasePart") then

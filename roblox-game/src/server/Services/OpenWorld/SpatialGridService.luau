@@ -21,6 +21,8 @@ local EnemyBase = require(Services.EnemyBase)
 local DataService = require(Services.DataService)
 local InteractionService = require(Services.InteractionService)
 local ProfileSchema = require(Services.Parent.Data.ProfileSchema)
+local Encounters=require(Services.Parent.AI.EncounterDatabase)
+local Hostile=require(Services.Parent.AI.HostileController)
 local FieldBossBase = require(Services.Parent.AI.FieldBossBase)
 
 type Node = {
@@ -181,18 +183,24 @@ local function populate(chunk: Chunk)
 		return
 	end
 	chunk.spawned = true
-	for index, entry in region.enemies do
-		-- regions with two kinds alternate them between neighbouring chunks
-		if #region.enemies > 1 and (chunk.cx + chunk.cz + index) % #region.enemies ~= 0 then
-			continue
+	if region.id=="Region1_Desolation" then
+		for _,site in Encounters[SpatialMath.key(chunk.cx,chunk.cz)] or {} do
+			table.insert(chunk.enemies,Hostile.spawn(site,DuneMath.ground(site.x,site.z)))
 		end
-		for i, at in SpatialGridService.plan(chunk.cx, chunk.cz, entry.perChunk, index * 31) do
-			local enemy = EnemyBase.new({
-				name = entry.name, position = at, color = Color3.fromRGB(entry.color[1], entry.color[2], entry.color[3]),
-				mobile = true, aggressive = true, autoRespawn = false, reward = entry.reward, damage = entry.damage,
-				poise = entry.poise, maxHealth = entry.health, patrol = 14 + i,
-			}, at.Y)
-			table.insert(chunk.enemies, enemy)
+	else
+		for index, entry in region.enemies do
+			-- regions with two kinds alternate them between neighbouring chunks
+			if #region.enemies > 1 and (chunk.cx + chunk.cz + index) % #region.enemies ~= 0 then
+				continue
+			end
+			for i, at in SpatialGridService.plan(chunk.cx, chunk.cz, entry.perChunk, index * 31) do
+				local enemy = EnemyBase.new({
+					name = entry.name, position = at, color = Color3.fromRGB(entry.color[1], entry.color[2], entry.color[3]),
+					mobile = true, aggressive = true, autoRespawn = false, reward = entry.reward, damage = entry.damage,
+					poise = entry.poise, maxHealth = entry.health, patrol = 14 + i,
+				}, at.Y)
+				table.insert(chunk.enemies, enemy)
+			end
 		end
 	end
 	for index, entry in region.harvestables do

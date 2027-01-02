@@ -3,16 +3,17 @@
 local Shared = game:GetService("ReplicatedStorage").Ozymandian.Shared
 local Types = require(Shared.Types.GameTypes)
 local Classes = require(Shared.Data.ClassDatabase)
+local Avatars=require(Shared.Data.Avatars)
 local Formulas = require(Shared.Stats.Formulas)
 local ProfileSchema = require(script.Parent.ProfileSchema)
 local AccountSchema = {}
 export type Account = {
 	Version: number, ActiveSlot: number, Revision: number, MigratedFrom: number,
-	Slots: { [string]: Types.ProfileData },
+	Entitlements: {[string]:boolean}, Slots: { [string]: Types.ProfileData },
 }
 
 function AccountSchema.template(): Account
-	return { Version = 4, ActiveSlot = 0, Revision = 0, MigratedFrom = 0, Slots = {} }
+	return { Version = 4, ActiveSlot = 0, Revision = 0, MigratedFrom = 0, Entitlements = {}, Slots = {} }
 end
 
 local function indexValid(index: number): boolean
@@ -37,11 +38,16 @@ function AccountSchema.load(raw: any): Account?
 	if type(raw.Slots) ~= "table" or type(raw.Revision) ~= "number" or raw.Revision < 0
 		or raw.Revision % 1 ~= 0 or (raw.ActiveSlot ~= 0 and not indexValid(raw.ActiveSlot)) then return nil end
 	local account = ProfileSchema.clone(raw)
+	if type(account.Entitlements)~="table" then account.Entitlements={} end
 	for key, slot in account.Slots do
 		if key ~= "1" and key ~= "2" and key ~= "3" then return nil end
 		if type(slot) ~= "table" or slot.Version ~= 4 or slot.Created ~= true or type(slot.Inventory) ~= "table"
 			or type(slot.Stats) ~= "table" or (slot.ClassId ~= "Legacy" and not Classes.get(slot.ClassId)) then return nil end
 		ProfileSchema.sanitize(slot)
+		local family=Formulas.derive(slot).weaponClass
+		for key,id in slot.Avatar do
+			if account.Entitlements[id]~=true or not Avatars.fits(id,key,family) or not (slot.Equipment :: any)[key] then slot.Avatar[key]=nil end
+		end
 	end
 	return account
 end

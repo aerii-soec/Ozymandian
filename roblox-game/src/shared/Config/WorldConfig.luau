@@ -38,6 +38,10 @@ function WorldConfig.flats(): { { number } }
 		{ 0, 0, 48 },
 		{ WorldConfig.Arena.x, WorldConfig.Arena.z, WorldConfig.Arena.radius + 20 },
 	}
+	for _,pad in {{-206,-12,24},{-221,128,25},{194,252,25},{-16,279,28},{-440,-38,26},
+		{180,-70,25},{220,65,85},{-92,330,114},{166,331,62},{-305,213,55},{-335,-180,42}} do
+		table.insert(list,pad)
+	end
 	for _, site in sites do
 		table.insert(list, { site.x, site.z, 42 })
 	end

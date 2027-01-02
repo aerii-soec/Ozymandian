@@ -47,6 +47,7 @@ local cycles: { [string]: Cycle } = {
 		gear = "desert_headwrap",
 		states = {
 			state("CalmSun", "Calm Sun", 100),
+			state("SandTide","Sand Tide / relics uncovered",55,{density=0.08,haze=1.6,wind=0.25,particleScale=2}),
 			state("HeatMirage", "Heat Mirage", 60, { haze = 1.2, brightness = 0.4, particleScale = 0.6 }),
 			state("Sandstorm", "Roaming Sandstorm", 70, { density = 0.14, haze = 3, saturation = -0.1,
 				particleScale = 5, speedScale = 1.8, wind = 0.35, stormRadius = 170 }),

@@ -143,7 +143,14 @@ local function onState(p: Bridge.StatePayload)
 	end
 
 	-- Server authority wins for interruptions.
-	if p.state == "Dead" then
+	if p.state=="Casting" then
+		if entered then
+			m.startup=l.character:GetAttribute("OZ_Startup") or 0.3
+			SM.enter(m,"Casting",now,p.duration,p.action)
+		end
+	elseif m.state=="Casting" and p.state=="Idle" then
+		SM.enter(m,"Idle",now)
+	elseif p.state == "Dead" then
 		if m.state ~= "Dead" then
 			SM.kill(m, now)
 		end
@@ -256,7 +263,7 @@ local function preSimulation(dt: number)
 		h.WalkSpeed = math.min(tuning.charge, profile.walk)
 	elseif state == "Parrying" or state == "Blocking" then
 		h.WalkSpeed = math.min(tuning.block, profile.walk)
-	elseif state == "Drinking" then
+	elseif state=="Casting" or state == "Drinking" then
 		h.WalkSpeed = math.min(Config.Flask.walk, profile.walk)
 	elseif state == "Staggered" or state == "Dead" then
 		h.WalkSpeed = tuning.stagger
@@ -365,6 +372,8 @@ local function onCharacter(character: Model)
 	}
 	current = l
 	local function reload()
+		l.machine.dodgeRate=player:GetAttribute("OZ_DodgeRate")
+		l.machine.sprintRate=player:GetAttribute("OZ_SprintRate")
 		local newTier: any, newMax = loadFromAttributes()
 		SM.setLoad(l.machine, newTier, newMax)
 		local speed, art = player:GetAttribute("OZ_Speed"), player:GetAttribute("OZ_Art")
@@ -375,7 +384,7 @@ local function onCharacter(character: Model)
 		l.machine.flask = if type(flask) == "number" then flask else 0
 	end
 	characterJanitor:Add(player:GetAttributeChangedSignal("OZ_Tier"):Connect(reload))
-	for _, name in { "OZ_MaxStamina", "OZ_Speed", "OZ_Art", "OZ_MaxPoise", "OZ_Flask" } do
+	for _, name in { "OZ_DodgeRate","OZ_SprintRate","OZ_MaxStamina", "OZ_Speed", "OZ_Art", "OZ_MaxPoise", "OZ_Flask" } do
 		characterJanitor:Add(player:GetAttributeChangedSignal(name):Connect(reload))
 	end
 	reload()

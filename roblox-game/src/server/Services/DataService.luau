@@ -12,6 +12,7 @@ local Bridge = require(Shared.Network.NetworkBridge)
 local Formulas = require(Shared.Stats.Formulas)
 local Janitor = require(Shared.Util.Janitor)
 local ProfileSchema = require(script.Parent.Parent.Data.ProfileSchema)
+local Avatars=require(Shared.Data.Avatars)
 local Account = require(script.Parent.Parent.Data.AccountSchema)
 local ProfileService = require(script.Parent.Parent.Vendor.ProfileService)
 
@@ -75,6 +76,11 @@ function DataService.peek(player: Player): Types.ProfileData?
 	return if profile and pick then profile.Data.Slots[tostring(pick.slot)] else nil
 end
 
+function DataService.owns(player:Player, id:string):boolean
+	local profile=sessions[player]
+	return profile~=nil and profile.Data.Entitlements[id]==true
+end
+
 function DataService.snapshot(player: Player): Types.ProfileSnapshot?
 	local data = DataService.peek(player)
 	if not data then
@@ -82,7 +88,9 @@ function DataService.snapshot(player: Player): Types.ProfileSnapshot?
 	end
 	local copy = ProfileSchema.clone(data)
 	local pick = selected[player]
-	return { data = copy, derived = Formulas.derive(copy), slot = pick.slot, epoch = pick.epoch, revision = sessions[player].Data.Revision }
+	local owned={} :: {[string]:boolean}
+	for id in Avatars.Skins do if DataService.owns(player,id) then owned[id]=true end end
+	return { ownedSkins=owned, data = copy, derived = Formulas.derive(copy), slot = pick.slot, epoch = pick.epoch, revision = sessions[player].Data.Revision }
 end
 
 local function sync(player: Player)

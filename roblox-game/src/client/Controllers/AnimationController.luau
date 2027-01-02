@@ -31,6 +31,7 @@ local windups: { [Model]: { at: number, duration: number } } = {}
 local hinges: { [Model]: Motor6D } = {}
 local holdUntil, holdSeq = 0, -1
 local owner: Model? = nil
+local HostileAnimator=require(game:GetService("ReplicatedStorage").Ozymandian.Shared.Assets.HostileAnimator)
 local AnimationController = {}
 
 local VIEW_STATE: { [string]: string } = {
@@ -40,6 +41,7 @@ local VIEW_STATE: { [string]: string } = {
 
 -- The procedural pose names for states that depend on the action as well.
 local function viewState(state: string, action: string?): string
+	if state=="Casting" then return "Casting" end
 	if state == "Dodging" then
 		return if action == "Slide" then "Slide" else "Dodge"
 	elseif state == "Blocking" and action == "Stun" then
@@ -249,6 +251,7 @@ local function preSimulation(dt: number)
 		if not model:IsA("Model") or not model:IsDescendantOf(workspace) then
 			continue
 		end
+		if model:GetAttribute("OZ_Hostile") then HostileAnimator.pose(model,now) continue end
 		local humanoid = model:FindFirstChildOfClass("Humanoid")
 		if not humanoid or humanoid.Health <= 0 then
 			continue
@@ -308,6 +311,7 @@ function AnimationController.Init()
 end
 
 function AnimationController.Start()
+	janitor:Add(CollectionService:GetInstanceRemovedSignal("OZ_Combatant"):Connect(HostileAnimator.forget))
 	janitor:Add(RunService.PreSimulation:Connect(preSimulation))
 	janitor:Add(Bridge.onHit(contact))
 	janitor:Add(player.CharacterAdded:Connect(loadTracks))
@@ -320,6 +324,7 @@ function AnimationController.Start()
 end
 
 function AnimationController.Destroy()
+	HostileAnimator.clear()
 	janitor:Cleanup()
 	clearTracks()
 	for _, motor in hinges do

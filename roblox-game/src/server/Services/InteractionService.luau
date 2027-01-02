@@ -65,6 +65,7 @@ function InteractionService.part(id: string): BasePart?
 end
 
 function InteractionService.trigger(player: Player, id: string): boolean
+	if player:GetAttribute("OZ_Arena") or player:GetAttribute("OZ_Forming") or player:GetAttribute("OZ_Cue") then return false end
 	local entry = entries[id]
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")

@@ -16,6 +16,7 @@ local Bridge = require(Shared.Network.NetworkBridge)
 local Janitor = require(Shared.Util.Janitor)
 local Types = require(Shared.Types.GameTypes)
 local Services = script.Parent.Parent
+local Schema=require(Services.Parent.Data.ProfileSchema)
 local DataService = require(Services.DataService)
 local SpatialGridService = require(Services.OpenWorld.SpatialGridService)
 local RegionGates = require(script.Parent.RegionGates)
@@ -93,6 +94,17 @@ function ProgressionService.DefeatBoss(_self: any, bossId: string, player: Playe
 			return false
 		end
 		defeated[bossId] = true
+		Schema.addEssence(draft,entry.rewards.essence)
+		draft.Quest.bossesSlain+=1
+		for _,item in entry.rewards.items do
+			if not Schema.addItem(draft,item) then return false end
+		end
+		for _,id in entry.unlocks.movement do
+			local field=Flags.MovementKeys[id]
+			local movement=progression.movementUnlocks :: any
+			if field then movement[field]=true end
+			if id=="dash" then movement.airDashUnlocked=true end
+		end
 		for _, region in entry.unlocks.regions do
 			(progression.regionsUnlocked :: any)[region] = true
 		end
@@ -106,7 +118,7 @@ function ProgressionService.DefeatBoss(_self: any, bossId: string, player: Playe
 			end
 		end
 		for _, id in entry.unlocks.movement do
-			ProgressionService:GrantMovementUnlock(id, each)
+			if id=="dash" then Bridge.notify(each,{kind="Essence",message="Sand-Strider unlocked. Dodge in midair."}) end
 		end
 		for _, listener in table.clone(bossListeners) do
 			task.spawn(listener, each, bossId)

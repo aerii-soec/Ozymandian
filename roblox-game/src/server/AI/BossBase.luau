@@ -90,7 +90,7 @@ end
 
 function BossBase.show(boss: Boss, message: Bridge.EncounterPayload)
 	message.boss = boss.definition.id
-	Bridge.encounter(message)
+	BossBase.tell(boss,message)
 end
 
 ---------------------------------------------------------------- timeline and strikes
@@ -134,7 +134,7 @@ function BossBase.strike(boss: Boss, zone: Types.Zone, blow: Types.Blow, once: {
 		unblockable = blow.unblockable == true, unparryable = blow.unblockable == true,
 	}
 	-- "outside the ring" only ever means the challengers, never the whole desert
-	local victims = if zone.kind == "Outside" then boss.arena.participants() else CombatService.targetsFor(combatant)
+	local victims = boss.arena.participants()
 	for _, other in victims do
 		local position = other.root.Position
 		if math.abs(position.Y - boss.arena.center.Y) <= 12 and BossBase.inZone(zone, position) and not (once and once[other.model]) then
@@ -265,6 +265,7 @@ local function receive(boss: Boss, attacker: CombatService.Combatant, hit: SM.Hi
 	damage = math.min(damage, humanoid.Health - floor)
 	if damage > 0 then
 		CombatService.emit("Hit", position, attacker.model, combatant.model, math.floor(damage), heavy)
+		if attacker.player then CombatService.contribute(combatant,attacker.player,damage) end
 		humanoid:TakeDamage(damage)
 	end
 	if humanoid.Health <= 0 then

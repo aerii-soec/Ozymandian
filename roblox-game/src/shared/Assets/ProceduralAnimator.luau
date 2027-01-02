@@ -2,6 +2,7 @@
 -- Layered procedural posing on top of the default Animator.
 -- Works with Motor6D (R6, legacy R15) and AnimationConstraint (current R15), using .Transform only.
 -- Call :update() from RunService.PreSimulation, after the Animator has written its pose.
+local Skills=require(script.Parent.Parent.Data.Skills)
 local Config = require(script.Parent.Parent.Config.CombatConfig)
 
 local Presentation = require(script.Parent.Parent.Config.CombatPresentation)
@@ -226,7 +227,7 @@ local function attackPose(view: View): (Pose, number, number)
 		target.LElbow = v(48*load, 0, 0)
 		target.Waist += v(-12*stroke, -8*sign*load, 0)
 		if not down then target.RWrist = v(-93 + 18*load, 0, 0) end
-	elseif view.class == "Great" or view.class == "Mace" then
+	elseif view.class=="Warhammer" or view.class=="Axe" or view.class == "Great" or view.class == "Mace" then
 		-- The free arm braces the lift and opens as the blade carries through.
 		target.LShoulder = v((if down then 140 else 83)*load + 34*stroke, -51*load, -22*stroke)
 		target.LElbow = v(65*load, 0, 0)
@@ -292,7 +293,22 @@ function Animator.update(self: Rig, dt: number, view: View)
 	local dropTarget = 0
 	local spin = Vector3.zero
 
-	if view.state == "Attack" or view.state == "Charge" then
+	local skill=Skills.ById[view.action or ""]
+	if view.state=="Casting" and skill then
+		local t=view.t-skill.wind
+		local beat=math.clamp(math.floor((t+0.06)/skill.gap),0,skill.hits-1)
+		local strike=ease((t-beat*skill.gap+0.08)/0.2)
+		local turn=(if beat%2==0 then 1 else -1)*(strike*2-1)
+		local sweep=math.min(85,skill.arc/2)
+		local lift=if view.class=="Bow" then 86 elseif skill.mana>0 then 125 else 95+skill.pose%6*12
+		target={Waist=v(-9+18*strike,turn*sweep*0.55,skill.pose%13-6),
+			RShoulder=v(lift-strike*49,-turn*sweep*0.7,22+skill.pose%7*5),
+			LShoulder=v(if view.class=="Bow" then 90 else 46,-25,-28),
+			RElbow=v(if view.class=="Bow" then 100*(1-strike) else 30*(1-strike),0,0),
+			RHip=v(-14*strike,0,0),LHip=v(19*strike,0,0)}
+		weight=ease(view.t/skill.wind)* (1-ease((t-(skill.hits-1)*skill.gap-0.12)/skill.recovery))
+		dropTarget=-0.16*weight
+	elseif view.state == "Attack" or view.state == "Charge" then
 		target, weight, dropTarget = attackPose(view)
 	elseif view.state == "Parry" then
 		local snap = math.sin(math.pi * math.clamp(view.t / Config.Parry.window, 0, 1))
