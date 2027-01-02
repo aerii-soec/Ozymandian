@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage.Ozymandian.Shared
 local Bridge = require(Shared.Network.NetworkBridge)
 local BossDatabase = require(Shared.Data.BossDatabase)
 local Janitor = require(Shared.Util.Janitor)
+local G = require(script.Parent.Gilt)
 local HUDLayout = require(script.Parent.HUDLayout)
 local HudController = require(script.Parent.HUDController)
 local CameraController = require(script.Parent.Parent.CameraController)
@@ -236,13 +237,23 @@ function BossHUDController.Init()
 	gui.Name = "OzBossHUD"
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = 6
-	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 
 	panel = frame(gui, UDim2.new(), UDim2.new(), INK, 1)
-	scale = HUDLayout.apply(panel, "Boss", UserInputService.TouchEnabled)
-	janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(function()
-		HUDLayout.position(panel,"Boss",UserInputService.TouchEnabled)
-	end))
+	scale = HUDLayout.apply(panel,"Boss",G.small(gui))
+	local function layout()
+		local size = gui.AbsoluteSize
+		local small = G.small(gui)
+		HUDLayout.position(panel,"Boss",small)
+		scale.Scale = HUDLayout.scale(size.X,size.Y,small)
+		if small then
+			local lane = G.lane(gui)
+			panel.Size = UDim2.fromOffset(math.clamp(lane,172,390)/scale.Scale,60)
+			if lane<172 then panel.Position = UDim2.new(.5,0,0,54) end
+		end
+	end
+	janitor:Add(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
+	janitor:Add(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(layout))
 	panel.Visible = false
 	title = label(panel, UDim2.fromOffset(0, 6), UDim2.new(0.65, 0, 0, 22), 20, PARCHMENT)
 	title.TextScaled = true
@@ -280,6 +291,7 @@ function BossHUDController.Init()
 	music.Volume = 0.5
 	music.Parent = gui
 	gui.Parent = player:WaitForChild("PlayerGui")
+	layout()
 end
 
 function BossHUDController.Start()
@@ -288,10 +300,6 @@ function BossHUDController.Start()
 	janitor:Add(RunService.Heartbeat:Connect(function(dt)
 		if not panel.Visible then
 			return
-		end
-		local camera = workspace.CurrentCamera
-		if camera and camera.ViewportSize then
-			scale.Scale = HUDLayout.scale(camera.ViewportSize.X, camera.ViewportSize.Y, UserInputService.TouchEnabled)
 		end
 		trail = math.max(health, trail - GHOST_RATE * dt)
 		ghost.Size = UDim2.fromScale(trail, 1)

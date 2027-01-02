@@ -46,7 +46,6 @@ export type Local = {
 
 local current: Local? = nil
 local sequence = 0
-local attackListener: ((action: string?, duration: number) -> ())? = nil
 
 local SAND_STRIDER = 1.35 -- dodge distance once the Boundless Sentry has fallen
 local airDashed = false
@@ -57,11 +56,6 @@ local CharacterController = {}
 
 function CharacterController.get(): Local?
 	return current
-end
-
--- AnimationController registers here so this module does not depend on it.
-function CharacterController.onAttack(listener: (action: string?, duration: number) -> ())
-	attackListener = listener
 end
 
 local function moveDirection(l: Local): Vector3
@@ -195,16 +189,13 @@ local function preSimulation(dt: number)
 		l.seenSwing = m.swingId
 		local attack = m.action and Config.Attacks[m.action]
 		if attack then
-			-- Equipping a different class replaces the entire weapon. Rebind at
-			-- the next cut, after the new attachments have replicated.
 			local trace = l.trace
-			if not trace or not trace.points[1] or not trace.points[1]:IsDescendantOf(l.character) then
+			if Config.shotRange(l.character:GetAttribute("OZ_WeaponClass"),m.action) then
+				l.trace = nil
+			elseif not trace or not trace.points[1] or not trace.points[1]:IsDescendantOf(l.character) then
 				l.trace = Hitbox.newTrace(l.character)
 			else
 				Hitbox.resetTrace(trace)
-			end
-			if attackListener then
-				attackListener(m.action, m.duration)
 			end
 		end
 	end
@@ -229,10 +220,6 @@ local function preSimulation(dt: number)
 			l.dodgeDirection = Locomotion.direction(look.X, look.Z, l.heading.X, l.heading.Z)
 			l.airDash = h.FloorMaterial == Enum.Material.Air and m.action ~= "Slide"
 			VFX.dodge(r, l.heading, l.airDash, m.action)
-		end
-		-- A rejected or interrupted cut must not keep playing over a new guard or dodge.
-		if not SM.isAttacking(m) and attackListener then
-			attackListener(nil, 0)
 		end
 		if m.state == "Dead" then
 			HudController.banner("YOU DIED", Color3.fromRGB(170, 40, 30), 3.5)
@@ -277,7 +264,7 @@ local function preSimulation(dt: number)
 	end
 
 	-- Face the camera while fighting so that strafing and hit volumes line up with aim.
-	local fighting = SM.isAttacking(m) or m.charging or state == "Parrying" or state == "Blocking"
+	local fighting = SM.isAttacking(m) or state=="Casting" or m.charging or state == "Parrying" or state == "Blocking"
 	-- Locked on: face the target so that A/D circle it. Sprinting and dodging keep their own heading.
 	local target = LockState.target
 	local sprinting = state == "Idle" and m.gait == "Sprint"
@@ -291,7 +278,7 @@ local function preSimulation(dt: number)
 		look = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
 	end
 	if look and look.Magnitude > 0.05 then
-		r.CFrame = r.CFrame:Lerp(CFrame.lookAt(r.Position, r.Position + look), math.min(1, dt * 14))
+		r.CFrame = r.CFrame:Lerp(CFrame.lookAt(r.Position, r.Position + look), 1-math.exp(-17*dt))
 	end
 
 	if h.FloorMaterial ~= Enum.Material.Air then

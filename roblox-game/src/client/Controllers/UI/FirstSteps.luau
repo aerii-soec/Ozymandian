@@ -83,9 +83,13 @@ local function nextStep(data: Types.ProfileData): (string, string, Vector3?)
 	end
 	if not seen.Pedestal and not seen["Loot:spear"] and (player:GetAttribute("OzStanzas") or 0) == 0 then
 		if not struck then
-			return "Approach the Straw Sentinel", instruction("Q lock · Click to strike", "LOCK · ATTACK up close", "R3 lock · RB strike"), dummy
+			local class = player.Character and player.Character:GetAttribute("OZ_WeaponClass")
+			if class=="Bow" or class=="Staff" or class=="Catalyst" then
+				return "Aim at the Straw Sentinel", instruction("Q lock · Click to fire",if class=="Bow" then "LOCK · SHOOT" else "LOCK · BOLT","R3 lock · RB fire"), dummy
+			end
+			return "Approach the Straw Sentinel", instruction("Q lock · Click to strike", "LOCK · HIT up close", "R3 lock · RB strike"), dummy
 		elseif not guarded then
-			return "Practice your guard", instruction("Hold right click", "Hold BLOCK", "Hold LB") .. " to guard", dummy
+			return "Practice your guard", instruction("Hold right click", "Hold GUARD", "Hold LB") .. " to guard", dummy
 		elseif not rolled then
 			return "Evade a blow", "Move and press " .. instruction("X", "ROLL", "B"), dummy
 		end
@@ -97,19 +101,20 @@ local function nextStep(data: Types.ProfileData): (string, string, Vector3?)
 	return "The Gates of Dust", "Defeat Khem-Ra to learn the air dash", gate
 end
 
+local G = require(script.Parent.Gilt)
 local function update()
 	local snapshot, l = Profile.get(), Character.get()
 	local camera = workspace.CurrentCamera
 	local data = snapshot and snapshot.data
 	if hidden or not camera or not l or not data or l.humanoid.Health <= 0
 		or (data.Progression.bossesDefeated.ankh_vor and data.Progression.bossesDefeated.khem_ra and os.clock() >= striderUntil)
-		or player:GetAttribute("OZ_Cinematic") or player:GetAttribute("OZ_Arena")
+		or player:GetAttribute("OZ_Cinematic") or player:GetAttribute("OZ_Arena") or player:GetAttribute("OZ_Encounter")
 		or player:GetAttribute("OZ_Resting") then
 		gui.Enabled = false
 		Compass.guideTo(nil)
 		return
 	end
-	for _, name in { "OzGear", "OzMenu", "PoemJournal", "OzWorldMap", "OzDialogue", "OzLore", "OzInspect" } do
+	for _, name in { "OzGear", "OzMenu", "PoemJournal", "OzWorldMap", "OzDialogue", "OzLore", "OzInspect","OzPartyPrompt","OzCharacters" } do
 		local menu = player.PlayerGui:FindFirstChild(name)
 		if menu and menu:IsA("ScreenGui") and menu.Enabled then
 			gui.Enabled = false
@@ -117,7 +122,9 @@ local function update()
 			return
 		end
 	end
-	if (l.root.Position - dummy).Magnitude < 15 then
+	local class=l.character:GetAttribute("OZ_WeaponClass")
+	local practiceRange = if class=="Bow" or class=="Staff" or class=="Catalyst" then 85 else 15
+	if (l.root.Position - dummy).Magnitude < practiceRange then
 		local state = l.machine.state
 		struck = struck or state == "LightAttacking" or state == "HeavyAttacking"
 		guarded = guarded or state == "Parrying" or state == "Blocking"
@@ -126,9 +133,17 @@ local function update()
 	local heading, detail, target = nextStep(data)
 	Compass.guideTo(target)
 	title.Text, hint.Text = heading, detail
-	local width = camera.ViewportSize.X
-	card.Size = UDim2.fromOffset(math.clamp(width * 0.34, 202, 320), 54)
-	card.Position = UDim2.new(0.5, 0, 0, if width < 1020 then 92 else 49)
+	local width = G.lane(gui)
+	local small = G.small(gui)
+	local narrow = width < 168
+	card.Size = UDim2.fromOffset(if narrow then math.min(210,gui.AbsoluteSize.X*.5) else math.min(width,if small then 240 else 316),44)
+	card.Position = UDim2.new(.5,0,0,if narrow then 55 else 41)
+	local titles = player.PlayerGui:FindFirstChild("OzTitleCard")
+	local arrival = titles and titles:FindFirstChild("Arrival")
+	if (small and G.drawer~="") or (arrival and arrival:IsA("CanvasGroup") and arrival.Visible) then
+		gui.Enabled=false
+		return
+	end
 	gui.Enabled = true
 end
 
@@ -137,11 +152,12 @@ function FirstSteps.Init()
 	gui.IgnoreGuiInset = false
 	card = Kit.frame(gui, UDim2.new(), UDim2.new(), Kit.PANEL, 0.22)
 	card.AnchorPoint = Vector2.new(0.5, 0)
-	Kit.stroke(card)
-	title = Kit.text(card, UDim2.new(1, -46, 0, 22), UDim2.fromOffset(7, 4), 18)
+	G.round(card,8)
+	G.rim(card)
+	title = Kit.text(card, UDim2.new(1, -46, 0, 22), UDim2.fromOffset(7, 0), 18)
 	title.Name = "Objective"
 	title.TextColor3 = Kit.GOLD
-	hint = Kit.text(card, UDim2.new(1, -46, 0, 22), UDim2.fromOffset(7, 27), 15)
+	hint = Kit.text(card, UDim2.new(1, -46, 0, 22), UDim2.fromOffset(7, 20), 15)
 	for _, label in { title, hint } do
 		local limit = Instance.new("UITextSizeConstraint")
 		limit.MaxTextSize = label.TextSize
@@ -150,7 +166,7 @@ function FirstSteps.Init()
 		label.TextXAlignment = Enum.TextXAlignment.Left
 	end
 	card.Name = "Guide"
-	local skip = Kit.button(card, "×", UDim2.fromOffset(32, 40), UDim2.new(1, -37, 0, 7), 22)
+	local skip = Kit.button(card, "×", UDim2.fromOffset(40, 40), UDim2.new(1, -41, 0, 2), 22)
 	skip.Name = "Dismiss"
 	janitor:Add(skip.Activated:Connect(function()
 		hidden = true

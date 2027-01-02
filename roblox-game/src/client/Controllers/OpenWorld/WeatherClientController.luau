@@ -29,6 +29,7 @@ local elapsed = 0
 local density = 1
 
 local WeatherClientController = {}
+local G = require(script.Parent.Parent.UI.Gilt)
 
 function WeatherClientController.regionId(): string
 	local id = player:GetAttribute("OZ_Region")
@@ -216,16 +217,28 @@ function WeatherClientController.Init()
 		t.Parent = gui
 		return t
 	end
-	local top = 46
+	local top = 96
 	label = text(top, 15, PARCHMENT)
 	meters = text(top + 18, 15, Color3.fromRGB(240, 150, 110))
 	local function layout()
-		local inArena = player:GetAttribute("OZ_Encounter") ~= nil
-		label.Visible = not inArena
-		meters.Position = UDim2.fromScale(0.5, 0) + UDim2.fromOffset(0, if inArena then 100 else top + 18)
+		local small = G.small(gui)
+		local y = if small then 102 else 108
+		local width = math.min(gui.AbsoluteSize.X*.30,286)
+		for i,t in {label,meters} do
+			t.AnchorPoint=Vector2.zero
+			t.TextXAlignment=Enum.TextXAlignment.Left
+			t.Position=UDim2.fromOffset(if small then 8 else 16,y+(i-1)*17)
+			t.Size=UDim2.fromOffset(width,if i==1 then 17 else 32)
+			t.TextWrapped=true
+		end
+		label.Visible = not player:GetAttribute("OZ_Encounter")
 	end
-	layout()
+	G.fit(label,15)
+	G.fit(meters,14)
+	janitor:Add(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
+	janitor:Add(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(layout))
 	janitor:Add(player:GetAttributeChangedSignal("OZ_Encounter"):Connect(layout))
+	layout()
 	gui.Parent = player:WaitForChild("PlayerGui")
 end
 

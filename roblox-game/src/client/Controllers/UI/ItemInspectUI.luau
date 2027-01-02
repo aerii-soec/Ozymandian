@@ -241,7 +241,8 @@ end
 function ItemInspectUI.Init()
 	gui = janitor:Add(StoryKit.screen("OzInspect", 11))
 	gui:SetAttribute("OZ_Story", true)
-	gui.IgnoreGuiInset = false
+	local G = require(script.Parent.Gilt)
+	G.scrim(gui)
 	card = StoryKit.frame(gui, UDim2.new(0, WIDTH, 0.86, 0), UDim2.fromScale(0.5, 0.5), StoryKit.PANEL, 0.04)
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.ClipsDescendants = true
@@ -252,9 +253,11 @@ function ItemInspectUI.Init()
 	limit.Parent = card
 	heading = StoryKit.text(card, UDim2.new(1, -60, 0, 48), UDim2.fromOffset(14, 8), 22)
 	heading.TextColor3 = StoryKit.GOLD
+	G.fit(heading,22)
 	heading.TextXAlignment = Enum.TextXAlignment.Left
 	subheading = StoryKit.text(card, UDim2.new(1, -28, 0, 18), UDim2.fromOffset(14, 58), 14)
 	subheading.TextColor3 = StoryKit.FADED
+	G.fit(subheading,14)
 	subheading.TextXAlignment = Enum.TextXAlignment.Left
 	scroll = StoryKit.scroll(card, UDim2.new(1, -24, 1, -196), UDim2.fromOffset(12, 82))
 	body = StoryKit.text(scroll, UDim2.new(1, -10, 0, 0), UDim2.new(), 17)
@@ -265,7 +268,7 @@ function ItemInspectUI.Init()
 	switchButton = StoryKit.button(card, "Switch View", UDim2.new(1, -24, 0, 36), UDim2.new(0, 12, 1, -64))
 	status = StoryKit.text(card, UDim2.new(1, -24, 0, 20), UDim2.new(0, 12, 1, -24), 14)
 	status.TextColor3 = StoryKit.WARNING
-	closeButton = StoryKit.button(card, "X", UDim2.fromOffset(34, 30), UDim2.new(1, -44, 0, 8), 16)
+	closeButton = StoryKit.button(card, "×", UDim2.fromOffset(44, 44), UDim2.new(1, -50, 0, 4), 16)
 	confirm = StoryKit.frame(card, UDim2.new(1, -24, 1, -106), UDim2.fromOffset(12, 78), StoryKit.PANEL)
 	confirm.Visible = false
 	warning = StoryKit.text(confirm, UDim2.new(1, -10, 1, -54), UDim2.fromOffset(5, 0), 18)

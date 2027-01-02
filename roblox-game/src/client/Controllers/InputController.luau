@@ -32,6 +32,7 @@ local MOUSE: { [Enum.UserInputType]: Binding } = {
 
 local janitor = Janitor.new()
 local InputController = {}
+local G = require(script.Parent.UI.Gilt)
 
 local function lookup(input: InputObject): Binding?
 	return MOUSE[input.UserInputType] or KEYS[input.KeyCode]
@@ -42,8 +43,9 @@ function InputController.Init() end
 function InputController.Start()
 	require(script.Parent.UI.SkillPalette).mount(janitor)
 	local held: { [Binding]: boolean } = {}
+	local parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
 	janitor:Add(UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or UserInputService:GetFocusedTextBox() then
+		if processed or UserInputService:GetFocusedTextBox() or G.blocked(parent) then
 			return
 		end
 		local binding = lookup(input)

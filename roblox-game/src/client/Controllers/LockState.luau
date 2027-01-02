@@ -58,7 +58,7 @@ function LockState.enemies(): { Model }
 	return list
 end
 
-function LockState.inCombatZone(position: Vector3): boolean
+function LockState.inCombatZone(position: Vector3, range: number?): boolean
 	-- Private arenas are outside the public coordinates. Keep ranged controls visible while streaming in.
 	if Players.LocalPlayer:GetAttribute("OZ_Encounter") then return true end
 	local flat = Vector3.new(position.X - Config.Arena.x, 0, position.Z - Config.Arena.z)
@@ -73,7 +73,7 @@ function LockState.inCombatZone(position: Vector3): boolean
 	end
 	for _, model in LockState.enemies() do
 		local root = model:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") and (root.Position - position).Magnitude <= Config.CombatZone.enemyRange then
+		if root and root:IsA("BasePart") and (root.Position - position).Magnitude <= (range or Config.CombatZone.enemyRange) then
 			return true
 		end
 	end

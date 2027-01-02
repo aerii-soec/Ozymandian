@@ -52,6 +52,104 @@ local function part(size: Vector3, cframe: CFrame, color: Color3, transparency: 
 	return p
 end
 
+-- A single pull node moves the two bowstring segments and the nocked shaft together.
+function VFXSoundController.draw(weapon:Instance, class:string?, amount:number, nocked:boolean)
+	local handle=weapon:FindFirstChild("Grip")
+	if not handle then return end
+	if class=="Bow" or not class then
+		local node=handle:FindFirstChild("Bowstring")
+		local tip=handle:FindFirstChild("Arrowhead")
+		local shaft=handle:FindFirstChild("DrawnArrow")
+		if node and node:IsA("Attachment") and tip and tip:IsA("Attachment") and shaft and shaft:IsA("Beam") then
+			local pull=amount*amount*(3-2*amount)
+			node.Position=Vector3.new(-.15*pull,0,1.14+1.15*pull)
+			tip.Position=Vector3.new(0,0,-1.6+1.15*pull)
+			shaft.Enabled=nocked
+			return
+		end
+	end
+	local core=weapon:FindFirstChild("Core")
+	if core and core:IsA("BasePart") then
+		local glow=core:FindFirstChild("Channel")
+		if not glow and amount>0 then
+			local light=Instance.new("PointLight")
+			light.Name="Channel"
+			light.Color=if class=="Staff" then Color3.fromRGB(117,216,255) else AMBER
+			light.Shadows=false
+			light.Range=4
+			light.Brightness=0
+			light.Parent=core
+			glow=light
+		end
+		if glow and glow:IsA("PointLight") then
+			glow.Enabled=amount>.03
+			glow.Brightness=1.5*amount*amount
+		end
+	end
+end
+
+-- OzShot is a stationary, invisible server lifetime token. Every visible piece is local,
+-- travels along the published tangent, and is removed with the token on impact or cancel.
+local function flight(token:Instance)
+	if token.Name~="OzShot" or not token:IsA("BasePart") then return end
+	local camera=workspace.CurrentCamera
+	if not camera or (camera.CFrame.Position-token.Position).Magnitude>190 then return end
+	if token:GetAttribute("OZ_Encounter")~=Players.LocalPlayer:GetAttribute("OZ_Encounter") then return end
+	local stamp=token:GetAttribute("Launch")
+	local speed=token:GetAttribute("FlightSpeed")
+	local limit=token:GetAttribute("Distance")
+	if type(stamp)~="number" or type(speed)~="number" or type(limit)~="number" or speed<=0 then return end
+	local family=token:GetAttribute("Family")
+	local arrow=family=="Bow"
+	local glass=family=="Staff"
+	local power=if token:GetAttribute("Power") then 1.34 else 1
+	local tintColor=token.Color
+	local elapsed=math.max(0,workspace:GetServerTimeNow()-stamp)
+	local duration=limit/speed-elapsed
+	if duration<=0 then return end
+	local origin=token.CFrame
+	local lean=if arrow then 0 else .72
+	local function piece(size:Vector3, offset:CFrame, color:Color3, transparency:number, wedge:boolean?):BasePart
+		local start=origin*CFrame.new(0,0,-elapsed*speed)*offset
+		local p=part(size,start,color,transparency,if wedge then "WedgePart" else nil)
+		p.Name="Flight"
+		p.Parent=token
+		local finish=origin*CFrame.new(0,0,-limit)*offset
+		TweenService:Create(p,TweenInfo.new(duration,Enum.EasingStyle.Linear),{CFrame=finish}):Play()
+		Debris:AddItem(p,duration+.05)
+		return p
+	end
+	local width=if arrow then .085 elseif glass then .21 else .30
+	local core=piece(Vector3.new(width*power,width*power,if arrow then 2.6 elseif glass then 1.85 else 1.1),
+		CFrame.Angles(0,0,lean),if arrow then PALE else Color3.fromRGB(255,248,211),.02)
+	local a,b=Instance.new("Attachment"),Instance.new("Attachment")
+	a.Position,b.Position=Vector3.new(-width*power,0,0),Vector3.new(width*power,0,0)
+	a.Parent,b.Parent=core,core
+	local ribbon=Instance.new("Trail")
+	ribbon.Attachment0,ribbon.Attachment1=a,b
+	ribbon.Color=ColorSequence.new(tintColor,if glass then STEEL else RED)
+	ribbon.FaceCamera=true
+	ribbon.Lifetime=if arrow then .055 else .108
+	ribbon.LightEmission=.75
+	ribbon.Transparency=NumberSequence.new(if arrow then .52 else .2,1)
+	ribbon.WidthScale=NumberSequence.new(1,0)
+	ribbon.Parent=core
+	if (camera.CFrame.Position-token.Position).Magnitude>105 then return end
+	if arrow then
+		for _,s in {-1,1} do
+			piece(Vector3.new(.055,.18,.57),CFrame.new(0,.09*s,1.02)*CFrame.Angles(0,0,if s<0 then math.pi else 0),AMBER,.14,true)
+		end
+	elseif glass then
+		for i=1,3 do
+			piece(Vector3.new(.14,.3,1.63)*power,CFrame.Angles(0,0,i*math.pi*2/3)*CFrame.new(0,.18*power,.18),tintColor,.27,true)
+		end
+	else
+		for _,s in {-1,1} do
+			piece(Vector3.new(.16,.24,1.26)*power,CFrame.new(.18*s,0,.46)*CFrame.Angles(.09,s*.23,.6),tintColor,.16,true)
+		end
+	end
+end
+
 function VFXSoundController.sparks(position: Vector3, color: Color3, count: number)
 	local anchor = part(Vector3.one * 0.2, CFrame.new(position), color, 1)
 	anchor.Parent = workspace
@@ -206,13 +304,15 @@ local function impact(attacker: Model?, target: Model?, position: Vector3, heavy
 	local feather = boss == "ankh_vor"
 	local stone = boss == "khem_ra" or (target ~= nil and CollectionService:HasTag(target, "OZ_Boss"))
 	local wood = target ~= nil and (target.Name == "Straw Sentinel" or target.Name == "Ashen Duelist")
-	local blunt = attacker ~= nil and (attacker:GetAttribute("OZ_WeaponClass") == "Great"
+	local family = attacker and attacker:GetAttribute("OZ_WeaponClass")
+	local blunt = attacker ~= nil and (family=="Great" or family=="Warhammer" or family=="Mace"
 		or CollectionService:HasTag(attacker, "OZ_Boss"))
 	local emphatic = heavy or action == "Light3" or action == "Rebuke"
 	local cue = if feather then "FeatherHit" elseif stone then "StoneHit" elseif wood then "WoodHit"
 		elseif blunt then "Blunt" else "Flesh"
 	local tintColor = if feather then RUSSET elseif stone then STONE elseif wood then STRAW else BLOOD
-	local edge = if action == "ArtGale" then GALE elseif action == "Rebuke" then GOLD
+	local edge = if family=="Staff" then GALE elseif family=="Catalyst" then AMBER elseif family=="Bow" then PALE
+		elseif action == "ArtGale" then GALE elseif action == "Rebuke" then GOLD
 		elseif stone then AMBER elseif wood then STRAW else PALE
 
 	-- One impact mix per attacker per sweep, even when every target gets its own hit particles.
@@ -561,6 +661,7 @@ function VFXSoundController.Init()
 end
 
 function VFXSoundController.Start()
+	janitor:Add(workspace.ChildAdded:Connect(flight))
 	janitor:Add(Bridge.onHit(onHit))
 	janitor:Add(Bridge.onBoss(onBoss))
 	janitor:Add(RunService.RenderStepped:Connect(stepWaves))

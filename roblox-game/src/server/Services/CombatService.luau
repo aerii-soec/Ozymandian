@@ -65,8 +65,8 @@ local function active(c:Combatant,key:string):boolean
 	return (c.model:GetAttribute(key) or 0)>os.clock()
 end
 
-local function emit(kind: string, position: Vector3, attacker: Model?, target: Model?, amount: number?, heavy: boolean?)
-	local action = attacker and attacker:GetAttribute("OZ_Action")
+local function emit(kind: string, position: Vector3, attacker: Model?, target: Model?, amount: number?, heavy: boolean?, sourceAction:string?)
+	local action = sourceAction or (attacker and attacker:GetAttribute("OZ_Action"))
 	Bridge.replicateHit({ kind = kind, position = position, attacker = attacker, target = target, amount = amount,
 		heavy = heavy, action = if type(action) == "string" then action else nil })
 end
@@ -75,6 +75,7 @@ CombatService.emit = emit
 local function publish(c: Combatant, m: SM.Machine, previous: SM.State)
 	local model = c.model
 	model:SetAttribute("OZ_State", m.state)
+	model:SetAttribute("OZ_MotionStart", workspace:GetServerTimeNow() - math.max(0, os.clock()-m.enteredAt))
 	model:SetAttribute("OZ_Action", m.action)
 	model:SetAttribute("OZ_Startup", m.startup)
 	model:SetAttribute("OZ_Charging", m.charging)
@@ -281,7 +282,7 @@ local function support(p:Player,friend:Combatant,amount:number)
 end
 
 -- The one place damage and posture are applied.
-function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: SM.HitInfo, heavy: boolean, position: Vector3?)
+function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: SM.HitInfo, heavy: boolean, position: Vector3?, sourceAction:string?)
 	if victim.humanoid.Health <= 0 or not CombatService.canDamage(attacker, victim) then
 		return
 	end
@@ -405,7 +406,7 @@ function CombatService.dealDamage(attacker: Combatant, victim: Combatant, hit: S
 	elseif outcome == "GuardBroken" then
 		emit("GuardBreak", where, attacker.model, victim.model, damage)
 	elseif outcome == "Hit" or outcome == "Staggered" then
-		emit("Hit", where, attacker.model, victim.model, damage, heavy)
+		emit("Hit", where, attacker.model, victim.model, damage, heavy,sourceAction)
 		if outcome == "Staggered" then
 			emit("Stagger", where + Vector3.new(0, 1.5, 0), attacker.model, victim.model)
 		end
@@ -425,10 +426,10 @@ local function committedHit(c: Combatant, other: Combatant, hit: SM.HitInfo, hea
 		hit = table.clone(hit)
 		hit.damage = math.floor(hit.damage * stats.critMultiplier)
 	end
-	CombatService.dealDamage(c, other, hit, heavy, point)
+	CombatService.dealDamage(c, other, hit, heavy, point,action)
 end
 
--- Server-owned starter shots. Aim follows the character (lock-on turns it); never accept a target ID.
+-- Server-owned projectile collision. Aim follows the character (lock-on turns it); never accept a target ID.
 local function shoot(c: Combatant, family: string, hit: SM.HitInfo, action: string, options:any?)
 	local opt=options or {}
 	local scope=c.model:GetAttribute("OZ_Encounter")
@@ -436,19 +437,23 @@ local function shoot(c: Combatant, family: string, hit: SM.HitInfo, action: stri
 	local start = opt.origin or c.root.Position + Vector3.new(0, 0.55, 0)
 	local forward = c.root.CFrame.LookVector
 	local dir, best = forward, 0.965
+	local limit = opt.range or 85
 	local ignore = CombatService.allModels()
 	for _, other in combatants do
 		if other.player or other.humanoid.Health <= 0 or not CombatService.canDamage(c, other) then continue end
 		local delta = other.root.Position - start
-		if delta.Magnitude < 0.1 or delta.Magnitude > 85 then continue end
-		local dot = forward:Dot(delta.Unit)
+		if delta.Magnitude < 0.1 or delta.Magnitude > limit then continue end
+		-- Facing is horizontal even when the lock is on a balcony or a large boss.
+		local flat = Vector3.new(delta.X,0,delta.Z)
+		if flat.Magnitude<.1 or math.abs(delta.Y)>flat.Magnitude*.85+2 then continue end
+		local dot = forward:Dot(flat.Unit) - delta.Magnitude*.00004
 		if dot > best and Hitbox.hasLineOfSight(start, other.root.Position, ignore) then
 			best, dir = dot, delta.Unit
 		end
 	end
 	dir=opt.dir or dir
 	hit.projectile=true
-	local limit=opt.range or 85
+	local speed = opt.speed or 108
 	local bolt = Instance.new("Part")
 	bolt.Name = "OzShot"
 	bolt.Size = if family == "Bow" then Vector3.new(0.09,0.09,2.5) else Vector3.new(0.38,0.38,1.4)
@@ -456,6 +461,14 @@ local function shoot(c: Combatant, family: string, hit: SM.HitInfo, action: stri
 	bolt.Material = Enum.Material.Neon
 	bolt.Anchored, bolt.CanCollide, bolt.CanQuery, bolt.CanTouch = true, false, false, false
 	bolt.CFrame = CFrame.lookAt(start, start + dir)
+	bolt.CastShadow = false
+	bolt:SetAttribute("Family",family)
+	bolt:SetAttribute("OZ_Encounter",scope)
+	bolt:SetAttribute("Power",opt.heavy==true)
+	bolt:SetAttribute("FlightSpeed",speed)
+	bolt:SetAttribute("Distance",limit)
+	bolt:SetAttribute("Launch",workspace:GetServerTimeNow())
+	bolt.Transparency = 1
 	bolt.Parent = workspace
 	local traveled = 0
 	local conn: RBXScriptConnection
@@ -466,7 +479,7 @@ local function shoot(c: Combatant, family: string, hit: SM.HitInfo, action: stri
 	conn = RunService.Heartbeat:Connect(function(dt)
 		if c.model:GetAttribute("OZ_Encounter")~=scope or weapon~=c.model:GetAttribute("OZ_WeaponUid") or not bolt.Parent or combatants[c.model] ~= c or c.humanoid.Health <= 0 then stop() return end
 		local from = start + dir * traveled
-		local distance = math.min(limit - traveled, dt * 108)
+		local distance = math.min(limit - traveled, dt * speed)
 		local target: Combatant? = nil
 		local nearest = distance
 		for _, other in combatants do
@@ -486,13 +499,13 @@ local function shoot(c: Combatant, family: string, hit: SM.HitInfo, action: stri
 			stop()
 			if Hitbox.hasLineOfSight(from, target.root.Position, exclude) then
 				if opt.seen then opt.seen[target]=true end
-				committedHit(c, target, hit, false, point, action)
+				committedHit(c, target, hit, opt.heavy==true, point, action)
 				if opt.contact then opt.contact(target,point,dir) end
 			end
 			return
 		end
 		traveled += distance
-		if traveled >= limit then stop() else bolt.CFrame = CFrame.lookAt(point, point + dir) end
+		if traveled >= limit then stop() end
 	end)
 end
 
@@ -662,23 +675,30 @@ local function resolveSwing(c: Combatant, m: SM.Machine, now: number, dt: number
 	if not alpha or alpha <= 0 or not action or c.sweptTo >= 1 then
 		return
 	end
-	local attack = Config.Attacks[action]
 	local stats = c.derived
-	if stats and action == m.art then
-		local family = stats.weaponClass
-		local cost = stats.artMana
-		if c.sweptTo == 0 and cost > 0 and c.player then
-			local mana = c.player:GetAttribute("OZ_Mana") or 0
-			if mana < cost then c.sweptTo = 1 return end
-			c.player:SetAttribute("OZ_Mana", mana - cost)
-		end
-		if family == "Bow" or family == "Staff" or family == "Catalyst" then
-			c.sweptTo = 1
-			local scale = if family == "Bow" then stats.damageMultiplier else stats.magicMultiplier
-			shoot(c, family, { damage = math.floor(29 * scale), poise = 15 * c.impact, guard = 10,
-				magic = family ~= "Bow", unblockable = false, unparryable = false }, action)
-			return
-		end
+	local family = if stats then stats.weaponClass else "Blade"
+	local attack = Config.attack(family,action)
+	if stats and action == m.art and c.sweptTo == 0 and stats.artMana > 0 and c.player then
+		local mana = c.player:GetAttribute("OZ_Mana") or 0
+		if mana < stats.artMana then c.sweptTo = 1 return end
+		c.player:SetAttribute("OZ_Mana",mana-stats.artMana)
+	end
+	local range = Config.shotRange(family,action)
+	if range and stats then
+		-- Consume the entire active window before spawning: one shot, never a second melee hit.
+		c.sweptTo = 1
+		local art = action == m.art
+		local scale = if family=="Bow" then stats.damageMultiplier else stats.magicMultiplier
+		local power = if art then 29 else Config.damage(m.motion)*.76
+		local speed = if family=="Bow" then 124 elseif family=="Staff" then 96 else 78
+		Bridge.replicateHit({kind="Swing",action=action,position=c.root.Position,attacker=c.model,heavy=attack.heavy},c.player)
+		shoot(c,family,{
+			damage=math.max(1,math.floor(power*scale)),
+			poise=(if art then 15 else attack.poise*.56)*c.impact,
+			guard=if art then 10 else attack.guard*.7,
+			magic=family~="Bow",unblockable=false,unparryable=false,
+		},action,{range=range,speed=speed*(if attack.heavy then 1.18 else 1),heavy=attack.heavy})
+		return
 	end
 	-- Other players hear the cut when the blade starts moving. A cancelled
 	-- windup stays silent and the owner already plays the predicted swing.

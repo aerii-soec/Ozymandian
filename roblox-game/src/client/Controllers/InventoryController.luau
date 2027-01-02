@@ -50,6 +50,7 @@ local busy = false
 
 local InventoryController = {}
 
+local G = require(script.Parent.UI.Gilt)
 local function label(parent: Instance, position: UDim2, size: UDim2, textSize: number): TextLabel
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
@@ -60,6 +61,7 @@ local function label(parent: Instance, position: UDim2, size: UDim2, textSize: n
 	l.TextColor3 = PARCHMENT
 	l.TextXAlignment = Enum.TextXAlignment.Left
 	l.TextWrapped = true
+	G.fit(l,textSize,10)
 	l.Text = ""
 	l.Parent = parent
 	return l
@@ -75,13 +77,9 @@ local function button(parent: Instance, text: string, position: UDim2, size: UDi
 	b.TextColor3 = PARCHMENT
 	b.Text = text
 	b.Parent = parent
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = b
-	local stroke = Instance.new("UIStroke")
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Color = TRIM
-	stroke.Parent = b
+	b.TextWrapped=true
+	G.fit(b,14)
+	G.button(b,7)
 	return b
 end
 
@@ -243,6 +241,7 @@ local function setOpen(open: boolean)
 end
 
 function InventoryController.toggle()
+	if not gui.Enabled and G.blocked(Players.LocalPlayer.PlayerGui) then return end
 	if game:GetService("Players").LocalPlayer:GetAttribute("OZ_SlotEpoch") then setOpen(not gui.Enabled) end
 end
 
@@ -254,10 +253,11 @@ function InventoryController.Init()
 	gui.Enabled = false
 	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 
+	G.scrim(gui)
 	local panel = Instance.new("Frame")
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.new(0.92, 0, 0.86, 0)
+	panel.Size = UDim2.new(.94,0,.96,0)
 	panel.BackgroundColor3 = PANEL
 	panel.BackgroundTransparency = 0.08
 	panel.Active = true -- clicks on the panel are not attacks
@@ -265,12 +265,11 @@ function InventoryController.Init()
 	local limit = Instance.new("UISizeConstraint")
 	limit.MaxSize = Vector2.new(520, 460)
 	limit.Parent = panel
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = TRIM
-	stroke.Parent = panel
+	G.round(panel,12)
+	G.rim(panel,G.gold,1.5)
 
 	label(panel, UDim2.fromOffset(16, 10), UDim2.new(1, -70, 0, 26), 24).Text = "GEAR"
-	local tab=button(panel,"AVATAR",UDim2.new(0.5,-42,0,5),UDim2.fromOffset(90,34))
+	local tab=button(panel,"AVATAR",UDim2.new(0.5,-42,0,5),UDim2.fromOffset(90,42))
 	janitor:Add(tab.Activated:Connect(function()
 		avatarMode=not avatarMode
 		tab.Text=if avatarMode then "GEAR" else "AVATAR"
@@ -278,7 +277,7 @@ function InventoryController.Init()
 		local snapshot=ProfileController.get()
 		if snapshot then render(snapshot) end
 	end))
-	summary = label(panel, UDim2.fromOffset(16, 40), UDim2.new(1, -32, 0, 38), 15)
+	summary = label(panel, UDim2.fromOffset(16, 47), UDim2.new(1, -32, 0, 34), 15)
 	load = label(panel, UDim2.fromOffset(16, 82), UDim2.new(1, -32, 0, 22), 18)
 	status = label(panel, UDim2.new(0, 16, 1, -26), UDim2.new(1, -32, 0, 20), 15)
 	status.TextColor3 = TIER_COLORS.Heavy
@@ -297,7 +296,7 @@ function InventoryController.Init()
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = list
 
-	local close = button(panel, "X", UDim2.new(1, -44, 0, 8), UDim2.fromOffset(34, 30))
+	local close = button(panel, "×", UDim2.new(1, -50, 0, 4), UDim2.fromOffset(44, 44))
 	janitor:Add(close.Activated:Connect(function()
 		setOpen(false)
 	end))

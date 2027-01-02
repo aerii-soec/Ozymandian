@@ -99,11 +99,12 @@ function DialogueUIController.choose(index: number)
 	end), nil, "choose")
 end
 
+local G = require(script.Parent.Gilt)
 local function showChoices(current: Types.DialogueView)
 	local first: TextButton? = nil
 	for index, option in current.choices do
 		local label = if option.locked then `{index}.  {option.text}  —  {option.hint or "locked"}` else `{index}.  {option.text}`
-		local button = line:Add(StoryKit.button(choices, label, UDim2.new(1, -8, 0, 38), UDim2.new(), 18))
+		local button = line:Add(StoryKit.button(choices, label, UDim2.new(1, -8, 0, 46), UDim2.new(), 18))
 		button.LayoutOrder = index
 		button.TextColor3 = if option.locked then StoryKit.FADED else StoryKit.PARCHMENT
 		button.AutoButtonColor = not option.locked
@@ -190,13 +191,17 @@ local function refreshNpcs()
 			elseif robe and present then
 				local board = Instance.new("BillboardGui")
 				board.Name = "Nameplate"
-				board.Size = UDim2.fromOffset(180, 24)
+				board.Size = UDim2.fromOffset(126, 21)
 				board.StudsOffset = Vector3.new(0, 4.2, 0)
 				board.MaxDistance = 40
 				board.Parent = robe
 				local profile = NPCs.Profiles[id :: string]
 				local name = StoryKit.text(board, UDim2.fromScale(1, 1), UDim2.new(), 18)
 				name.Text = profile.name
+				G.fit(name,15)
+				name.BackgroundColor3,name.BackgroundTransparency=G.ink,.27
+				G.round(name,9)
+				G.rim(name,G.bronze)
 				name.TextStrokeTransparency = 0.4
 			end
 		end
@@ -206,7 +211,16 @@ end
 function DialogueUIController.Init()
 	gui = janitor:Add(StoryKit.screen("OzDialogue", 10))
 	gui:SetAttribute("OZ_Story", true)
-	panel = StoryKit.frame(gui, UDim2.new(0.82, 0, 0.46, 0), UDim2.fromScale(0.09, 0.52), StoryKit.PANEL, 0.16)
+	G.scrim(gui)
+	panel = StoryKit.frame(gui, UDim2.new(.92,0,.52,0), UDim2.fromScale(.5,.98), StoryKit.PANEL,.06)
+	panel.AnchorPoint=Vector2.new(.5,1)
+	local bounds = Instance.new("UISizeConstraint")
+	bounds.MaxSize=Vector2.new(818,390)
+	bounds.Parent=panel
+	local function layout()
+		bounds.MinSize = Vector2.new(0,math.clamp(gui.AbsoluteSize.Y-12,0,246))
+	end
+	janitor:Add(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
 	StoryKit.stroke(panel)
 	speaker = StoryKit.text(panel, UDim2.new(1, -32, 0, 24), UDim2.fromOffset(16, 6), 22)
 	speaker.TextColor3 = StoryKit.GOLD
@@ -214,12 +228,14 @@ function DialogueUIController.Init()
 	subtitle = StoryKit.text(panel, UDim2.new(1, -32, 0, 16), UDim2.fromOffset(16, 30), 13)
 	subtitle.TextColor3 = StoryKit.FADED
 	subtitle.TextXAlignment = Enum.TextXAlignment.Left
-	body = StoryKit.text(panel, UDim2.new(1, -32, 0.46, -44), UDim2.fromOffset(16, 50), 19)
+	body = StoryKit.text(panel, UDim2.new(1, -32, .55, -52), UDim2.fromOffset(16, 50), 19)
 	body.TextXAlignment = Enum.TextXAlignment.Left
 	body.TextYAlignment = Enum.TextYAlignment.Top
-	choices = StoryKit.scroll(panel, UDim2.new(1, -24, 0.54, -12), UDim2.new(0, 12, 0.46, 8))
+	choices = StoryKit.scroll(panel, UDim2.new(1, -24, .45, -8), UDim2.new(0, 12, .55, 0))
+	G.fit(body,19,11)
 	StoryKit.list(choices, 5)
 	gui.Parent = player:WaitForChild("PlayerGui")
+	layout()
 	janitor:Add(line)
 end
 

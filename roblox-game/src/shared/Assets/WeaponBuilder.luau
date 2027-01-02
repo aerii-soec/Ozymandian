@@ -63,9 +63,12 @@ function Builder.buildSword(character: Model, class: string?, id:string?, skin:s
 
 	if stowed then
 		grip=hand.CFrame*CFrame.new(0.7,0.65,hand.Size.Z/2+0.44)*CFrame.Angles(0,0,2.5)
-	elseif class=="Bow" then grip=hand.CFrame*CFrame.new(0,if isR6 then -1 else 0,0)*CFrame.Angles(0,math.pi,0) end
+	elseif class=="Bow" then
+		grip=hand.CFrame*CFrame.new(0,if isR6 then -1 else 0,0)*CFrame.Angles(if isR6 then -math.pi/2 else 0,0,0)
+	end
 	local model = Instance.new("Model")
 	model.Name = "OzWeapon"
+	model:SetAttribute("Stowed",stowed==true)
 
 	local function add(name: string, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material, class: string?): BasePart
 		local p = part({ Name = name, Size = size, CFrame = grip * offset, Color = color, Material = material }, class)
@@ -74,7 +77,7 @@ function Builder.buildSword(character: Model, class: string?, id:string?, skin:s
 		return p
 	end
 
-	add("Grip", Vector3.new(0.22, 1.1, 0.22), CFrame.new(0, 0, 0), LEATHER, Enum.Material.Fabric)
+	local handle = add("Grip", Vector3.new(0.22, 1.1, 0.22), CFrame.new(0, 0, 0), LEATHER, Enum.Material.Fabric)
 	add("Pommel", Vector3.new(0.36, 0.36, 0.36), CFrame.new(0, -0.7, 0) * CFrame.Angles(0, 0, math.rad(45)), BRONZE, Enum.Material.Metal)
 	add("Guard", Vector3.new(0.3, 0.22, 1.3), CFrame.new(0, 0.62, 0), BRONZE, Enum.Material.Metal)
 	local shape = CLASSES[class or "Blade"] or CLASSES.Blade
@@ -99,7 +102,29 @@ function Builder.buildSword(character: Model, class: string?, id:string?, skin:s
 			add("Limb",Vector3.new(0.18,2.1,0.18),CFrame.new(0,sign*1.37,0.28)*CFrame.Angles(sign*0.27,0,0),if id=="bonewind_bow" then Color3.fromRGB(230,205,161) else LEATHER,Enum.Material.Wood)
 			add("Nock",Vector3.new(0.12,0.86,0.12),CFrame.new(0,sign*2.70,0.84)*CFrame.Angles(sign*0.78,0,0),BRONZE,Enum.Material.Metal)
 		end
-		add("String",Vector3.new(0.03,6,0.03),CFrame.new(0,0,1.14),GLOW,Enum.Material.Fabric)
+		-- Attachments keep the draw cosmetic and avoid pulling the character's physics assembly.
+		local center = attach(handle,"Bowstring",Vector3.new(0,0,1.14))
+		for _,s in {-1,1} do
+			local beam=Instance.new("Beam")
+			beam.Name="String"
+			beam.Attachment0=attach(handle,"LimbTip",Vector3.new(0,s*3,1.14))
+			beam.Attachment1=center
+			beam.FaceCamera=true
+			beam.Width0,beam.Width1=.033,.036
+			beam.Color=ColorSequence.new(GLOW)
+			beam.Segments=1
+			beam.Parent=handle
+		end
+		local shaft=Instance.new("Beam")
+		shaft.Name="DrawnArrow"
+		shaft.Attachment0=center
+		shaft.Attachment1=attach(handle,"Arrowhead",Vector3.new(0,0,-1.6))
+		shaft.Width0,shaft.Width1=.063,.105
+		shaft.FaceCamera=true
+		shaft.Segments=1
+		shaft.Color=ColorSequence.new(Color3.fromRGB(244,219,156))
+		shaft.Enabled=false
+		shaft.Parent=handle
 	elseif class == "Mace" or class == "Staff" or class == "Catalyst" then
 		local tint = if class == "Staff" then Color3.fromRGB(114,217,255) else GLOW
 		add("Core",Vector3.one*0.58,CFrame.new(0,endY,0)*CFrame.Angles(0.75,0,0.75),tint,Enum.Material.Neon)

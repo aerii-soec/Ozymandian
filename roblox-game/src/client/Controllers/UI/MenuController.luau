@@ -58,6 +58,7 @@ function MenuController.mode(): string
 	return mode
 end
 
+local G = require(script.Parent.Gilt)
 local function label(parent: Instance, position: UDim2, size: UDim2, textSize: number): TextLabel
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
@@ -68,6 +69,7 @@ local function label(parent: Instance, position: UDim2, size: UDim2, textSize: n
 	l.TextColor3 = PARCHMENT
 	l.TextXAlignment = Enum.TextXAlignment.Left
 	l.TextWrapped = true
+	G.fit(l,textSize,10)
 	l.Text = ""
 	l.Parent = parent
 	return l
@@ -83,10 +85,9 @@ local function button(parent: Instance, caption: string, position: UDim2, size: 
 	b.TextColor3 = PARCHMENT
 	b.Text = caption
 	b.Parent = parent
-	local stroke = Instance.new("UIStroke")
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Color = TRIM
-	stroke.Parent = b
+	b.TextWrapped=true
+	G.fit(b,14)
+	G.button(b,7)
 	return b
 end
 
@@ -338,6 +339,7 @@ function MenuController.close()
 end
 
 function MenuController.toggleWorlds()
+	if mode == "Closed" and G.blocked(player.PlayerGui) then return end
 	if not player:GetAttribute("OZ_SlotEpoch") then return end
 	if mode == "Worlds" then
 		MenuController.close()
@@ -368,6 +370,7 @@ function MenuController.Init()
 	gui.DisplayOrder = 4
 	gui.Enabled = false
 
+	G.scrim(gui)
 	local panel = Instance.new("Frame")
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
@@ -379,9 +382,8 @@ function MenuController.Init()
 	local limit = Instance.new("UISizeConstraint")
 	limit.MaxSize = Vector2.new(560, 610)
 	limit.Parent = panel
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = TRIM
-	stroke.Parent = panel
+	G.round(panel,12)
+	G.rim(panel,G.gold,1.5)
 
 	heading = label(panel, UDim2.fromOffset(16, 10), UDim2.new(1, -70, 0, 26), 22)
 	summary = label(panel, UDim2.fromOffset(16, 40), UDim2.new(1, -32, 0, 22), 15)
@@ -412,7 +414,7 @@ function MenuController.Init()
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = list
 
-	local close = button(panel, "X", UDim2.new(1, -44, 0, 8), UDim2.fromOffset(34, 30))
+	local close = button(panel, "×", UDim2.new(1, -50, 0, 4), UDim2.fromOffset(44, 44))
 	close.Name = "Close"
 	janitor:Add(close.Activated:Connect(MenuController.close))
 	janitor:Add(rows)

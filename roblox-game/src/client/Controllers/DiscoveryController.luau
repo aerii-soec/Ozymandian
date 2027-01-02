@@ -88,7 +88,9 @@ function DiscoveryController.setOpen(value: boolean)
 	tween:Play()
 end
 
+local G = require(script.Parent.UI.Gilt)
 function DiscoveryController.toggle()
+	if not open and (not player:GetAttribute("OZ_SlotEpoch") or G.blocked(player.PlayerGui)) then return end
 	DiscoveryController.setOpen(not open)
 end
 

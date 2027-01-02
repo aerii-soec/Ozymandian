@@ -13,12 +13,12 @@ local styles: { [string]: Style } = {
 	Great = { wind = 1.22, carry = 1.32, sink = 0.29, pitch = 0.85, trail = 0.195, swing = "GreatCut" },
 }
 
-styles.Axe=styles.Great
-styles.Warhammer=styles.Great
-styles.Staff = styles.Spear
-styles.Bow = styles.Dagger
-styles.Mace = styles.Great
-styles.Catalyst = styles.Blade
+styles.Axe = {wind=1.08,carry=1.17,sink=.24,pitch=.91,trail=.155,swing="GreatCut"}
+styles.Warhammer = {wind=.86,carry=1.46,sink=.33,pitch=.73,trail=.18,swing="HammerRush"}
+styles.Mace = {wind=.9,carry=1.12,sink=.17,pitch=1.06,trail=.12,swing="HammerRush"}
+styles.Bow = {wind=.25,carry=.68,sink=.08,pitch=1,trail=.09,swing="BowLoose"}
+styles.Staff = {wind=.55,carry=.85,sink=.12,pitch=1,trail=.16,swing="GlassCast"}
+styles.Catalyst = {wind=.65,carry=.9,sink=.11,pitch=.94,trail=.13,swing="EmberCast"}
 
 function Presentation.style(class: string?): Style
 	return styles[class or "Blade"] or styles.Blade
@@ -27,6 +27,9 @@ end
 function Presentation.swing(class: string?, action: string?, heavy: boolean): (string, number)
 	local style = Presentation.style(class)
 	if action == "Rebuke" then return "Counter", style.pitch end
+	if Config.shotRange(class,"Light1") then
+		return style.swing, style.pitch * (if heavy then .82 elseif action=="Light2" then 1.09 else 1)
+	end
 	if action == "ArtCleave" then return "SandCleave", style.pitch end
 	if action == "ArtGale" then return "PiercingGale", style.pitch end
 	if action == "Light3" then return "Finisher", style.pitch end

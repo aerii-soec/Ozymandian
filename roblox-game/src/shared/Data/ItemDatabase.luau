@@ -39,10 +39,10 @@ local function starterWeapon(id: string, name: string, family: string, weight: n
 			art = if family == "Mace" then "ArtCleave" else "ArtGale",
 			artName = if family == "Bow" then "Draw" elseif family == "Mace" then "Censer Sweep" elseif family == "Staff" then "Glass Bolt" else "Ember Bolt" } })
 end
-starterWeapon("threshold_bow", "Threshold Bow", "Bow", 5, 17, 1, { Dexterity = 14 }, "Use your art to fire an arrow. Strike with the stave up close.")
+starterWeapon("threshold_bow", "Threshold Bow", "Bow", 5, 17, 1, { Dexterity = 14 }, "Loose arrows with normal attacks. Hold heavy to draw a stronger shot.")
 starterWeapon("pilgrim_censer_mace", "Pilgrim's Censer Mace", "Mace", 9, 21, 0.93, { Strength = 12, Intelligence = 12 }, "Swing the smoking censer. Its consecrated sweep uses mana.")
-starterWeapon("glass_apprentice_staff", "Glass Apprentice Staff", "Staff", 6, 17, 1, { Intelligence = 14 }, "Channel mana into a glass bolt with your art. Staff blows cost no mana.")
-starterWeapon("rite_of_embers", "Rite of Embers", "Catalyst", 3, 16, 1.1, { Intelligence = 12 }, "Fire an ember with your art. Strike with the bronze focus when the fire dims.")
+starterWeapon("glass_apprentice_staff", "Glass Apprentice Staff", "Staff", 6, 17, 1, { Intelligence = 14 }, "Cast glass shards with normal and heavy attacks. Glass Bolt uses mana for extra range.")
+starterWeapon("rite_of_embers", "Rite of Embers", "Catalyst", 3, 16, 1.1, { Intelligence = 12 }, "Fling embers with normal attacks. Charge a larger ember or use your art for a long shot.")
 
 local function outfit(id: string, name: string, weight: number, defense: number, poise: number, resist: number)
 	add({ id = id, name = name, category = "Body", slot = "Body", weight = weight, maxStack = 1,

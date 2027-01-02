@@ -365,9 +365,10 @@ function BiomeClientController.Init()
 	gui.Name = "OzTitleCard"
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = 3
-	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	card = Instance.new("CanvasGroup")
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.Name = "Arrival"
 	card.Position = UDim2.fromScale(0.5, 0.24)
 	card.Size = UDim2.new(0.9, 0, 0, 100)
 	card.BackgroundTransparency = 1
@@ -398,7 +399,17 @@ function BiomeClientController.Init()
 	rule.BorderSizePixel = 0
 	rule.BackgroundColor3 = Color3.fromRGB(168, 138, 84)
 	rule.Parent = card
+	local scale = Instance.new("UIScale")
+	scale.Parent = card
+	local function layout()
+		local size = gui.AbsoluteSize
+		scale.Scale = math.clamp(size.Y/850,.48,.9)
+		card.Size = UDim2.fromOffset(math.min(560,size.X*.46/scale.Scale),100)
+		card.Position = UDim2.new(.5,0,0,39+52*scale.Scale)
+	end
+	janitor:Add(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
 	gui.Parent = player:WaitForChild("PlayerGui")
+	layout()
 
 	local start = BiomeClientController.compose(Regions.Default, Weather.state(Regions.Default, nil), 1)
 	from, to, shown = start, start, start

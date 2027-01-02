@@ -1,5 +1,5 @@
 --!strict
--- Roblox core tool animations for the local character, plus the procedural pose layer on every rig.
+-- Core Animate owns base travel. One procedural layer reads local prediction or the replicated move clock.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7,7 +7,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Ozymandian.Shared
 local Config = require(Shared.Config.CombatConfig)
-local Assets = require(Shared.Config.AssetIds)
+local Skills = require(Shared.Data.Skills)
 local Load = require(Shared.Config.EquipLoadConfig)
 local Presentation = require(Shared.Config.CombatPresentation)
 local Bridge = require(Shared.Network.NetworkBridge)
@@ -20,7 +20,6 @@ local VFX = require(script.Parent.VFXSoundController)
 local player = Players.LocalPlayer
 local janitor = Janitor.new()
 
-local tracks: { [string]: AnimationTrack } = {}
 local rigs: { [Model]: Animator.Rig } = {}
 local bosses: { [Model]: BossAnimator.Rig } = {}
 local remote: { [Model]: { seq: number, at: number } } = {}
@@ -30,7 +29,6 @@ local reactions: { [Model]: Reaction } = {}
 local windups: { [Model]: { at: number, duration: number } } = {}
 local hinges: { [Model]: Motor6D } = {}
 local holdUntil, holdSeq = 0, -1
-local owner: Model? = nil
 local HostileAnimator=require(game:GetService("ReplicatedStorage").Ozymandian.Shared.Assets.HostileAnimator)
 local AnimationController = {}
 
@@ -48,70 +46,6 @@ local function viewState(state: string, action: string?): string
 		return "BlockStun"
 	end
 	return VIEW_STATE[state] or "Free"
-end
-
-local function clearTracks()
-	owner = nil
-	holdUntil, holdSeq = 0, -1
-	for _, track in tracks do
-		track:Stop(0)
-		track:Destroy()
-	end
-	table.clear(tracks)
-end
-
-local function loadTracks(character: Model)
-	if character ~= player.Character or owner == character then return end
-	clearTracks()
-	owner = character
-	local humanoid = character:WaitForChild("Humanoid", 10)
-	if owner ~= character or not humanoid or not humanoid:IsA("Humanoid") then return end
-	local animator = humanoid:WaitForChild("Animator", 10)
-	if owner ~= character or not animator or not animator:IsA("Animator") then
-		return
-	end
-	local ids: any = if humanoid.RigType == Enum.HumanoidRigType.R15 then Assets.Animations.R15 else Assets.Animations.R6
-	for name, id in ids do
-		if id == "" then
-			continue
-		end
-		local animation = Instance.new("Animation")
-		animation.AnimationId = id
-		local ok, track = pcall(function()
-			return animator:LoadAnimation(animation)
-		end)
-		if owner ~= character then
-			if ok then track:Destroy() end
-			return
-		end
-		if ok then
-			tracks[name] = track
-		end
-	end
-	local hold = tracks.Hold
-	if hold then
-		hold.Priority = Enum.AnimationPriority.Movement
-		hold.Looped = true
-		hold:Play()
-	end
-end
-
--- Tracks played on your own character replicate to everyone automatically.
-local function playAttack(action: string?, duration: number)
-	for name, track in tracks do
-		if name ~= "Hold" then
-			track:Stop(0.1)
-		end
-	end
-	if not action then
-		return
-	end
-	local track = tracks[if Config.Attacks[action].heavy then "Lunge" else "Slash"]
-	if track then
-		track.Priority = Enum.AnimationPriority.Action
-		local speed = if track.Length > 0 and duration > 0 then track.Length / duration else 1
-		track:Play(0.05, 1, speed)
-	end
 end
 
 local function recoil(model: Model, source: Model?, strength: number, duration: number)
@@ -157,7 +91,7 @@ local function contact(p: Bridge.HitPayload)
 		-- Never hold a new move for a late response to the previous one.
 		local m = l.machine
 		local mine = attacker == l.character
-		local matching = if mine then p.action ~= nil and p.action == m.action and not m.charging
+		local matching = if mine then not Config.shotRange(l.character:GetAttribute("OZ_WeaponClass"),p.action) and p.action ~= nil and p.action == m.action and not m.charging
 			else m.state ~= "Dodging" and m.state ~= "Dead"
 		if matching and (holdSeq ~= m.seq or os.clock() >= holdUntil) then
 			holdSeq, holdUntil = m.seq, os.clock() + duration
@@ -209,8 +143,17 @@ local function viewFor(model: Model, humanoid: Humanoid, now: number): Animator.
 	if l and model == l.character then
 		local m = l.machine
 		local state = if m.charging then "Charge" else viewState(m.state, m.action)
+		local age = now-m.enteredAt
+		-- Skill casts are acknowledged by the server. Catch up presentation without moving gameplay time.
+		if state=="Casting" and model:GetAttribute("OZ_Action")==m.action then
+			local stamp=model:GetAttribute("OZ_MotionStart")
+			if type(stamp)=="number" then
+				local elapsed=workspace:GetServerTimeNow()-stamp
+				if elapsed>=0 and elapsed<m.duration then age=math.max(age,elapsed) end
+			end
+		end
 		return {
-			state = state, action = m.action, t = now - m.enteredAt, startup = m.startup,
+			state = state, action = m.action, t = age, startup = m.startup,
 			class = model:GetAttribute("OZ_WeaponClass"), travel = Load.Tiers[m.tier].dodgeTravel,
 			airDash = l.airDash, dodgeDir = l.heading, strafe = not humanoid.AutoRotate, speed = m.speed,
 		}
@@ -219,7 +162,9 @@ local function viewFor(model: Model, humanoid: Humanoid, now: number): Animator.
 	local sequence = if type(seq) == "number" then seq else 0
 	local info: any = remote[model]
 	if not info or info.seq ~= sequence then
-		info = { seq = sequence, at = now }
+		local stamp = model:GetAttribute("OZ_MotionStart")
+		local age = if type(stamp)=="number" then math.max(0,workspace:GetServerTimeNow()-stamp) else 0
+		info = { seq = sequence, at = now-age }
 		remote[model] = info
 	end
 	local raw = model:GetAttribute("OZ_State")
@@ -253,13 +198,16 @@ local function preSimulation(dt: number)
 		end
 		if model:GetAttribute("OZ_Hostile") then HostileAnimator.pose(model,now) continue end
 		local humanoid = model:FindFirstChildOfClass("Humanoid")
+		local weapon = model:FindFirstChild("OzWeapon")
 		if not humanoid or humanoid.Health <= 0 then
+			VFX.trail(weapon,nil,nil,false)
+			if weapon then VFX.draw(weapon,nil,0,false) end
+			rigs[model],remote[model]=nil,nil
 			continue
 		end
-		local weapon = model:FindFirstChild("OzWeapon")
 		local rig = rigs[model]
 		if not rig then
-			if not weapon then
+			if not weapon and not Players:GetPlayerFromCharacter(model) then
 				continue
 			end
 			local created = Animator.new(model)
@@ -270,6 +218,7 @@ local function preSimulation(dt: number)
 			rigs[model] = created
 		end
 		local view = viewFor(model, humanoid, now)
+		view.stowed = not weapon or weapon:GetAttribute("Stowed")==true
 		local hit = reactions[model]
 		if hit then view.reaction = recoilAt(hit, now) end
 		if l and model == l.character and now < holdUntil and holdSeq == l.machine.seq then
@@ -279,7 +228,23 @@ local function preSimulation(dt: number)
 		end
 
 		local attack = view.action and Config.Attacks[view.action]
-		VFX.trail(weapon, view.class, view.action, view.state == "Attack" and attack ~= nil
+		local shot = Config.shotRange(view.class,view.action)
+		if weapon and Config.shotRange(view.class,"Light1") then
+			local skill = Skills.ById[view.action or ""]
+			local charge = view.state=="Charge"
+			local fire = (view.state=="Attack" and shot~=nil) or (view.state=="Casting" and skill~=nil)
+			local release = if skill then skill.wind elseif charge then Config.Attacks.Heavy.startup else view.startup
+			local load = math.clamp(view.t/math.max(.01,release),0,1)
+			if not charge and view.action=="Heavy" then
+				local remaining = release*(view.speed or 1)
+				local lift = if remaining<=Config.Heavy.minRelease+.001 then 1 else 1-remaining/Config.Attacks.Heavy.startup
+				load = math.max(0,lift)+(1-math.max(0,lift))*load
+			end
+			local draw = if charge then load elseif fire then load*(1-math.clamp((view.t-release)/.065,0,1)) else 0
+			local visible = not view.stowed and model:GetAttribute("OZ_Encounter")==player:GetAttribute("OZ_Encounter")
+			VFX.draw(weapon,view.class,if visible then draw else 0,visible and (charge or (fire and view.t<release)))
+		end
+		VFX.trail(weapon, view.class, view.action, not view.stowed and not shot and view.state == "Attack" and attack ~= nil
 			and view.t >= view.startup - 0.03 and view.t <= view.startup + attack.active / (view.speed or 1) + 0.03)
 	end
 	for model in rigs do
@@ -307,26 +272,22 @@ local function preSimulation(dt: number)
 end
 
 function AnimationController.Init()
-	CharacterController.onAttack(playAttack)
+	holdUntil,holdSeq = 0,-1
 end
 
 function AnimationController.Start()
 	janitor:Add(CollectionService:GetInstanceRemovedSignal("OZ_Combatant"):Connect(HostileAnimator.forget))
 	janitor:Add(RunService.PreSimulation:Connect(preSimulation))
 	janitor:Add(Bridge.onHit(contact))
-	janitor:Add(player.CharacterAdded:Connect(loadTracks))
 	janitor:Add(player.CharacterRemoving:Connect(function(character)
-		if owner == character then clearTracks() end
+		holdUntil,holdSeq = 0,-1
+		rigs[character],remote[character],reactions[character]=nil,nil,nil
 	end))
-	if player.Character then
-		task.spawn(loadTracks, player.Character)
-	end
 end
 
 function AnimationController.Destroy()
 	HostileAnimator.clear()
 	janitor:Cleanup()
-	clearTracks()
 	for _, motor in hinges do
 		if motor.Parent then motor.Transform = CFrame.identity end
 	end

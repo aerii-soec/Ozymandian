@@ -5,6 +5,7 @@ local Bridge=require(game:GetService("ReplicatedStorage").Ozymandian.Shared.Netw
 local Gui=game:GetService("GuiService")
 local Input=game:GetService("UserInputService")
 local Prompt={}
+local G=require(script.Parent.Gilt)
 function Prompt.mount(janitor:any)
 	local gui=janitor:Add(Instance.new("ScreenGui"))
 	gui.ResetOnSpawn=false
@@ -19,6 +20,8 @@ function Prompt.mount(janitor:any)
 	panel.BackgroundColor3=Color3.fromRGB(37,29,22)
 	panel.Active=true
 	panel.Parent=gui
+	G.rim(panel)
+	G.round(panel,10)
 	local limit=Instance.new("UISizeConstraint")
 	limit.MaxSize=Vector2.new(390,106)
 	limit.Parent=panel
@@ -30,6 +33,7 @@ function Prompt.mount(janitor:any)
 	title.TextColor3=Color3.fromRGB(246,224,184)
 	title.Font=Enum.Font.GothamMedium
 	title.TextSize=15
+	G.fit(title,15)
 	title.Parent=panel
 	local pending:{[string]:any}={}
 	local current:any=nil
@@ -43,6 +47,8 @@ function Prompt.mount(janitor:any)
 		b.TextColor3=if yes then Color3.fromRGB(41,30,22) else Color3.new(1,1,1)
 		b.Text=if yes then "ACCEPT" else "DECLINE"
 		b.Parent=panel
+		G.round(b,8)
+		G.rim(b)
 		b.Activated:Connect(function()
 			local q=current
 			if not q then return end

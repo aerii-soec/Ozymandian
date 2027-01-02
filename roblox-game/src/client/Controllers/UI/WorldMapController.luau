@@ -41,6 +41,10 @@ local busy = false
 local elapsed = 0
 
 local WorldMapController = {}
+local G = require(script.Parent.Gilt)
+local destinations: ScrollingFrame
+local pointKey: string? = nil
+local pinOrder = 0
 
 -- World (x, z) to map scale, north (-Z) up.
 function WorldMapController.project(x: number, z: number): (number, number)
@@ -168,33 +172,48 @@ local function pin(x: number, z: number, glyph: string, caption: string, color: 
 	local button = markers:Add(Instance.new("TextButton"))
 	button.AnchorPoint = Vector2.new(0.5, 0.5)
 	button.Position = UDim2.fromScale(u, v)
-	button.Size = UDim2.fromOffset(30, 30)
+	button.Size = UDim2.fromOffset(24,24)
 	button.BackgroundTransparency = 1
 	button.Font = Enum.Font.Garamond
 	button.Text = glyph
-	button.TextSize = 22
+	button.TextSize = 17
 	button.TextColor3 = color
 	button.TextStrokeTransparency = 0.2
 	button.ZIndex = 6
 	button.Parent = map
-	local note = Instance.new("TextLabel")
-	note.AnchorPoint = Vector2.new(0.5, 0)
-	note.Position = UDim2.new(0.5, 0, 1, -6)
-	note.Size = UDim2.fromOffset(150, 14)
-	note.BackgroundTransparency = 1
-	note.Font = Enum.Font.Garamond
-	note.Text = if UserInputService.TouchEnabled then "" else caption
-	note.TextSize = 12
-	note.TextColor3 = Color3.fromRGB(244, 232, 206)
-	note.TextStrokeTransparency = 0.25
-	note.ZIndex = 6
-	note.Parent = button
-	markers:Add(button.Activated:Connect(function()
-		activate()
-	end))
+	local function choose()
+		if not prompt.Visible and not busy then activate() end
+	end
+	markers:Add(button.Activated:Connect(choose))
+	pinOrder += 1
+	local row = markers:Add(Instance.new("TextButton"))
+	row.LayoutOrder = pinOrder
+	row.Size = UDim2.new(1,-12,0,44)
+	row.Text = ""
+	G.button(row,6)
+	local symbol = text(row,glyph,.10,.5,.14,.54,color)
+	symbol.Font = Enum.Font.GothamBold
+	local verb = if glyph=="◆" then "Travel" elseif glyph=="▼" then "Remove" elseif glyph=="●" then "Untrack" else "Track"
+	local name = text(row,if caption=="" then "Beacon" else caption,.58,.31,.78,.48,G.ivory)
+	name.TextXAlignment = Enum.TextXAlignment.Left
+	G.fit(name,16)
+	local action = text(row,verb,.58,.743,.78,.34,G.gold)
+	action.TextXAlignment = Enum.TextXAlignment.Left
+	G.fit(action,13)
+	row.Parent = destinations
+	markers:Add(row.Activated:Connect(choose))
 end
 
 function WorldMapController.refresh()
+	local points = Compass.points(true)
+	local signature = {}
+	for _,poi in points do
+		table.insert(signature,poi.key .. ":" .. poi.x .. ":" .. poi.z .. tostring(Compass.isTracked(poi.id)))
+	end
+	local key = table.concat(signature,"|")
+	if pointKey == key then return end
+	pointKey = key
+	pinOrder = 0
 	markers:Cleanup()
 	for _, region in Regions.List do
 		if not Release.region(region.id) then continue end
@@ -218,7 +237,7 @@ function WorldMapController.refresh()
 			end
 		end
 	end
-	for _, poi in Compass.points(true) do
+	for _, poi in points do
 		if poi.kind == "Monolith" then
 			pin(poi.x, poi.z, "◆", poi.title, Color3.fromRGB(255, 190, 80), function()
 				destination = poi.id
@@ -245,19 +264,21 @@ function WorldMapController.isOpen(): boolean
 end
 
 function WorldMapController.open(value: boolean)
-	if value and not player:GetAttribute("OZ_SlotEpoch") then return end
+	if value and (not player:GetAttribute("OZ_SlotEpoch") or player:GetAttribute("OZ_Encounter")) then return end
 	gui.Enabled = value
 	hidePrompt()
-	status.Text = ""
+	status.Text = "Select a trail to mark it."
 	if value then
 		WorldMapController.refresh()
 		SoundController.play("Journal")
 	else
+		pointKey = nil
 		markers:Cleanup()
 	end
 end
 
 function WorldMapController.toggle()
+	if not gui.Enabled and G.blocked(player.PlayerGui) then return end
 	WorldMapController.open(not gui.Enabled)
 end
 
@@ -310,7 +331,8 @@ local function button(parent: Instance, caption: string, position: UDim2, size: 
 	b.Font = Enum.Font.Garamond
 	b.Text = caption
 	b.TextSize = 16
-	b.TextColor3 = PAPER
+	G.button(b,7)
+	b.TextColor3 = G.ivory
 	b.Parent = parent
 	return b
 end
@@ -323,7 +345,9 @@ function WorldMapController.Init()
 	gui.Enabled = false
 
 	local backdrop = frame(gui, 0.5, 0.5, 1, 1, INK)
-	backdrop.BackgroundTransparency = 0.16
+	backdrop.BackgroundColor3=G.ink
+	backdrop.BackgroundTransparency = .08
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	backdrop.Active = true
 
 	local sheet = Instance.new("Frame")
@@ -333,8 +357,37 @@ function WorldMapController.Init()
 	sheet.BackgroundColor3 = PAPER
 	sheet.Active = true
 	sheet.Parent = gui
-	local square = Instance.new("UIAspectRatioConstraint")
-	square.Parent = sheet
+	local side = frame(gui,.5,.5,.3,.94,G.ink)
+	G.round(side,10)
+	G.rim(side)
+	local title = text(side,"Atlas",.27,.5,.5,.2,G.gold)
+	title.Position = UDim2.new(.24,0,0,26)
+	title.Size = UDim2.new(.48,0,0,32)
+	G.fit(title,24)
+	destinations = Instance.new("ScrollingFrame")
+	destinations.Position = UDim2.fromOffset(7,54)
+	destinations.Size = UDim2.new(1,-12,1,-100)
+	destinations.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	destinations.CanvasSize = UDim2.new()
+	destinations.BackgroundTransparency = 1
+	destinations.BorderSizePixel = 0
+	destinations.ScrollBarThickness = 4
+	destinations.ScrollBarImageColor3 = G.gold
+	destinations.Parent = side
+	local stack = Instance.new("UIListLayout")
+	stack.Padding,stack.HorizontalAlignment = UDim.new(0,6),Enum.HorizontalAlignment.Center
+	stack.SortOrder,stack.Parent = Enum.SortOrder.LayoutOrder,destinations
+	local function layout()
+		local area = gui.AbsoluteSize
+		local ledger = math.clamp(area.X*.30,156,288)
+		local dim = math.max(1,math.min(area.Y-20,area.X-ledger-38,774))
+		local height = math.max(1,math.min(area.Y-16,math.max(dim,244)))
+		sheet.Size = UDim2.fromOffset(dim,dim)
+		sheet.Position = UDim2.new(.5,-(ledger+14)/2,.5,0)
+		side.Size = UDim2.fromOffset(ledger,height)
+		side.Position = UDim2.new(.5,(dim+14)/2,.5,0)
+	end
+	janitor:Add(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
 	local border = Instance.new("UIStroke")
 	border.Color = INK
 	border.Thickness = 4
@@ -362,14 +415,18 @@ function WorldMapController.Init()
 		fogs[region.id] = fog
 	end
 	text(sheet, "N\n▲", 0.9, 0.13, 0.08, 0.1, INK)
-	text(sheet, "Select a monolith to travel or a trail to mark it.", 0.18, 0.86, 0.26, 0.1, INK)
+	local help = text(side,"Select a trail to mark it.",.5,.5,.92,.1,G.ivory)
+	help.Position,help.Size = UDim2.new(.5,0,1,-22), UDim2.new(.92,0,0,36)
+	G.fit(help,15)
 
 	arrow = text(map, "▲", 0.5, 0.5, 0.035, 0.035, Color3.fromRGB(255, 255, 255))
+	local arrowLimit = Instance.new("UISizeConstraint")
+	arrowLimit.MinSize,arrowLimit.Parent = Vector2.new(15,15),arrow
 	arrow.TextStrokeTransparency = 0
 	arrow.ZIndex = 7
 
-	status = text(sheet, "", 0.82, 0.87, 0.26, 0.06, Color3.fromRGB(150, 40, 30))
-	local close = button(sheet, "CLOSE", UDim2.fromScale(0.09, 0.07), UDim2.fromOffset(84, 30))
+	status = help
+	local close = button(side,"Close",UDim2.new(1,-43,0,27),UDim2.fromOffset(72,44))
 	janitor:Add(close.Activated:Connect(function()
 		WorldMapController.open(false)
 	end))
@@ -399,9 +456,10 @@ function WorldMapController.Init()
 		end
 	end))
 
-	prompt = frame(sheet, 0.5, 0.5, 0.5, 0.22, Color3.fromRGB(232, 214, 170))
+	prompt = frame(gui, 0.5, 0.5, 0.4, 0.3, Color3.fromRGB(232, 214, 170))
 	local readable = Instance.new("UISizeConstraint")
-	readable.MinSize = Vector2.new(228, 156)
+	readable.MinSize = Vector2.new(268,170)
+	readable.MaxSize = Vector2.new(420,210)
 	readable.Parent = prompt
 	prompt.ZIndex = 10
 	prompt.Active = true
@@ -418,30 +476,8 @@ function WorldMapController.Init()
 	janitor:Add(yes.Activated:Connect(WorldMapController.travel))
 	janitor:Add(no.Activated:Connect(hidePrompt))
 	gui.Parent = player:WaitForChild("PlayerGui")
-
-	-- beside JOURNAL and GEAR; touch screens also get a beacon button
-	local touch = UserInputService.TouchEnabled
-	local hud = janitor:Add(Instance.new("ScreenGui"))
-	hud.Name = "OzMapButtons"
-	hud.ResetOnSpawn = false
-	hud.DisplayOrder = 3
-	hud.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
-	local open = button(hud, if touch then "MAP" else "MAP [N]", UDim2.new(1, -286, 0, 60), UDim2.fromOffset(104, 40))
-	janitor:Add(open.Activated:Connect(WorldMapController.toggle))
-	local mark = button(hud, "MARK", UDim2.fromOffset(252,66), UDim2.fromOffset(62,40))
-	janitor:Add(mark.Activated:Connect(Compass.mark))
-	local function layout()
-		mark.Visible=UserInputService.TouchEnabled
-		open.Text=if mark.Visible then "MAP" else "MAP [N]"
-		open.Position=if mark.Visible then UDim2.fromOffset(185,66) else UDim2.new(1,-286,0,82)
-		open.Size=UDim2.fromOffset(if mark.Visible then 58 else 104,40)
-	end
 	layout()
-	janitor:Add(UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(layout))
-	local function visibility() hud.Enabled=not player:GetAttribute("OZ_Encounter") end
-	visibility()
-	janitor:Add(player:GetAttributeChangedSignal("OZ_Encounter"):Connect(visibility))
-	hud.Parent = player:WaitForChild("PlayerGui")
+
 end
 
 function WorldMapController.Start()
@@ -450,7 +486,9 @@ function WorldMapController.Start()
 	end))
 	janitor:Add(RunService.Heartbeat:Connect(update))
 	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-		if input.KeyCode == Enum.KeyCode.ButtonSelect or (not processed and input.KeyCode == Enum.KeyCode.N) then
+		if gui.Enabled and input.KeyCode == Enum.KeyCode.ButtonB then
+			if prompt.Visible then hidePrompt() else WorldMapController.open(false) end
+		elseif input.KeyCode == Enum.KeyCode.ButtonSelect or (not processed and input.KeyCode == Enum.KeyCode.N) then
 			WorldMapController.toggle()
 		end
 	end))
