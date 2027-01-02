@@ -27,38 +27,65 @@ local function effigy(s,wearMantle)
 		hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
 		hum.EvaluateStateMachine=false
 	end
-	local parent,parts={},{}
+	copy:RemoveTag("OZ_Combatant")
+	local parts,links,pivots={},{},{}
 	local start=root.CFrame
-	local neck=start:PointToObjectSpace(head.Position)-v(0,head.Size.Y*.42,0)
-	local leg=copy:FindFirstChild("LeftUpperLeg") or copy:FindFirstChild("Left Leg")
-	local hip=if leg then start:PointToObjectSpace(leg.Position).Y+leg.Size.Y*.5 else -1
 	local bottom=0
+	local function link(a,b)
+		if not a or not b then return end
+		links[a]=links[a] or {}
+		links[b]=links[b] or {}
+		table.insert(links[a],b)
+		table.insert(links[b],a)
+	end
+	-- Read actual scaled pivots before removing the clone's physics. Both
+	-- joint systems are in use. Accessory welds can run in either direction.
+	for _,item in copy:GetDescendants() do
+		if item:IsA("Motor6D") and item.Part0 and item.Part1 then
+			pivots[item.Part1.Name]=start:PointToObjectSpace((item.Part0.CFrame*item.C0).Position)
+		elseif item:IsA("AnimationConstraint") and item.Attachment0 and item.Attachment1 then
+			pivots[item.Attachment1.Parent.Name]=start:PointToObjectSpace(item.Attachment0.WorldPosition)
+		elseif item:IsA("WeldConstraint") or item:IsA("JointInstance") then
+			link(item.Part0,item.Part1)
+		elseif item:IsA("RigidConstraint") and item.Attachment0 and item.Attachment1 then
+			link(item.Attachment0.Parent,item.Attachment1.Parent)
+		end
+	end
+	local neck=pivots.Head or start:PointToObjectSpace(head.Position)-v(0,head.Size.Y*.42,0)
+	local hip=if pivots.LeftUpperLeg then pivots.LeftUpperLeg.Y else -1
+	local owners,queue={},{}
+	for _,item in copy:GetChildren() do
+		if item:IsA("BasePart") then
+			owners[item]=item.Name
+			table.insert(queue,item)
+		end
+	end
+	local i=1
+	while i<=#queue do
+		local limb=queue[i]
+		for _,piece in links[limb] or {} do
+			if not owners[piece] then
+				owners[piece]=owners[limb]
+				table.insert(queue,piece)
+			end
+		end
+		i+=1
+	end
 	for _,item in copy:GetDescendants() do
 		if item:IsA("BasePart") then
 			item.Anchored=true
 			item.CanTouch,item.CanQuery,item.CanCollide=false,false,false
 			item.LocalTransparencyModifier=0
 			local rest=start:ToObjectSpace(item.CFrame)
-			table.insert(parts,{item,rest})
+			table.insert(parts,{item,rest,owners[item] or "UpperTorso"})
 			if item.Parent==copy and (item.Name:find("Foot") or item.Name:find("Leg")) then
 				bottom=math.min(bottom,rest.Y-item.Size.Y/2)
 			end
 		elseif item:IsA("WeldConstraint") or item:IsA("JointInstance") then
-			if item.Part0 and item.Part1 and not item:IsA("Motor6D") then parent[item.Part1]=item.Part0 end
 			item:Destroy()
 		elseif item:IsA("LuaSourceContainer") or item:IsA("Constraint") or item:IsA("Sound") or item:IsA("BillboardGui")
 			or item:IsA("ParticleEmitter") or item:IsA("Trail") or item:IsA("Beam") or item:IsA("Animator")
 			or item:IsA("Highlight") or item:IsA("ForceField") then item:Destroy() end
-	end
-	for _,p in parts do
-		local limb=p[1]
-		for _=1,8 do
-			if not parent[limb] then break end
-			limb=parent[limb]
-		end
-		local n=limb.Name
-		p[3]=if limb==head then "neck" elseif n:find("Leg") or n:find("Foot") then "legs"
-			elseif n:find("Arm") or n:find("Hand") then (if n:find("Left") then "left" else "right") else "spine"
 	end
 	copy.Name="Unremembered"
 	copy.Parent=s.folder
@@ -83,16 +110,36 @@ local function effigy(s,wearMantle)
 		end
 	end
 	return function(pelvis,spine,look,brace,t)
-		local upper=pelvis*R(spine,0,0)*C(0,-hip,0)
+		local function pivot(frame,point,rotation)
+			return frame*C(point)*rotation*C(-point)
+		end
+		local legs=pelvis*C(0,-hip,0)
+		local lower=pelvis*R(spine*.67,0,0)*C(0,-hip,0)
+		local upper=pivot(lower,pivots.UpperTorso or v(0,-.28,0),R(spine*.33,0,.03*brace))
 		local offsets={
-			spine=upper,legs=pelvis*C(0,-hip,0),
-			neck=upper*C(neck)*R(look,.11*brace,0)*C(-neck),
+			LowerTorso=lower,UpperTorso=upper,Head=pivot(upper,neck,R(look,.11*brace,0)),
 		}
 		for _,side in {-1,1} do
-			local joint=v(side*1.28,.66,0)
-			offsets[if side<0 then "left" else "right"]=upper*C(joint)*R(-brace*(if side<0 then .76 else .94),0,brace*side*.24)*C(-joint)
+			local prefix=if side<0 then "Left" else "Right"
+			local shoulder=pivots[prefix.."UpperArm"] or v(side*1.28,.66,0)
+			local elbow=pivots[prefix.."LowerArm"] or shoulder-v(0,.75,0)
+			local wrist=pivots[prefix.."Hand"] or elbow-v(0,.78,0)
+			local load=brace*(if side<0 then .85 else 1)
+			local arm=pivot(upper,shoulder,R(-load*.94,0,side*(.06+.23*load)))
+			local forearm=pivot(arm,elbow,R(.085+.74*load,0,0))
+			offsets[prefix.."UpperArm"]=arm
+			offsets[prefix.."LowerArm"]=forearm
+			offsets[prefix.."Hand"]=pivot(forearm,wrist,R(-.32*load,0,side*.09*load))
+			offsets[prefix.." Arm"]=arm
+			local flex=if wearMantle then 0 else (if side<0 then .56 else .36)*brace
+			local thigh=pivot(legs,pivots[prefix.."UpperLeg"] or v(0,hip,0),R(flex,0,0))
+			local shin=pivot(thigh,pivots[prefix.."LowerLeg"] or v(0,hip-.85,0),R(-2*flex,0,0))
+			offsets[prefix.."UpperLeg"]=thigh
+			offsets[prefix.."LowerLeg"]=shin
+			offsets[prefix.."Foot"]=pivot(shin,pivots[prefix.."Foot"] or v(0,hip-1.72,0),R(flex,0,0))
+			offsets[prefix.." Leg"]=legs
 		end
-		for _,p in parts do p[1].CFrame=s.base*offsets[p[3]]*p[2] end
+		for _,p in parts do p[1].CFrame=s.base*(offsets[p[3]] or upper)*p[2] end
 		if wearMantle then
 			local shoulders=s.base*upper*C(0,shoulder,.64)
 			for side,clasp in clasps do

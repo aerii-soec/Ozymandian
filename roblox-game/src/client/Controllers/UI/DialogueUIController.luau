@@ -177,10 +177,10 @@ local function refreshNpcs()
 			for _, part in model:GetChildren() do
 				if part:IsA("BasePart") then
 					part.LocalTransparencyModifier = if present then 0 else 1
-					part.CanCollide = present and part.Name == "Torso"
+					part.CanCollide = present and part.Name == "UpperTorso"
 				end
 			end
-			local torso = model:FindFirstChild("Torso")
+			local torso = model:FindFirstChild("UpperTorso")
 			local tag = torso and torso:FindFirstChild("Nameplate")
 			if tag and tag:IsA("BillboardGui") then
 				tag.Enabled = present
@@ -235,49 +235,69 @@ function DialogueUIController.Init()
 	janitor:Add(line)
 end
 
--- Pose the R6 motors locally. Moving the head part directly would drag
--- the entire welded assembly, including its server-owned talk target.
+-- Local presentation only. Follow a visitor with the eyes and neck first,
+-- then the waist and hips. Preserve the server's interaction anchor.
 local rest=setmetatable({},{__mode="k"})
-local function lookAtVisitor(model,now)
-	local torso=model:FindFirstChild("Torso")
+local function lookAtVisitor(model,now,dt)
 	local base=model:FindFirstChild("HumanoidRootPart")
 	local hero=player.Character
 	local visitor=hero and hero:FindFirstChild("HumanoidRootPart")
-	if not torso or not base or not visitor then return end
-	local neck,spine=torso:FindFirstChild("Neck"),base:FindFirstChild("RootJoint")
-	if not neck or not spine then return end
+	if not base or not visitor then return end
 	local delta=base.CFrame:PointToObjectSpace(visitor.Position)
 	local distance=delta.Magnitude
 	if distance>55 then return end
 	local home=rest[model]
 	if not home then
-		home={spine.C0,neck.C0}
+		local motors={}
+		local neutral={}
+		for _,part in model:GetChildren() do
+			local joint=part:FindFirstChildOfClass("Motor6D")
+			if joint then
+				motors[joint.Name]=joint
+				neutral[joint.Name]=joint.C0
+			end
+		end
+		if not motors.Root or not motors.Waist or not motors.Neck then return end
+		home={motors=motors,neutral=neutral}
 		rest[model]=home
+	end
+	local function pose(name,rotation,rate)
+		local joint=home.motors[name]
+		if not joint then return end
+		joint.C0=joint.C0:Lerp(home.neutral[name]*rotation,1-math.exp(-rate*dt))
 	end
 	local attentive=view and (view.focus-base.Position).Magnitude<6
 	local phase=now*1.65+base.Position.X
-	local yaw=if distance<13 then math.atan2(-delta.X,-delta.Z) else 0
-	local glance=math.clamp(yaw,-.58,.58)
-	local nod=if attentive then .09*math.sin(phase*3)-.14 else .036*math.cos(phase)
-	local turn=CFrame.Angles(0,yaw-glance,0)
-	local look=CFrame.Angles(nod,glance+.04*math.sin(phase),.03*math.sin(phase))
-	spine.C0=spine.C0:Lerp(turn*home[1],.18)
-	neck.C0=neck.C0:Lerp(CFrame.new(home[2].Position)*look*home[2].Rotation,.25)
+	local weight=math.clamp((16-distance)/4,0,1)
+	local yaw=math.atan2(-delta.X,-delta.Z)*weight
+	local pitch=math.clamp(math.atan2(delta.Y,math.max(distance,.1)),-.29,.3)*weight
+	local glance=math.clamp(yaw,-.56,.56)
+	local twist=math.clamp(yaw-glance,-.36,.36)
+	local nod=if attentive then .069*math.sin(phase*3)-.09 else .025*math.cos(phase)
+	pose("Root",CFrame.Angles(0,yaw-glance-twist,0),4.4)
+	pose("Waist",CFrame.Angles(.018*math.sin(phase),twist,.012*math.cos(phase*.61)),6)
+	pose("Neck",CFrame.Angles(nod+pitch,glance+.026*math.sin(phase),.023*math.sin(phase)),10)
+	local id=model:GetAttribute("OZ_Npc")
+	for _,side in {"Left","Right"} do
+		if (id=="Mika" and side=="Right") or (id=="Kaelen" and side=="Left") then continue end
+		local beat=if side=="Left" then phase else phase+2.3
+		local gesture=if attentive then .5+.5*math.sin(beat*1.7) else 0
+		pose(side.."Shoulder",CFrame.Angles(.029*math.sin(beat)+.14*gesture,0,0),6)
+		pose(side.."Elbow",CFrame.Angles(.033*math.sin(beat-.48)+.42*gesture,0,0),5)
+		pose(side.."Wrist",CFrame.Angles(-.18*gesture,0,.052*math.sin(beat-.85)),4)
+	end
 end
 
 function DialogueUIController.Start()
-	local sample=0
-	janitor:Add(RunService.Heartbeat:Connect(function(dt)
-		sample+=dt
-		if sample<.05 then return end
-		sample=0
+	janitor:Add(RunService.PreSimulation:Connect(function(dt)
+		local now=os.clock()
 		local folder=workspace:FindFirstChild("OzNPCs")
 		if folder then
-			for _,npc in folder:GetChildren() do if npc:GetAttribute("OZ_Shown") then lookAtVisitor(npc,os.clock()) end end
+			for _,npc in folder:GetChildren() do if npc:GetAttribute("OZ_Shown") then lookAtVisitor(npc,now,dt) end end
 		end
 		local objects=workspace:FindFirstChild("OzWorldObjects")
 		local traveller=objects and objects:FindFirstChild("Traveller")
-		if traveller and traveller:IsA("Model") then lookAtVisitor(traveller,os.clock()) end
+		if traveller and traveller:IsA("Model") then lookAtVisitor(traveller,now,dt) end
 	end))
 	janitor:Add(Bridge.onStory(onStory))
 	janitor:Add(UserInputService.InputBegan:Connect(function(input)

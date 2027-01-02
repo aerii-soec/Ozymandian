@@ -90,7 +90,7 @@ function Empire.capital(s)
 	s:part("Aqueduct",C(0,16,-15)*R(0,.16,0),v(148,2.2,5),s.rock)
 	s:part("Sun road",C(0,.05,-23),v(15,.15,110),s.salt)
 	local procession={}
-	-- Stagger the lanes so the R6 silhouettes do not overlap as they walk.
+	-- Stagger the lanes so the R15 silhouettes do not overlap as they walk.
 	for j=1,(s.lite and 16 or 36) do
 		local lane=(j-1)%4
 		local x=(lane-1.5)*3.38+s.rng:NextNumber(-.27,.27)

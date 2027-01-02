@@ -81,7 +81,7 @@ function Stage.make(folder,id,short,focus,maid)
 		end
 	end
 	if id=="Canal" then
-		-- Use the same R6 costume without duplicating a live talk prompt or tag.
+		-- Use the same R15 costume without duplicating a live talk prompt or tag.
 		local shared=game:GetService("ReplicatedStorage").Ozymandian.Shared
 		local profile=require(shared.Data.NPCDatabase).Profiles.Maiden
 		local ground=cf(origin-v(0,3,0))*CFrame.Angles(0,math.pi,0)
