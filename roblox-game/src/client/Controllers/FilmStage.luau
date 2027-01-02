@@ -81,19 +81,19 @@ function Stage.make(folder,id,short,focus,maid)
 		end
 	end
 	if id=="Canal" then
-		local npcFolder=workspace:FindFirstChild("OzNPCs")
-		local speaker=npcFolder and npcFolder:FindFirstChild("Maiden_3")
-		if speaker and speaker.PrimaryPart then
-			local echo=speaker:Clone()
-			for _,b in echo:GetDescendants() do
-				if b:IsA("BasePart") then b.CanCollide=false b.CanQuery=false b.LocalTransparencyModifier=.16
-				elseif b:IsA("BillboardGui") then b:Destroy() end
+		-- Use the same R6 costume without duplicating a live talk prompt or tag.
+		local shared=game:GetService("ReplicatedStorage").Ozymandian.Shared
+		local profile=require(shared.Data.NPCDatabase).Profiles.Maiden
+		local ground=cf(origin-v(0,3,0))*CFrame.Angles(0,math.pi,0)
+		local echo=require(shared.Assets.WitnessRig).make("Maiden","Maiden Echo",ground,
+			rgb(table.unpack(profile.robe)),rgb(table.unpack(profile.accent)))
+		for _,b in echo:GetChildren() do
+			if b:IsA("BasePart") then
+				b.CanQuery=false
+				b.LocalTransparencyModifier=.16
 			end
-			echo:PivotTo(cf(origin)*CFrame.Angles(0,math.pi,0))
-			echo.Parent=folder
-		else
-			part("Maiden • placeholder veil",v(1.8,4,1.5),v(0,0,0),rgb(214,202,160))
 		end
+		echo.Parent=folder
 		focus=v(0,1600,0)
 		local delta=focus-origin
 		local pool=part("Reflection",v(90,1,100),delta,rgb(47,120,112))

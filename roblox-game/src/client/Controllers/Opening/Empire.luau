@@ -90,15 +90,17 @@ function Empire.capital(s)
 	s:part("Aqueduct",C(0,16,-15)*R(0,.16,0),v(148,2.2,5),s.rock)
 	s:part("Sun road",C(0,.05,-23),v(15,.15,110),s.salt)
 	local procession={}
-	for j=1,(s.lite and 28 or 60) do
-		local x=s.rng:NextNumber(-6.5,6.5)
-		local z=s.rng:NextNumber(-46,20)
-		local b=s:round("Pilgrim",C(x,1,z),v(.74,2.4,.76),if j%4==0 then s.red else s.rock,s.cloth)
-		table.insert(procession,{b,x,z})
+	-- Stagger the lanes so the R6 silhouettes do not overlap as they walk.
+	for j=1,(s.lite and 16 or 36) do
+		local lane=(j-1)%4
+		local x=(lane-1.5)*3.38+s.rng:NextNumber(-.27,.27)
+		local z=18-math.floor((j-1)/4)*7.4-lane*1.21+s.rng:NextNumber(-.65,.65)
+		local tone=if j%4==0 then s.red elseif j%3==1 then s.sand else s.rock
+		procession[j]=Actors.pilgrim(s,x,z,.51,tone,.72+lane*.055,j*2.3)
 	end
 	s:motes(v(-13,14,0),v(100,6,72),s.salt,true,9,10,1)
 	return function(t)
-		for j,p in procession do p[1].CFrame=s.base*C(p[2],1+.07*sin(j+t*4),p[3]-t*(.7+j%3*.08)) end
+		for _,walk in procession do walk(t) end
 	end
 end
 

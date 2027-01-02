@@ -217,11 +217,13 @@ end
 
 local windMix=1
 local borrowingLight = false
+local lastPulse: Sound? = nil
 local function update(dt: number)
 	-- Do not carry the player's biome into the prologue's private sets.
 	if player:GetAttribute("OZ_MemoryStage") then
 		if not borrowingLight then
 			borrowingLight = true
+			if lastPulse then lastPulse:Stop() end
 			incoming.emitter:Clear()
 			outgoing.emitter:Clear()
 			grade.Enabled, bloom.Enabled, rays.Enabled = false, false, false
@@ -303,8 +305,11 @@ local function update(dt: number)
 		sound.Volume = pulse.volume * t
 		sound.PlaybackSpeed = pulse.speed * (if pulse.jitter > 0 then 0.85 + math.random() * 0.3 else 1)
 		sound.Parent = SoundService
+		if lastPulse then lastPulse:Destroy() end
+		lastPulse = sound
 		sound:Play()
 		janitor:Add(task.delay(2, function()
+			if lastPulse == sound then lastPulse = nil end
 			sound:Destroy()
 		end), nil, "pulse")
 	end
@@ -449,6 +454,8 @@ end
 function BiomeClientController.Destroy()
 	janitor:Cleanup()
 	borrowingLight = false
+	if lastPulse then lastPulse:Destroy() end
+	lastPulse = nil
 	regionId, weatherKey, alpha, dirty, dusk = "", "", 1, true, false
 	table.clear(lastCard)
 end

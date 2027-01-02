@@ -1,3 +1,4 @@
+local R6=require(game:GetService("ReplicatedStorage").Ozymandian.Shared.Assets.R6Actor)
 local v,C,R=Vector3.new,CFrame.new,CFrame.Angles
 local pi,sin=math.pi,math.sin
 local A={}
@@ -7,15 +8,25 @@ local function ease(t)
 end
 
 -- The same funeral mask appears on the emperor and the toppled monument.
-function A.mask(s,base,k,stone)
+function A.mask(s,base,k,stone,actor)
 	local metal=if stone then Enum.Material.Sandstone else s.metal
 	local gold=if stone then s.sand else s.gold
 	local dark=if stone then s.rock else s.bronze
-	local pieces={}
 	local function lay(name,pos,size,color,angle,ball)
 		local rel=C(pos*k)*(angle or CFrame.identity)
 		local b=s:part(name,base*rel,size*k,color,metal,if ball then Enum.PartType.Ball else nil)
-		table.insert(pieces,{b,rel})
+		if actor then
+			-- The sculpt faces +Z. The R6 head faces -Z.
+			local mount=C(0,0,-.24)*R(0,pi,0)*rel
+			b.Anchored=false
+			b.Massless=true
+			b.CFrame=actor.head.CFrame*mount
+			b.Parent=actor.model
+			local weld=Instance.new("Weld")
+			weld.C0=mount
+			weld.Part0,weld.Part1=actor.head,b
+			weld.Parent=b
+		end
 	end
 	lay("Brow",v(0,.15,0),v(1.7,2.05,1.42),gold,nil,true)
 	lay("Chin",v(0,-.61,.19),v(1.21,1,.97),gold,nil,true)
@@ -40,85 +51,110 @@ function A.mask(s,base,k,stone)
 			lay("Onyx",turn:VectorToWorldSpace(v(0,.85,.9)),v(.19,.19,.1),s.ink,turn*R(0,0,pi/4))
 		end
 	end
-	return function(pose)
-		local world=s.base*base*pose
-		for _,p in pieces do p[1].CFrame=world*p[2] end
-	end
 end
 
 function A.king(s,base)
-	local function plate(name,offset,size,color,material)
-		return s:part(name,base*offset,size,color,material or s.metal)
-	end
-	local mask=A.mask(s,base*C(0,6.96,0),1,false)
-	plate("Vestment",C(0,3.12,0),v(3,5.7,1.65),s.ink,s.cloth)
-	for j=-3,3 do
-		plate("Pleat",C(j*.42,1.68,.86)*R(0,0,j*.021),v(.42,3,.17),if j==0 then s.gold else s.bronze)
-	end
-	for _,side in {-1,1} do
+	local king=R6.new("Ozymandias",s.base*base*R(0,pi,0),1.5,s.ink,s.ink,s.bronze)
+	A.mask(s,base,1.09,false,king)
+	local torso=king.torso
+	king:wear(torso,"Belt",C(0,-.78,0),v(2.09,.31,1.18),s.gold,s.metal)
+	king:wear(torso,"Seal",C(0,-.78,-.65)*R(0,0,pi/4),v(.39,.39,.12),s.ink,s.metal)
+	for side=-1,1,2 do
+		local arm,leg=king.arms[side],king.legs[side]
 		for j=0,4 do
-			plate("Pectoral",C(.72*side,5.42-.26*j,1)*R(0,0,.54*side),v(1.75,.16,.25),if j%2==0 then s.gold else s.bronze)
+			king:wear(torso,"Pectoral",C(.47*side,.72-.18*j,-.55)*R(0,0,.54*side),
+				v(1.12,.105,.14),if j%2==0 then s.gold else s.bronze,s.metal)
 		end
-		s:round("Mantle",base*C(side*1.49,5.72,-.25),v(2.27,1.21,2.34),s.red,s.cloth)
-		s:disc("Sun clasp",base*C(side*1.48,5.58,.99)*R(pi/2,0,0),.43,.19,s.gold,s.metal)
-	end
-	plate("Belt",C(0,3.23,0),v(3.28,.51,2.05),s.gold)
-	plate("Seal",C(0,3.23,1.12)*R(0,0,pi/4),v(.59,.59,.21),s.ink)
-	local arms,cape={},{}
-	for _,side in {-1,1} do
-		local pieces={}
-		for j=1,5 do
-			pieces[j]=plate("Lamellar",CFrame.identity,v(.88,.66,1.1),if j%2==1 then s.bronze else s.gold)
+		king:wear(arm,"Mantle",C(0,.77,0),v(1.12,.57,1.23),s.red,s.cloth)
+		king:wear(arm,"Sun clasp",C(0,.72,-.65)*R(0,0,pi/4),v(.36,.36,.1),s.gold,s.metal)
+		for j=0,3 do
+			king:wear(arm,"Lamellar",C(0,.34-j*.274,0),v(1.04,.25,1.05),if j%2==0 then s.bronze else s.gold,s.metal)
 		end
-		pieces[6]=plate("Hand",CFrame.identity,v(.63,.76,.69),s.bronze)
-		arms[side]=pieces
+		king:wear(arm,"Gauntlet",C(0,-.81,0),v(1.03,.4,1.04),s.bronze,s.metal)
+		king:wear(leg,"Greave",C(0,-.38,0),v(1,1.19,1.07),s.bronze,s.metal)
+		king:wear(leg,"Gold trim",C(0,.23,0),v(1,.11,1.09),s.gold,s.metal)
 	end
+	-- Attach every strip to the torso and vary the fold down its length.
+	local cape={}
 	for j=-4,4 do
 		cape[j]={}
 		for k=1,5 do
-			cape[j][k]=plate("Wine silk",CFrame.identity,v(.72,1.33,.16),if math.abs(j)==4 then s.bronze elseif j%2==0 then s.red else Color3.fromRGB(78,12,19),s.cloth)
+			local tone=if math.abs(j)==4 then s.bronze elseif j%2==0 then s.red else Color3.fromRGB(78,12,19)
+			local p=king:wear(torso,"Wine silk",C(j*.32,.42-k*.66,.82),v(.48,.88,.1),tone,s.cloth)
+			cape[j][k]=p:FindFirstChildOfClass("Weld")
 		end
 	end
-	local root=s.base*base
+	king.model.Parent=s.folder
 	return function(time,ritual)
 		local rise=if ritual then ease((time-2)/5) else 0
-		mask(R(-.13+.28*rise+.055*sin(time*.8),.27-.53*ease((time-1)/4),-.035))
-		for side,parts in arms do
-			local lift=if side<0 then rise else rise*.28
-			local joint=root*C(side*1.93,5.34,0)*R(-lift*1.96,0,side*(.11+.44*lift))
-			for j,p in parts do
-				if j==4 then joint*=R(-.25-.47*lift,0,0) end
-				p.CFrame=joint*C(0,-.27,0)
-				joint*=C(0,-.56,0)
-			end
-		end
+		king:look(.13-.28*rise-.055*sin(time*.8),.27-.53*ease((time-1)/4),.035)
+		king:arm(1,.1+rise*2.14,.055+.32*rise)
+		king:arm(-1,.1+rise*.48,.055+.2*rise)
 		for j,ribbon in cape do
-			local top=root*C(j*.48,5.76,-1.03)
-			for k,p in ribbon do
+			local top=C(j*.47,1.27,.97)
+			for k,weld in ribbon do
 				local fold=.07*k+.09*sin(time*2.15-k*.82+j*.5)
-				local frame=top*R(fold,.06*sin(k+j),j*.027+.08*sin(time*1.8-k*.53))
-				p.CFrame=frame*C(0,-.585,0)
-				top=C((frame*C(0,-1.17,0)).Position)*root.Rotation
+				local frame=top*R(-fold,.06*sin(k+j),j*.027+.08*sin(time*1.8-k*.53))
+				weld.C0=frame*C(0,-.585,0)
+				top=C((frame*C(0,-1.17,0)).Position)
 			end
 		end
 	end
 end
 
 function A.figure(s,at,k,robe,kneel)
-	local height=if kneel then 2.35 else 3.65
-	local torso=s:part("Robe",at*C(0,height*k/2,0),v(1.55,height,1.16)*k,robe,s.cloth)
-	local hood=s:round("Hood",at*C(0,(height+.47)*k,0),v(1.27,1.5,1.23)*k,s.rock,s.cloth)
-	local sleeves={}
-	for _,side in {-1,1} do
-		sleeves[side]=s:part("Sleeve",at,v(.47,1.83,.55)*k,robe,s.cloth)
-	end
-	local home=s.base*at
+	local a=R6.new(if kneel then "Witness" else "Citizen",s.base*at,k,robe,robe:Lerp(s.ink,.4))
+	a:wear(a.head,"Headwrap",C(0,.42,.05),v(1.43,.59,1.36),s.rock,s.cloth)
+	a:wear(a.torso,"Sash",C(0,-.57,0),v(2.05,.24,1.05),s.bronze,s.cloth)
+	a:pose(0,kneel,0)
+	a.model.Parent=s.folder
 	return function(bow,reach)
-		local body=home*R(-bow,0,0)
-		torso.CFrame=body*C(0,height*k/2,0)
-		hood.CFrame=body*C(0,(height+.47)*k,-.15*k)*R(-bow*.5,0,0)
-		for side,p in sleeves do
-			p.CFrame=body*C(.93*k*side,(height-.32)*k,0)*R(.27+reach*2.15,0,side*(.14+.25*reach))*C(0,-.77*k,0)
+		a:pose(bow,kneel,0)
+		a:look(-bow*.4,0,0)
+		for side=-1,1,2 do
+			a:arm(side,.27+reach*2.15,.14+.25*reach)
+		end
+	end
+end
+
+function A.pilgrim(s,x,z,k,tone,speed,phase)
+	local a=R6.new("Pilgrim",s.base*C(x,.12,z),k,tone,s.ink)
+	a.model.Parent=s.folder
+	return function(t)
+		local swing=.26*sin(t*speed/(.34*k)+phase)
+		a.root.CFrame=s.base*C(x,.12+k*(3-.12*math.abs(swing)),z-speed*t)
+		for side=-1,1,2 do
+			a:arm(side,-side*swing,.04)
+			a.hips[side].C0=C(k*side,-k,0)*R(side*swing,0,0)*a.basis[side]
+		end
+	end
+end
+
+function A.guard(s,at)
+	local a=R6.new("Last Sentry",s.base*at,1.18,s.ink,s.rock)
+	a:features()
+	a:uniform(s.gold)
+	a:wear(a.head,"Helmet",C(0,.41,0),v(1.51,.63,1.46),s.bronze,s.metal)
+	a:wear(a.head,"Helmet band",C(0,.19,0),v(1.54,.14,1.5),s.gold,s.metal)
+	for side=-1,1,2 do
+		a:wear(a.arms[side],"Shoulder",C(0,.77,0),v(1.14,.56,1.24),s.bronze,s.metal)
+	end
+	a:arm(1,.38,0)
+	local grip=C(0,-.78,-.44)*R(-.38,0,0)
+	a:wear(a.arms[1],"Pike",grip*C(0,1.37,0),v(.14,7.37,.14),s.bronze,s.metal)
+	a:wear(a.arms[1],"Spear",grip*C(0,5.09,0)*R(0,0,pi/4),v(.55,.55,.15),s.gold,s.metal)
+	local banner={}
+	for j=1,9 do
+		local p=a:wear(a.arms[1],"Last colours",grip,v(.45,1.53-.1*j,.06),s.red,s.cloth)
+		banner[j]=p:FindFirstChildOfClass("Weld")
+	end
+	a.model.Parent=s.folder
+	return function(t)
+		a:look(-.13+.022*sin(t*1.6),.09*sin(t*.64),0)
+		a:arm(-1,.06+.04*sin(t*1.6),.09)
+		for j,weld in banner do
+			local wave=t*3-j*.59
+			weld.C0=C(grip.Position*a.scale)*grip.Rotation*C(-j*.43,4.47-j*.07+.15*sin(wave),.37*sin(wave))*R(0,-.44*math.cos(wave),0)
 		end
 	end
 end

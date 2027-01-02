@@ -399,7 +399,7 @@ end
 NPCDatabase.Voice = voice
 
 -- Paste uploaded audio ids here as they are recorded: ["VO_Mika_Early_meet"] = "rbxassetid://...".
--- Lines without one play a pitched murmur.
+-- Unrecorded lines use subtitles only.
 NPCDatabase.VoiceAssets = {} :: { [string]: string }
 
 return NPCDatabase

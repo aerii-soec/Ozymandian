@@ -85,22 +85,9 @@ function Ruin.silence(s)
 	end
 	s:arch(C(9,0,-35),6,8,s.rock)
 	s:part("Last needle",C(4,15,-61)*R(0,0,.03),v(3.1,34,3.1),s.rock)
-	local guard=Actors.figure(s,C(5,-.15,4)*R(0,pi-.45,0),1.3,s.ink,false)
-	s:disc("Helmet",C(5,5.47,4),.95,.4,s.bronze,s.metal)
-	s:disc("Helmet band",C(5,5.26,4),.94,.13,s.gold,s.metal)
-	s:disc("Pike",C(3.63,4,4.38),.09,9,s.bronze,s.metal)
-	s:part("Spear",C(3.63,8.44,4.38)*R(0,0,pi/4),v(.66,.66,.19),s.gold,s.metal)
-	local banner={}
-	for j=1,9 do
-		banner[j]=s:part("Last colours",CFrame.identity,v(.52,1.8-.13*j,.07),s.red,s.cloth)
-	end
+	local guard=Actors.guard(s,C(5,-.28,4)*R(0,pi-.45,0))
 	s:motes(v(0,1,-7),v(46,3,25),s.sand,true,12,5,.7)
 	s:motes(v(0,3,7),v(23,7,13),s.salt,false,12,.1,.6)
-	return function(t)
-		guard(.08+.017*sin(t*1.6),.12)
-		for j,p in banner do
-			p.CFrame=s.base*C(3.64+j*.43,7-j*.07+.17*sin(t*3-j*.5),4.4+.37*sin(t*3-j*.7))*R(0,.44*cos(t*3-j*.7),0)
-		end
-	end
+	return guard
 end
 return Ruin
