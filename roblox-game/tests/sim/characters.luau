@@ -52,6 +52,15 @@ run(0.6)
 local epoch = alice:GetAttribute("OZ_SlotEpoch")
 check(not ROSTER(alice,creation).ok and Data.peek(alice).ClassId == "Wizard", "replay rejected")
 check(alice:GetAttribute("OZ_Mana") == 90 and Combat.combatantOf(alice), "wizard spawned with mana")
+local mix=LOADSHARED("Config/ChapterSound")
+local _,key,volume=mix.mix("Bone Dunes","ankh_vorIntro/full/1",true)
+check(volume==0 and key=="ankh_vorIntro","wind falls silent")
+local profiles=0
+for name,row in mix.districts do
+	assert(LOADSHARED("Config/AssetIds").Sounds[row[3]],name)
+	profiles+=1
+end
+check(profiles==9,"nine district and tomb cues")
 local films = LOADSHARED("Data/Films")
 local total = 0
 for _,row in films.Opening do total += row[1] end

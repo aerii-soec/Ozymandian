@@ -172,3 +172,7 @@ Implemented. AccountSchema now distinguishes new Journey19 slots from old false 
 ### 19I · Conclude Chapter I at the dry lock for eligible slots
 
 19H 7f85219. DistrictService, Scenes, Films and FilmStage check both victories, project the Maiden and a client-only garden, and retain exploration with the border closed. Release 77. World18r initially failed at Threshold rest, then two runs of 385 passed. Investigate fixture isolation in K. Studio NOT RUN for the reveal and persistence. Next 19J.
+
+### 19J · Direct district ambience, NPC gestures and scalable film effects
+
+19I 6f6e084. ChapterSound, AtmosphereController, DialogueUIController and FilmStage add district mixes, procedural looks, live shroud and lower touch effect counts. Characters 50 and compile. Partial art/audio. Score slots intentionally silent, no new IDs. Studio NOT RUN for visual or audio quality. Next 19K.

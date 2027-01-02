@@ -19,6 +19,10 @@ local source: Part
 local grains: ParticleEmitter
 local clouds: ParticleEmitter
 local wind: Sound
+local ChapterSound=require(Shared.Config.ChapterSound)
+local player=game:GetService("Players").LocalPlayer
+local score: Sound
+local lastDistrict,lastKey
 local density = 1
 
 local AtmosphereController = {}
@@ -76,6 +80,8 @@ function AtmosphereController.Init()
 	grains = emitter(Assets.Textures.Spark, NumberSequence.new(0.18), 0.3, NumberRange.new(1.5, 2.5), NumberRange.new(14, 22))
 	clouds = emitter(Assets.Textures.Smoke, NumberSequence.new(5, 12), 0.86, NumberRange.new(3, 5), NumberRange.new(8, 14))
 
+	score=janitor:Add(Instance.new("Sound"))
+	score.Name,score.Looped,score.Volume,score.Parent="Chapter score",true,.25,SoundService
 	wind = janitor:Add(Instance.new("Sound"))
 	wind.Name = "OzWind"
 	wind.SoundId = Assets.WindLoop
@@ -97,7 +103,21 @@ local function update()
 	grade.Saturation = -0.06 - storm * 0.2
 	grains.Rate = (25 + storm * 260) * density
 	clouds.Rate = (2 + storm * 34) * density
-	wind.Volume = 0.08 + storm * 0.5
+	local district=player:GetAttribute("OZ_District") or "Threshold Camp"
+	local film=player:GetAttribute("OZ_Film")
+	local hero=player.Character
+	local mix,key,volume=ChapterSound.mix(district,film,player:GetAttribute("OZ_Arena") or (hero and hero:GetAttribute("OZ_State")=="LightAttacking"))
+	wind.PlaybackSpeed,wind.Volume=mix[1],(mix[2]+storm*.5)*volume
+	if district~=lastDistrict and not film then
+		lastDistrict=district
+		require(script.Parent.SoundController).play(mix[3],nil,mix[1]+.5)
+	end
+	if lastKey~=key then
+		lastKey=key
+		score:Stop()
+		local track=ChapterSound.score[key]
+		if track and track~="" then score.SoundId=track score:Play() end
+	end
 	local camera = workspace.CurrentCamera
 	if camera then
 		-- upwind of the viewer, so the sand blows across the screen

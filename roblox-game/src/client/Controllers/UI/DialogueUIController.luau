@@ -239,7 +239,46 @@ function DialogueUIController.Init()
 	janitor:Add(line)
 end
 
+local rest=setmetatable({},{__mode="k"})
+local function lookAtVisitor(model,now)
+	local head=model:FindFirstChild("Head")
+	local hero=player.Character
+	local root=hero and hero:FindFirstChild("HumanoidRootPart")
+	if not head or not root then return end
+	local distance=(root.Position-head.Position).Magnitude
+	if distance>55 then return end
+	local home=rest[head] or head.CFrame
+	rest[head]=home
+	local attentive=view and (view.focus-head.Position).Magnitude<6
+	local phase=now*1.65+home.Position.X
+	local delta=root.Position-home.Position
+	local yaw=if distance<13 then math.clamp(math.atan2(-delta.X,-delta.Z),-1.05,1.05) else .09*math.sin(phase)
+	local nod=if attentive then .09*math.sin(phase*3)-.14 else .036*math.cos(phase)
+	local target=home*CFrame.Angles(nod,yaw,.03*math.sin(phase))
+	head.CFrame=head.CFrame:Lerp(target,.25)
+	for _,name in {"Blindfold","Halo"} do
+		local accessory=model:FindFirstChild(name)
+		if accessory then
+			rest[accessory]=rest[accessory] or home:ToObjectSpace(accessory.CFrame)
+			accessory.CFrame=head.CFrame*rest[accessory]
+		end
+	end
+end
+
 function DialogueUIController.Start()
+	local sample=0
+	janitor:Add(RunService.Heartbeat:Connect(function(dt)
+		sample+=dt
+		if sample<.05 then return end
+		sample=0
+		local folder=workspace:FindFirstChild("OzNPCs")
+		if folder then
+			for _,npc in folder:GetChildren() do if npc:GetAttribute("OZ_Shown") then lookAtVisitor(npc,os.clock()) end end
+		end
+		local objects=workspace:FindFirstChild("OzWorldObjects")
+		local traveller=objects and objects:FindFirstChild("Traveller")
+		if traveller and traveller:IsA("Model") then lookAtVisitor(traveller,os.clock()) end
+	end))
 	janitor:Add(Bridge.onStory(onStory))
 	janitor:Add(UserInputService.InputBegan:Connect(function(input)
 		if not view then

@@ -7,6 +7,7 @@ local Stage = {}
 
 function Stage.make(folder,id,short,focus,maid)
 	local rows = Films[id]
+	local lite=game:GetService("UserInputService").TouchEnabled
 	local origin = if id=="Opening" then v(0,1700,0) else focus
 	local hero=game:GetService("Players").LocalPlayer.Character
 	local toward=hero and (hero:GetPivot().Position-focus)*v(1,0,1) or v(0,0,1)
@@ -72,7 +73,7 @@ function Stage.make(folder,id,short,focus,maid)
 		local intro=id=="khem_raIntro"
 		local phase=id=="khem_raPhase"
 		local pieces={}
-		for j=1,14 do
+		for j=1,(lite and 7 or 14) do
 			pieces[j]=part("Bronze scale",v(.4,1.4,.25),v(0,0,0),if phase then rgb(123,222,205) else stone,phase)
 		end
 		local doors={}
@@ -100,7 +101,7 @@ function Stage.make(folder,id,short,focus,maid)
 		local chains,dust={},{}
 		local defeat=id=="ankh_vorDefeat"
 		local intro=id=="ankh_vorIntro"
-		for j=1,16 do
+		for j=1,(lite and 8 or 16) do
 			chains[j]=part("Wind fetter",v(1.8,.75,1),v(0,0,0),gold)
 			dust[j]=part("Sand streamer",v(.35,.18,6),v(0,0,0),stone)
 		end
@@ -109,7 +110,7 @@ function Stage.make(folder,id,short,focus,maid)
 			local release=if intro then 0 else math.clamp((u-.28)*2.4,0,1)
 			grade.Saturation=if defeat then -.65*(1-u) else -.32*u
 			for j,link in chains do
-				local a=j*math.pi/8
+				local a=j*math.pi*2/#chains
 				local r=6+release*14
 				link.CFrame=cf(origin+v(r*math.sin(a),if intro then 1 else 7-6*release^2,r*math.cos(a)))*CFrame.Angles(release*j,a,0)
 				link.Transparency=release
@@ -149,6 +150,24 @@ function Stage.make(folder,id,short,focus,maid)
 		animation=function(i,t)
 			pool.Position=focus+v(0,.3*math.sin(t*math.pi),0)
 			grade.TintColor=if i>=4 then rgb(188,246,237) else rgb(255,231,198)
+		end
+	end
+	if id=="Opening" and hero then
+		-- A personal shroud parts around the live, equipped player.
+		local wraps={}
+		for _,s in {-1,1} do
+			wraps[s]=part("Funeral linen",v(4,7,.13),focus-origin,rgb(166,126,84))
+		end
+		local city=animation
+		animation=function(i,t)
+			if i<=6 then city(i,t) return end
+			local open=math.min(1,i-7+t)
+			grade.Brightness=-.68*(1-open)
+			grade.Saturation=-.6*(1-open)
+			for side,b in wraps do
+				b.CFrame=cf(focus+v(side*(2+5*open),-open*2,-2))*CFrame.Angles(0,side*open*.58,side*open*.25)
+				b.Transparency=.15+.85*open
+			end
 		end
 	end
 	local shots = {}
