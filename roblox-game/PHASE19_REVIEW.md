@@ -1,6 +1,6 @@
 # Chapter I • review handoff
 
-Testing paused at the owner's request during 19K. All Studio steps below are **NOT RUN**. Use an isolated test copy with disposable profiles when testing resumes. The canonical place is [Ozymandian Latest](build/Ozymandian%20Latest.rbxlx). Open the place locally and use Play to generate the world. Keep production profiles separate.
+Testing paused at the owner's request during 19K. All Studio steps below are **NOT RUN**. Use an isolated test copy with disposable profiles when testing resumes. Use [Ozymandian R15](build/Ozymandian%20R15.rbxlx) for this revision. Ozymandian Latest was locked in Studio and still contains the previous cast. Open the place locally and use Play to generate the world. Keep production profiles separate.
 
 ## How the chapter works
 
@@ -18,7 +18,9 @@ All checks below are **NOT RUN**. Use an unused slot in an isolated copy. Keep e
 
 The opening has no sound cues. Confirm that menu and weather sounds stop, that no sound plays during the last transition and that normal game audio returns after both skip and completion. Future narration can use the line timings in Films. The sound controller suppresses pooled game effects until the director releases the scene.
 
-During the balcony and oath shots, inspect Ozymandias under Workspace → Memory. Confirm the R6 Humanoid, six body parts, anchored root, neck and shoulders. Check the mask and crown during the head turn, armor during the arm lift and mantle during the bow. Watch for overlapping pilgrims and check the guard’s grip. At camp, approach each witness from both sides, check head tracking, single nameplate and Talk, then change quest stage. Verify no duplicate figures or interaction prompts. Unrecorded dialogue should show subtitles without murmurs.
+Check that the player Humanoid uses R15 on creation, respawn and rejoin. Check the awakening and both starting and stopping in a walk, sprint, dodge and attack. Watch the knees on steps and the hands while weapons are drawn and stowed. Verify the waist, wrists and elbows return to neutral without snapping.
+
+During the balcony and oath shots, inspect Ozymandias under Workspace → Memory. Confirm the R15 Humanoid, fifteen body parts, anchored root, waist, elbows, wrists, knees and ankles. Check the mask and crown during the head turn, armor during the arm lift and mantle during the bow. Watch for overlapping pilgrims and check the guard’s grip. At camp, approach each witness from both sides, check head tracking, single nameplate and Talk, then change quest stage. Verify no duplicate figures or interaction prompts. Unrecorded dialogue should show subtitles without murmurs.
 
 | Time | What to look for in Studio |
 |---|---|
@@ -46,8 +48,8 @@ During the balcony and oath shots, inspect Ozymandias under Workspace → Memory
 
 | Asset | Current fallback and replacement point | Review |
 |---|---|---|
-| Opening environments, emperor, ruins, witnesses and cloth | R6 actors with procedural costumes and scenery. An unavailable avatar falls back to a shroud or R6 silhouette. | Authored meshes, textures and cloth detail remain open. Check framing, light, glyphs and set creation cost on phones. |
-| Gardens and Maiden | Local projection with the shared Maiden R6 costume in client/Controllers/FilmStage. | Review art, scale and pop-in. |
+| Opening environments, emperor, ruins, witnesses and cloth | R15 actors with procedural costumes and scenery. An unavailable avatar falls back to a shroud or R15 silhouette. | Authored meshes, textures and cloth detail remain open. Check framing, light, glyphs and set creation cost on phones. |
+| Gardens and Maiden | Local projection with the shared Maiden R15 costume in client/Controllers/FilmStage. | Review art, scale and pop-in. |
 | Narrator, witnesses, boss lines | Opening audio is intentionally empty. Unrecorded NPC lines are silent. Films and NPCDatabase supply dialogue. | Supply authorized recordings and time against lines on all inputs. |
 | District, danger, boss and chapter score | Empty ChapterSound.score and existing boss music slots. Wind and registry effects supply ambience. | Supply approved audio IDs, check permissions, transitions and mix. |
 | Actor and creature performances | Procedural poses, segmented cloth, a temporary character copy and a live character reveal. | Full-body awakening, joint contacts, collapse, restraint break, camera framing and transitions need art review. |

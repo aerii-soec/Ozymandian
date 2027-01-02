@@ -204,3 +204,9 @@ Local checkpoints d3dd0f9, 385158b and 2de8e50. Removed opening sound markers, s
 Ozymandias uses the shared Roblox R6 skeleton at 1.5 scale in both appearances, with head-mounted regalia, articulated arms, armor and a moving cape. Pilgrims, witnesses, citizens, the sentry, Traveller, Mika, Kaelen, Vael, Maiden and her projection use the same skeleton. The playable avatar, stone monument, legacy combat Colossus and save schema are unchanged. Quest prompts now use the torso and retain their interaction IDs.
 
 Used the supplied AIbreakers roblox-rig-analyzer and roblox-animation-polish guidance. Packaged build/Ozymandian Latest.rbxlx locally with Rojo (exit 0). Automated tests and Studio checks **NOT RUN** at the owner's request. See the [manual checklist](roblox-game/PHASE19_REVIEW.md#opening-storyboard-review) for audio, R6 posing and dialogue. No publish or merge.
+
+### R15 supersedes the R6 cast
+
+The owner requested articulated movement for players and the cast. Interpreted R16 as Roblox R15. Local checkpoints 7e0a704 and 6da0e78 set the place avatar type to R15, retain native player spawning and adapt the player animation layer to avatar height. Ozymandias, the cinematic cast and all five witnesses now use R15. Gestures, the procession and the selected avatar's awakening use separate joint movement. The opening remains silent. No progression or save format changes.
+
+Used AIbreakers roblox-rig-analyzer, roblox-motion-synthesis and roblox-animation-polish. Rojo packaged [Ozymandian R15](roblox-game/build/Ozymandian%20R15.rbxlx) locally (exit 0). The existing Latest place had a Studio lock and was left untouched. Automated tests and Studio playback **NOT RUN** at the owner's request. Check player rig on spawn and respawn, gear clipping, feet, conversation turns, silhouette and crowd performance when validation resumes. [Manual handoff](roblox-game/PHASE19_REVIEW.md). 19K and 19L remain open.
