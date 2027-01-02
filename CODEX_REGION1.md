@@ -152,3 +152,7 @@ Implemented. AccountSchema now distinguishes new Journey19 slots from old false 
 ### 19D · Give five witnesses personal histories and recoverable evidence
 
 19C 1f949a1. Witnesses, WorldObjectService and QuestService add optional conversations to existing actors and retain original quests via Other matters. Characters 44, release 77, world18r 324. Studio NOT RUN for framing, readability and personal stage visibility. Next 19E.
+
+### 19E · Replace the spear-to-boss guide with a branching journey journal
+
+19D d6320d2. FirstSteps and DiscoveryController share Journey hints for exploration, reverse order and witness returns. Characters 48, release 77, source compiled. No level gates. Studio NOT RUN for scroll focus, player comprehension or actual arrival levels. Next 19F.

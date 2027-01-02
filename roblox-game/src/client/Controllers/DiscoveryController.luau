@@ -47,6 +47,11 @@ local function whereabouts(id: string): string
 end
 
 local function refresh()
+	local snapshot=require(script.Parent.ProfileController).get()
+	local page=journal.entries[#StanzaData+1]
+	page.frame.LayoutOrder=0
+	page.title.Text,page.body.Text="The Wastes","Listen to the wind."
+	if snapshot and snapshot.data then page.title.Text,page.body.Text=require(Shared.Data.Journey).notes(snapshot.data) end
 	local have = mask()
 	local total = 0
 	for i, stanza in StanzaData do
@@ -122,7 +127,7 @@ local function examined()
 end
 
 function DiscoveryController.Init()
-	journal = JournalGui.build(player:WaitForChild("PlayerGui"), #StanzaData)
+	journal = JournalGui.build(player:WaitForChild("PlayerGui"), #StanzaData+1)
 	janitor:Add(journal.gui)
 end
 

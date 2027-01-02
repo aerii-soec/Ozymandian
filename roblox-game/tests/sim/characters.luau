@@ -72,6 +72,13 @@ check(Data.peek(alice).Essence==50,"no duplicate")
 alice.Character:PivotTo(CFrame.new(16,4,10))
 run(1)
 check(Data.peek(alice).Quest.flags.LeftTomb,"public exit")
+local journey=LOADSHARED("Data/Journey")
+local d=SERVER("Data/ProfileSchema").clone(Data.peek(alice))
+check(journey.route(d)=="A place to return to","camp before bosses")
+d.Progression.bossesDefeated.ankh_vor=true
+check(journey.route(d)=="The other oath","reverse order")
+d.Progression.bossesDefeated.khem_ra=true
+check(journey.route(d)=="A promise downstream","both lead west")
 local q,interact=LOAD("QuestService"),LOAD("InteractionService")
 local function visit(id)
 	local part=assert(interact.part(id),id)
@@ -89,6 +96,8 @@ for id,w in LOADSHARED("Data/Witnesses") do
 	check(q.choose(alice,"give").ok and not q.choose(alice,"give").ok,"return "..id)
 	q.close(alice)
 end
+local _,notes=journey.notes(Data.peek(alice))
+check(string.find(notes,"Returned")~=nil,"journal catches up")
 check(Data.peek(alice).Essence==4550,"five rewards once")
 alice.Character:PivotTo(CFrame.new(16,4,10))
 run(1)
