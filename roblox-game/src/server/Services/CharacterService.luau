@@ -135,7 +135,8 @@ local function onCharacter(player: Player, character: Model)
 	if regen then
 		regen:Destroy()
 	end
-	character:PivotTo(CFrame.new(spawnPoint(data.CurrentMonolith)))
+	local tomb = data.Quest.flags.Journey19 and not data.Quest.flags.LeftTomb
+	character:PivotTo(CFrame.new(if tomb then Vector3.new(-14,4,143) else spawnPoint(data.CurrentMonolith)))
 	humanoid.MaxHealth = derived.maxHealth
 	humanoid.Health = derived.maxHealth
 	humanoid.UseJumpPower = true

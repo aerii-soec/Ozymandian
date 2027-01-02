@@ -586,6 +586,9 @@ function QuestService.Start()
 			buildNpc(folder, profile, index)
 		end
 	end
+	for i,spot in {{-11,109,"dune_husk"},{-27,78,"brass_scarab"}} do
+		Hostile.spawn({id=spot[3],x=spot[1],z=spot[2],squad="sepulchre"..i,slot=1},0.5)
+	end
 	for index, spot in StoryConfig.Brethren do
 		Hostile.spawn({id=if index==1 then "buried_legionary" else "tally_guard",x=spot.x,z=spot.z,
 			squad="brethren",slot=index},groundY(spot.x,spot.z),BRETHREN[index])

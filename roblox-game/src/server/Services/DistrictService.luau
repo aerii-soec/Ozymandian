@@ -56,6 +56,7 @@ function DistrictService.Start()
 	require(script.Parent.Desolation.Passages)(root,janitor)
 	require(script.Parent.Desolation.DistrictArt)(root)
 	require(script.Parent.Desolation.Waystations)(root)
+	require(script.Parent.Desolation.Sepulchre)(root,janitor)
 	reward(1,"Watch captain's key",v(243,18,25),"gate_halberd")
 	reward(2,"Salt archive",v(-96,-9,354),"rite_of_embers")
 	reward(3,"Sealed scripture",v(-110,-9,310),"mirror_scripture")
@@ -84,6 +85,13 @@ function DistrictService.Start()
 			if not p or p:GetAttribute("OZ_Arena") then continue end
 			local pos=c.root.Position
 			local district=Map.at(pos.X,pos.Z)
+			local data=Data.peek(p)
+			if data and data.Quest.flags.Journey19 and not data.Quest.flags.LeftTomb and data.IntroCompleted then
+				if pos.Z<59 or math.abs(pos.X+14)>25 or pos.Z>158 then
+					Data.update(p,function(d) d.Quest.flags.LeftTomb=true return true end)
+					Bridge.notify(p,{kind="District",message="THE WASTES OF DESOLATION"})
+				else district="Sepulchre of Forgotten Names" end
+			end
 			if p:GetAttribute("OZ_District")~=district then
 				p:SetAttribute("OZ_District",district)
 				Bridge.notify(p,{kind="District",message=district})

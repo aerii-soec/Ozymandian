@@ -57,6 +57,16 @@ local function instruction(key: string, touch: string, pad: string): string
 end
 
 local function nextStep(data: Types.ProfileData): (string, string, Vector3?)
+	if data.Quest.flags.Journey19 and not data.Quest.flags.LeftTomb then
+		local z=player.Character and player.Character:GetPivot().Position.Z or 143
+		if z>129 then return "Sepulchre of Forgotten Names",instruction("WASD · look with mouse · E by the bell","Move · drag to look · touch the bell prompt","Left stick · look with right · X at bell"),nil end
+		if z>116 then return "Watch the husk",instruction("Q lock · Click light · R heavy","LOCK · HIT · HEAVY","R3 lock · RB light · RT heavy"),nil end
+		if z>97 then return "Leave stamina to escape",instruction("RMB guard · tap to parry · X roll","GUARD · tap to parry · ROLL","LB guard · tap to parry · B roll"),nil end
+		if z>82 then return "Break posture, then punish","Heavy strikes break stance. A side aisle hides a name.",nil end
+		if z>70 then return "Find a safe moment",instruction("G vial · I equipment","VIAL · GEAR","Y vial · D-pad right equipment"),nil end
+		local tip=({Hunter="Try your alternate bow from cover.",Wizard="Watch mana when casting bolts.",Knight="Release guard between blows to recover.",Cleric="Try the catalyst in your pack."})[data.ClassId]
+		return "Beyond the seal",tip or "Follow daylight.",nil
+	end
 	if os.clock() < striderUntil then
 		if striderUntil - os.clock() > 10 or data.Progression.bossesDefeated.ankh_vor then
 			return "Sand-Strider", instruction("Jump with Space, then press X", "Tap JUMP, then DASH", "Jump with A, then press B"), nil

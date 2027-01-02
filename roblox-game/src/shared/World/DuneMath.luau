@@ -13,7 +13,7 @@ local function smooth(t: number): number
 end
 
 local function mask(x:number,z:number,d:number):number
-	local reach=math.min(d,math.max(math.abs(x-218)-45,math.abs(z-62)-56),
+	local reach=math.min(d,math.max(math.abs(x+14)-26,math.abs(z-100)-60),math.max(math.abs(x-218)-45,math.abs(z-62)-56),
 		math.max(math.abs(x+92)-55,math.abs(z-330)-100),
 		math.max(math.abs(x-142)-10,math.abs(z+227)-86),
 		math.max(math.abs(x-132)-56,math.abs(z-257)-6),

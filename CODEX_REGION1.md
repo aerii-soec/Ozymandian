@@ -144,3 +144,7 @@ Owner approved 19B–L in order. Local baseline 375440c, docs/region-1-launch-ma
 ### 19B · Opening and sequence lifecycle
 
 Implemented. AccountSchema now distinguishes new Journey19 slots from old false flags. CharacterService starts Scenes after equipment setup. CinematicController consumes Films via FilmStage with camera recovery, local stage, selected character, skip and timeout. Pure 162, characters 14, release 77, world18r 324. Studio and art review pending. Royal effigy, miniature skyline, subtitles and reused sound cues stand in for final art, VO and score. Next 19C.
+
+### 19C · Connect the Sepulchre to Threshold
+
+19B ed80fdc. DuneMath, DistrictService, Sepulchre, CharacterService, QuestService and FirstSteps now use the unoccupied southern pocket for a new-slot tomb with optional rewards and combat. Characters 18, world18r 324, release 77. Updated the rest fixture after it correctly failed from the new spawn. Studio NOT RUN for navigation, teaching and 15–25 minute pacing. Next 19D.
